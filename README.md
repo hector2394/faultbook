@@ -81,6 +81,12 @@ The test runner calls pytest and requires every collected case to pass once. For
 
 [CI](.github/workflows/ci.yml) runs the full Python suite on 3.12 and 3.15. Run `actionlint .github/workflows/ci.yml` to check workflow syntax locally. The `required` job checks both test runs, the package installs and the separate ADK results. A rerun can help diagnose a failure. The gate requires a first-attempt pass and rejects malformed job results. The Python suite checks coverage separately for a random sample and a fixed batch with ten failures.
 
+### Read OTLP files offline
+
+The internal [OTLP reader](src/faultbook/ingest/otlp/reader.py) reads span and log exports without ADK. Group fragments by source and trace across both files before [summarizing a trace](src/faultbook/ingest/otlp/summary.py). Matching span IDs link logs to calls. The summary counts each call once and flags disagreements.
+
+The reader accepts up to 16 MiB per JSON envelope. Each trace summary accepts up to 50,000 fragments and 64 MiB of normalized JSON, including repeated metadata. Run `uv run --offline --locked pytest tests/ingest/otlp` to try the synthetic examples.
+
 ### ADK example
 
 The example uses its own environment. Its [workspace helper](examples/adk-case-study/src/_workspace.py) links to the same standard-library file as the importer. Keep that link intact when checking out the repository. The isolated test runner copies the helper into its temporary project and rejects unexpected Python source links.
