@@ -4,7 +4,7 @@ from faultbook.ingest.policy import record_event, share_policy
 from faultbook.ingest.records import ABSENT, Record, canonical, fingerprint
 
 
-def identify(db: sqlite3.Connection, source: str, digest: str, row: Record) -> int:
+def identify(db: sqlite3.Connection, source: str, digest: str, row: Record, prior: int) -> int:
     execution = canonical(row.execution_id) if row.execution_id is not None else None
     anonymous = None if execution else canonical([digest, row.location.line, row.location.pointer])
     item = db.execute(
@@ -16,6 +16,8 @@ def identify(db: sqlite3.Connection, source: str, digest: str, row: Record) -> i
     groups = _matching_groups(db, keys)
     if item:
         groups.add(item[1])
+    if any(group <= prior for group in groups):
+        raise ValueError("Existing identity requires owner review")
     group = _combine(db, groups)
     _add_keys(db, group, keys)
     if item:

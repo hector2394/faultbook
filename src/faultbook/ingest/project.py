@@ -46,11 +46,25 @@ class Project:
         self._database = self.directory / "faultbook.db"
 
     def import_file(self, batch: Batch, path: Path, read: storage.Reader) -> storage.Summary:
+        return self._import(batch, path, read, submission=False)
+
+    def _import(
+        self, batch: Batch, path: Path, read: storage.Reader, *, submission: bool
+    ) -> storage.Summary:
         try:
             with raw.import_source(path) as source, transaction(self._database) as db:
-                return storage.import_batch(
-                    db, self.directory / "raw", source, path.name, batch, read
+                summary = storage.import_batch(
+                    db,
+                    self.directory / "raw",
+                    source,
+                    path.name,
+                    batch,
+                    read,
+                    submission=submission,
                 )
+                if submission:
+                    db.execute("INSERT INTO submissions(accepted) VALUES(1)")
+                return summary
         except storage.ImportRejected:
             raise
         except (TypeError, ValueError, OverflowError, RecursionError, sqlite3.IntegrityError):
@@ -60,7 +74,12 @@ class Project:
 
     def submit_file(self, batch: Batch, path: Path, read: storage.Reader) -> None:
         """A trusted adapter may acknowledge submission without disclosing any counts."""
-        self.import_file(batch, path, read)
+        try:
+            self._import(batch, path, read, submission=True)
+        except storage.ImportRejected:
+            # Only the owner sees the outcome. The failed import has rolled back.
+            with transaction(self._database) as db:
+                db.execute("INSERT INTO submissions(accepted) VALUES(0)")
 
     def exposures(self, item: int) -> tuple[decisions.Exposure, ...]:
         with transaction(self._database) as db:

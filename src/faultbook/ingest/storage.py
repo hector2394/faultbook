@@ -24,6 +24,8 @@ def import_batch(
     filename: str,
     batch: Batch,
     read: Reader,
+    *,
+    submission: bool = False,
 ) -> Summary:
     batch = _PROVENANCE.validate_python(batch, strict=True)
     if not batch.source.strip() or not batch.adapter.strip():
@@ -31,9 +33,14 @@ def import_batch(
     with snapshot_file(source, raw) as (snapshot, digest):
         if batch.file_fingerprint is not None and batch.file_fingerprint != digest:
             raise ImportRejected("Unexpected file fingerprint")
+        if (
+            submission
+            and db.execute("SELECT 1 FROM batches WHERE file_fingerprint=?", (digest,)).fetchone()
+        ):
+            raise ImportRejected("Existing file requires owner review")
         batch_id, replay = _batch(db, batch, filename, digest)
         if not replay:
-            _ingest(db, batch_id, batch, digest, _records(read, snapshot))
+            _ingest(db, batch_id, batch, digest, _records(read, snapshot), submission)
         policy.record_import(db, batch_id, batch)
         summary = summarize(db, batch_id, replay=replay)
         publish(snapshot, raw / digest)
@@ -42,9 +49,17 @@ def import_batch(
 
 
 def _ingest(
-    db: sqlite3.Connection, batch_id: int, batch: Batch, digest: str, rows: Iterator[Record]
+    db: sqlite3.Connection,
+    batch_id: int,
+    batch: Batch,
+    digest: str,
+    rows: Iterator[Record],
+    submission: bool,
 ) -> None:
-    _stage(db, batch_id, batch.source, digest, rows)
+    prior = (
+        db.execute("SELECT coalesce(max(id),0) FROM group_ids").fetchone()[0] if submission else 0
+    )
+    _stage(db, batch_id, batch.source, digest, rows, prior)
     for groups in remap_groups(db, batch_id, line_delimited=batch.line_delimited):
         policy.protect_matches(db, groups)
     identity.flag_anonymous_matches(db, batch_id)
@@ -92,12 +107,12 @@ def _records(read: Reader, snapshot: Path) -> Iterator[Record]:
 
 
 def _stage(
-    db: sqlite3.Connection, batch: int, source: str, digest: str, rows: Iterator[Record]
+    db: sqlite3.Connection, batch: int, source: str, digest: str, rows: Iterator[Record], prior: int
 ) -> None:
     count = 0
     for row in rows:
         evidence.validate(row)
-        item = identity.identify(db, source, digest, row)
+        item = identity.identify(db, source, digest, row, prior)
         evidence.stage(db, batch, item, row, digest)
         count += 1
     if not count:
