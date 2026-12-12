@@ -34,7 +34,7 @@ Each new fact advances the evidence revision, even when it leaves the import res
 
 When separate runs disagree about the content of one stable input ID, first resolve any conflicting fields within each run. Read every development item in the group. Pass the tuple of items, one of their input facts and a reason to `project.resolve_input(items, fact, reason)`. The runs stay separate and keep their original facts and reservations. Check `item.input_history` for current and earlier choices. New input evidence reopens review. Unrelated metadata leaves the choice intact.
 
-If a reader fails or you interrupt an import, retry the whole file. Faultbook validates the batch and syncs the raw file and its directory before SQLite commits. If the last step fails, the next attempt checks and reuses the saved copy.
+If a reader fails or you interrupt an import, retry the whole file. Faultbook validates the batch and syncs the raw file and its directory before SQLite commits. If the last step fails, the next attempt checks and reuses the saved copy. After an interrupted delegated upload, either the owner or the adapter can retry the same file.
 
 A rerun gets its own evidence and shares its input group's reservation. Without an input ID, faultbook compares the full input, including context. Without an execution ID, it stores each row separately.
 

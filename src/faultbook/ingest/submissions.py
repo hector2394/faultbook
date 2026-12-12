@@ -1,6 +1,7 @@
 """Bound delegated work and finish parsing before acquiring the project writer lock."""
 
 from collections.abc import Iterator
+from contextlib import ExitStack
 from dataclasses import dataclass
 from io import BufferedReader
 from pathlib import Path
@@ -59,17 +60,19 @@ def accept(
     batch = storage.validate_batch(batch)
     check_project(database)
     directory = database.parent / "raw"
-    with (
-        TemporaryDirectory(dir=directory) as scratch,
-        raw.snapshot_file(source, Path(scratch), limit=MAX_SOURCE_BYTES) as (snapshot, digest),
-        TemporaryFile(dir=scratch) as stream,
-    ):
-        if batch.file_fingerprint is not None and batch.file_fingerprint != digest:
-            raise ImportRejected("Unexpected file fingerprint")
-        _stage(storage.records(read, snapshot), stream, digest)
-        with transaction(database) as db:
-            result = storage.import_snapshot(
-                db, directory, filename, batch, snapshot, digest, _read(stream), submission=True
-            )
-            db.execute("INSERT INTO submissions(accepted) VALUES(1)")
-            return result
+    with ExitStack() as writer, TemporaryFile(dir=directory) as stream:
+        with (
+            TemporaryDirectory(dir=directory) as scratch,
+            raw.snapshot_file(source, Path(scratch), limit=MAX_SOURCE_BYTES) as (snapshot, digest),
+        ):
+            if batch.file_fingerprint is not None and batch.file_fingerprint != digest:
+                raise ImportRejected("Unexpected file fingerprint")
+            _stage(storage.records(read, snapshot), stream, digest)
+            db = writer.enter_context(transaction(database))
+            pending = writer.enter_context(raw.pending_file(source, directory))
+            snapshot.rename(pending)
+        result = storage.import_snapshot(
+            db, directory, filename, batch, pending, digest, _read(stream), submission=True
+        )
+        db.execute("INSERT INTO submissions(accepted) VALUES(1)")
+        return result

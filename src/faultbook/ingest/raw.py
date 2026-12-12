@@ -34,19 +34,25 @@ def snapshot_file(
 ) -> Generator[tuple[Path, str]]:
     if limit is not None and os.fstat(source.fileno()).st_size > limit:
         raise ImportRejected("Submission too large")
-    # Only the writer owns this scratch name, including after a process exit.
+    with pending_file(source, raw) as pending:
+        descriptor = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            digest = _copy(source, stream, limit)
+            os.fchmod(descriptor, 0o400)
+        yield pending, digest
+
+
+@contextmanager
+def pending_file(source: IO[bytes], raw: Path) -> Generator[Path]:
+    # The next writer can reclaim this name after an interrupted publication.
     pending = raw / ".faultbook-pending"
     if pending.is_symlink() or (
         pending.exists() and os.path.samestat(pending.stat(), os.fstat(source.fileno()))
     ):
         raise ImportRejected("Invalid staging path")
     pending.unlink(missing_ok=True)
-    descriptor = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        with os.fdopen(descriptor, "wb") as stream:
-            digest = _copy(source, stream, limit)
-            os.fchmod(descriptor, 0o400)
-        yield pending, digest
+        yield pending
     finally:
         pending.unlink(missing_ok=True)
 
