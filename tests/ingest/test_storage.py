@@ -23,6 +23,19 @@ BATCH = Batch(
 ROW = Record(Location(1, "/item"), "execution", "input", "q", Outcome("response", "a"))
 
 
+def test_workspace_defaults_are_resolved_at_open_and_allow_an_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("FAULTBOOK_HOME", raising=False)
+    assert Project("default").directory == tmp_path / "faultbook/default"
+    monkeypatch.setenv("FAULTBOOK_HOME", "~/custom")
+    assert Project("configured").directory == tmp_path / "custom/configured"
+    explicit = tmp_path / "explicit"
+    assert Project("override", home=explicit).directory == explicit / "override"
+    assert not (tmp_path / "custom/override").exists()
+
+
 def test_private_project_paths_and_reopen(
     tmp_path: Path, source: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
