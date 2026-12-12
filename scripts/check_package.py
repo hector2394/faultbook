@@ -1,23 +1,29 @@
 """Build both distributions, then test each install from outside the checkout."""
 
+import shutil
 import subprocess
 import sys
 import tarfile
 import tomllib
 import venv
 from collections.abc import Callable
+from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
+
+from faultbook.ingest.database import MIGRATIONS
 
 ROOT = Path(__file__).resolve().parents[1]
 SMOKE = """
 from pathlib import Path
 import sys
 import faultbook
+from faultbook.ingest.project import Project
 from faultbook.stats.intervals import Proportion, assess
 from faultbook.stats.reporting import report
 assert Path(faultbook.__file__).is_relative_to(sys.prefix)
+assert Project("empty", home=Path.cwd()).development_ids() == ()
 assert assess(Proportion(0, 16), .2).decision == 'inconclusive'
 assert assess(Proportion(0, 17), .2).decision == 'meets'
 """
@@ -36,7 +42,12 @@ def _package_files(*, source: bool) -> dict[str, Path | None]:
         for name in ("METADATA", "WHEEL", "RECORD"):
             files[f"{stem}.dist-info/{name}"] = None
         files[f"{stem}.dist-info/licenses/LICENSE"] = ROOT / "LICENSE"
-    for module in (ROOT / "src/faultbook").rglob("*.py"):
+    package = ROOT / "src/faultbook"
+    migrations = package / "ingest/migrations"
+    for module in (
+        *package.rglob("*.py"),
+        *(migrations / name for name in MIGRATIONS),
+    ):
         path = module.relative_to(ROOT / "src").as_posix()
         files[f"{stem}/src/{path}" if source else path] = module
     return files
@@ -85,6 +96,25 @@ def install_and_test(wheel: Path, directory: Path) -> None:
         check=True,
     )
     subprocess.run([python, "-I", "-c", SMOKE], cwd=directory, check=True)
+    subprocess.run(
+        [
+            "uv",
+            "pip",
+            "install",
+            "--offline",
+            "--python",
+            str(python),
+            f"pytest=={version('pytest')}",
+        ],
+        cwd=directory,
+        check=True,
+    )
+    shutil.copytree(
+        ROOT / "tests/ingest",
+        directory / "tests/ingest",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    subprocess.run([python, "-I", ROOT / "scripts/check_tests.py"], cwd=directory, check=True)
 
 
 def main() -> None:

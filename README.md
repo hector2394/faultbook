@@ -4,6 +4,18 @@ faultbook compares an automated judge with human labels for one failure mode at 
 
 With a 20% miss limit, a judge that caught all 16 failures still has a 95% upper miss bound of 20.59%. Catching all 17 lowers the bound to 19.51%. Only the second result meets that limit. False alarms have a separate limit.
 
+## Local imports
+
+The internal [Python reader contract](src/faultbook/ingest/records.py) accepts one fragment at a time. Pass a batch, a file path and a reader to [`Project.import_file`](src/faultbook/ingest/project.py). The reader gets a read-only copy of a regular file and yields records with one-based line numbers. Faultbook checks the copy against the original fingerprint before saving. Give each fragment on the same line a distinct JSON Pointer. Use string keys in JSON objects, integers for nanosecond timestamps and booleans for truncation flags. A malformed record rejects the whole batch. The [synthetic example](scripts/stress_ingest.py) splits each execution across two fragments.
+
+Each project stores `faultbook.db` and the original bytes in `raw/` under `~/faultbook/<project>/`. Set `FAULTBOOK_HOME` or pass `home=` to choose another workspace. Keep the whole project private. The database and raw files contain reserved inputs. Faultbook rejects shared directory permissions, nonprivate database files and database links.
+
+Use the same source name across exports. Renaming a file has no effect. If a replay changes the origin, versions, selection or split, faultbook records that history and keeps the original batch. Changing the adapter or mapping makes faultbook compare the evidence again. Matching execution IDs within a source let later files fill gaps. Conflicting values keep their own file links. If a reader fails or you interrupt an import, retry the whole file. Faultbook validates the batch and syncs the raw file and its directory before SQLite commits. If the last step fails, the next attempt checks and reuses the saved copy.
+
+A rerun gets its own evidence and shares its input group's reservation. Without an input ID, faultbook compares the full input, including context. It keeps anonymous executions separate and flags possible matches across files. The import counts describe stored items. Unresolved items can include duplicates.
+
+Ordinary reads show development items only. Reading one records exposure. A remapped fragment shares protection with possible matches at the same JSON Pointer or a parent or child path. If a location cannot be matched, all items from those two mappings of the same source file share protection. This can hide unrelated items. Their evidence stays separate. Faultbook never assigns a merged group ID to a new input. Possible matches inherit the strictest split, with audit taking precedence over test. If a later match links a reserved input to one already seen in development, faultbook retires the group from independent use.
+
 ## Run the checks
 
 Use Python 3.12 or newer, uv and Node for Pyright. The setup command selects Python 3.13 for the experiment. Run from the repository root. The first sync needs the locked packages in the uv cache or access to the package index.
@@ -17,7 +29,7 @@ uv run --offline --locked python -m scripts.check_tests
 uv run --offline --locked python scripts/check_package.py
 ```
 
-The test runner calls pytest and requires every collected case to pass once. For a single local test file, use `uv run --offline --locked pytest tests/stats/test_intervals.py`. The package check builds a wheel and source archive directly from the checkout. It checks every archive entry and compares the packaged code, license and source files with the originals. It tests the wheel and a second wheel built from the archive in separate, empty environments outside the checkout.
+The test runner calls pytest and requires every collected case to pass once. For a single local test file, use `uv run --offline --locked pytest tests/stats/test_intervals.py`. The package check builds a wheel and source archive directly from the checkout. It checks every archive entry and compares the packaged code, license and source files with the originals. It verifies the SQL migrations and runs the ingest tests in two clean environments outside the checkout, one for the direct wheel and one for the wheel rebuilt from the source archive.
 
 [CI](.github/workflows/ci.yml) runs the full Python suite on 3.12 and 3.15. Run `actionlint .github/workflows/ci.yml` to check workflow syntax locally. The `required` job checks both test runs, the package installs and the separate ADK results. A rerun can help diagnose a failure. The gate requires a first-attempt pass and rejects malformed job results. The Python suite checks coverage separately for a random sample and a fixed batch with ten failures.
 

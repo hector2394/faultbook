@@ -74,3 +74,19 @@ def test_duplicate_and_incomplete_wheels_fail_even_with_valid_metadata() -> None
         check_members([metadata, metadata], source=False)
     with pytest.raises(ValueError, match="Missing"):
         check_members([metadata], source=False, read=lambda _: b"metadata")
+
+
+@pytest.mark.parametrize("source", [False, True])
+def test_migration_archive_members_are_explicit_and_verbatim(source: bool) -> None:
+    prefix = "faultbook-0.0.0/src/" if source else ""
+    folder = prefix + "faultbook/ingest/migrations/"
+    expected = folder + "001_evidence.sql"
+    check_members(
+        [expected, folder + "002_history.sql", folder + "003_protection.sql"], source=source
+    )
+    with pytest.raises(ValueError, match="Unexpected"):
+        check_members([folder + "003_unapproved.sql"], source=source)
+    with pytest.raises(ValueError, match="duplicate"):
+        check_members([expected, expected], source=source)
+    with pytest.raises(ValueError, match="Changed"):
+        check_members([expected], source=source, read=lambda _: b"changed")
