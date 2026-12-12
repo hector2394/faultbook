@@ -1,4 +1,6 @@
 import hashlib
+import os
+import stat
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -48,13 +50,21 @@ def fetch_url(url: str) -> bytes:
 
 
 def download_pinned_files(dest_dir: Path, fetch: Callable[[str], bytes]) -> None:
-    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = dest_dir.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+        raise ValueError("Expected a data directory protected from other writers")
     for pinned in (DATA_FILE, CODEBOOK_FILE):
         content = fetch(f"{_BASE_URL}/{pinned.name}")
         digest = hashlib.sha256(content).hexdigest()
         if digest != pinned.sha256:
             raise ChecksumError(f"{pinned.name}: expected sha256 {pinned.sha256}, got {digest}")
-        (dest_dir / pinned.name).write_bytes(content)
+        # Replace the directory entry without opening an existing link for writing.
+        with TemporaryDirectory(dir=dest_dir) as work:
+            candidate = Path(work) / pinned.name
+            with candidate.open("xb") as stream:
+                stream.write(content)
+            candidate.replace(dest_dir / pinned.name)
 
 
 def build_database(source_dir: Path, db_path: Path) -> None:
