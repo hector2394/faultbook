@@ -17,13 +17,13 @@ uv run --offline --locked python -m scripts.check_tests
 uv run --offline --locked python scripts/check_package.py
 ```
 
-The test runner calls pytest and requires every collected case to pass once. For a single local test file, use `uv run --offline --locked pytest tests/stats/test_intervals.py`. The package check builds a wheel and source archive from a temporary copy of the package and metadata. It tests the wheel and a second wheel built from the archive in separate, empty environments outside the checkout.
+The test runner calls pytest and requires every collected case to pass once. For a single local test file, use `uv run --offline --locked pytest tests/stats/test_intervals.py`. The package check builds a wheel and source archive directly from the checkout. It checks every archive entry and compares the packaged code, license and source files with the originals. It tests the wheel and a second wheel built from the archive in separate, empty environments outside the checkout.
 
 [CI](.github/workflows/ci.yml) runs the full Python suite on 3.12 and 3.15. Run `actionlint .github/workflows/ci.yml` to check workflow syntax locally. The `required` job checks both test runs, the package installs and the separate ADK results. A rerun can help diagnose a failure. The gate requires a first-attempt pass.
 
 ### ADK example
 
-Run `python3 scripts/check_adk.py` from the root. It copies only Python sources, tests and dependency files into a temporary directory, creates synthetic question sets, and syncs the example's own lockfile with Python 3.13. It then runs Ruff, strict Pyright and pytest. With dependencies cached, run `UV_OFFLINE=1 PYRIGHT_PYTHON_IGNORE_WARNINGS=1 python3 scripts/check_adk.py` to keep setup offline too.
+Run `python3 scripts/check_adk.py` from the root. It copies only Python sources, tests and dependency files into a temporary directory, creates synthetic question sets, and syncs the example's own lockfile with Python 3.13. GitHub Actions also compares the shipped fixtures with those generated examples and fails if either file is missing or changed. Local checks leave existing question files untouched. The runner then runs Ruff, strict Pyright and pytest. With dependencies cached, run `UV_OFFLINE=1 PYRIGHT_PYTHON_IGNORE_WARNINGS=1 python3 scripts/check_adk.py` to keep setup offline too.
 
 ## Read the results
 

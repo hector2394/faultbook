@@ -1,6 +1,7 @@
 """Run the case study on disposable synthetic inputs."""
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -9,7 +10,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def prepare_copy(source: Path, destination: Path) -> None:
+def prepare_copy(source: Path, destination: Path, *, verify_public: bool = False) -> None:
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copyfile(source / name, destination / name)
     for folder in ("src", "tests"):
@@ -23,6 +24,15 @@ def prepare_copy(source: Path, destination: Path) -> None:
         with (questions / f"{name}.jsonl").open("x", encoding="utf-8") as file:
             for index in range(count):
                 print(_synthetic_question(f"{name}-{index}", index), file=file)
+        if verify_public:
+            published = source / "questions" / f"{name}.jsonl"
+            expected = questions / published.name
+            if (
+                published.is_symlink()
+                or not published.is_file()
+                or published.read_bytes() != expected.read_bytes()
+            ):
+                raise ValueError(f"Missing or changed public fixture: {published.name}")
 
 
 def _synthetic_question(key: str, index: int) -> str:
@@ -46,7 +56,11 @@ def _synthetic_question(key: str, index: int) -> str:
 def main() -> None:
     with TemporaryDirectory() as directory:
         work = Path(directory)
-        prepare_copy(ROOT / "examples/adk-case-study", work)
+        prepare_copy(
+            ROOT / "examples/adk-case-study",
+            work,
+            verify_public=os.environ.get("GITHUB_ACTIONS") == "true",
+        )
         subprocess.run(["uv", "sync", "--locked", "--python", "3.13"], cwd=work, check=True)
         for command in (
             ["ruff", "format", "--check", "."],

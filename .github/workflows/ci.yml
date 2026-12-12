@@ -60,6 +60,7 @@ jobs:
             scripts
             examples/adk-case-study/src
             examples/adk-case-study/tests
+            examples/adk-case-study/questions
       - *uv
       - id: suite
         run: python3 scripts/check_adk.py
