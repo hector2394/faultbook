@@ -332,3 +332,40 @@ def test_expanded_metadata_has_an_absolute_ceiling_and_resets_per_envelope() -> 
     with pytest.raises(OtlpError, match="metadata exceeds") as failure:
         next(read_fragments([envelope(9)], source="api"))
     assert failure.value.pointer == "/resourceLogs/0/scopeLogs/0"
+
+
+def test_empty_observations_count_toward_the_envelope_limit_and_reset_on_next_line() -> None:
+    spans: list[Fields] = [{}] * 50_000
+    full = json.dumps({"resourceSpans": [{"scopeSpans": [{"spans": spans}]}]})
+    stream = read_fragments([full, _spans({"name": "next"})], source="api")
+    for index in range(len(spans)):
+        row = next(stream)
+        assert row.pointer.endswith(f"/spans/{index}") and row.line == 1
+    assert next(stream).name == "next"
+
+
+def test_excess_empty_spans_are_rejected_before_yielding_any_record() -> None:
+    spans: list[Fields] = [{}] * 50_001
+    raw = json.dumps({"resourceSpans": [{"scopeSpans": [{"spans": spans}]}]})
+    with pytest.raises(OtlpError, match="limit") as error:
+        next(read_fragments([raw], source="api"))
+    assert error.value.line == 1 and error.value.pointer.endswith("/spans")
+
+
+def test_envelope_limit_combines_all_resources_scopes_and_signals_before_emission() -> None:
+    rows: list[Fields] = [{}] * 12_500
+    data = {
+        "resourceSpans": [
+            {"scopeSpans": [{"spans": rows}, {"spans": rows}]},
+            {"scopeSpans": [{"spans": rows}]},
+        ],
+        "resourceLogs": [
+            {"scopeLogs": [{"logRecords": rows}, {"logRecords": [{"severityNumber": 1}]}]}
+        ],
+    }
+    stream = read_fragments([_spans({"name": "first"}), json.dumps(data)], source="api")
+    assert next(stream).name == "first"
+    with pytest.raises(OtlpError, match="limit") as error:
+        next(stream)
+    assert error.value.line == 2
+    assert error.value.pointer == "/resourceLogs/0/scopeLogs/1/logRecords"
