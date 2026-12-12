@@ -157,7 +157,7 @@ def test_same_second_batches_keep_separate_artifacts(tmp_path: Path, db_path: Pa
     instant = datetime.fromtimestamp(0, UTC)
     left, right = asyncio.run(run_both())
 
-    base = f"{instant:%Y%m%dT%H%M%SZ}-input"
+    base = f"{instant:%Y%m%dT%H%M%SZ}-run"
     assert {left.run_id, right.run_id} == {base, f"{base}-2"}
     assert left.outcomes[0].trace_id != right.outcomes[0].trace_id
     for manifest, model, answer in (

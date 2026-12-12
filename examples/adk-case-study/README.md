@@ -36,7 +36,7 @@ uv run src/main.py run questions/main.jsonl --limit 3
 uv run src/main.py run questions/main.jsonl
 ```
 
-Use a `data/` directory you own where other accounts cannot write. Keep `runs/` private (mode `0700`) because run names include the input filename stem. The runner refuses a shared folder and leaves its permissions unchanged. Parent directories must belong to you or the system. If others can write to a parent, it must protect its entries with the sticky bit, as a system temporary directory does.
+Use a `data/` directory you own where other accounts cannot write. Keep `runs/` private (mode `0700`) because manifests and sessions contain private input details. The runner refuses a shared folder and leaves its permissions unchanged. Parent directories must belong to you or the system. If others can write to a parent, it must protect its entries with the sticky bit, as a system temporary directory does.
 
 Choose paths without extended access grants. The runner checks macOS permission grants and Linux access and default ACLs, including on parent directories. The CLI reports a rejected path without printing a traceback.
 
@@ -48,11 +48,11 @@ Use the database built by `prepare`. The runner checks that `main.emissions` and
 
 The SQL tool requests cancellation after five seconds and rejects serialized replies over 256 KiB. DuckDB uses a 256 MB memory limit and two threads. These limits reduce resource use, but cancellation depends on DuckDB and the memory limit does not cover every allocation. The country series tool checks each indicator against the database columns and quotes the column name.
 
-`run` prints the run folder and exits with 1 if any question failed. The manifest records the exception type or `ModelResponseError` for an error event such as a blocked reply. If saving the session also fails, the same error field lists both types in order, for example `RuntimeError, OSError`. The remaining questions still run.
+`run` prints the run ID and completion count and exits with 1 if any question failed. The manifest records the exception type or `ModelResponseError` for an error event such as a blocked reply. If saving the session also fails, the same error field lists both types in order, for example `RuntimeError, OSError`. The remaining questions still run.
 
 The runner omits exception messages and tracebacks from question diagnostics and replaces tool argument validation details with a short error. Private session and trace files still contain the original prompts and tool arguments.
 
-Run folders use the UTC timestamp and the file stem (`YYYYMMDDTHHMMSSZ-<stem>`). If that name is taken, the runner tries `-2`, `-3` and so on. Two runs started in the same second each get their own folder and run ID. Earlier files stay untouched.
+Run folders use a UTC timestamp and a fixed suffix (`YYYYMMDDTHHMMSSZ-run`). The input filename stays in the private manifest. The CLI omits the output path. If that name is taken, the runner tries `-2`, `-3` and so on. Two runs started in the same second each get their own folder and run ID. Earlier files stay untouched.
 
 Question files, session writes and telemetry exports run outside the batch event loop. Settings reject blank model names and whitespace-only project or location values.
 
@@ -78,7 +78,7 @@ src/config.py                 # settings read from the environment
 src/dataset/                  # pinned download, database build, read-only queries
 src/agent/                    # the four tools and the ADK agent
 src/tracing/                  # OTLP JSON file export of spans and log records
-src/batch/                    # question files, the batch runner and the run manifest
+src/batch/                    # question files, workflow, batch runner and manifest
 tests/                        # offline tests with a scripted model
 runs/<run-id>/                # output, gitignored:
   spans.otlp.jsonl            #   spans, GenAI semantic conventions 1.44, content included
