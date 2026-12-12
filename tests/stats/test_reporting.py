@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 
 from faultbook.stats.intervals import Proportion
-from faultbook.stats.reporting import Evidence, Requirement, Study, report
+from faultbook.stats.reporting import Evidence, Requirement, Study, StudyPlan, report
 from faultbook.stats.scoring import Observation, Sample
 
 CALIBRATION = Sample(
@@ -18,12 +18,15 @@ TARGET = Sample(
     tuple(Observation(f"t{i}", None, "fail" if i < 10 else "pass") for i in range(100)), "random"
 )
 PLAN = {"baseline": Requirement(0.95), "shift": Requirement(0.95)}
+FROZEN_PLAN = StudyPlan(PLAN)
 OK = Evidence(0.96, 0.98)
 STUDY = Study(PLAN, {"baseline": OK, "shift": OK})
 
 
 def test_show_only_when_every_prespecified_scenario_supports_the_result() -> None:
-    shown = report(CALIBRATION, TARGET, current=True, transferable=True, study=STUDY)
+    shown = report(
+        CALIBRATION, TARGET, current=True, transferable=True, study=STUDY, plan=FROZEN_PLAN
+    )
     assert shown.raw == Proportion(10, 100)
     assert shown.estimate is not None and float(shown.estimate.point) == 0.1
     assert shown.reason is None
@@ -34,7 +37,9 @@ def test_show_only_when_every_prespecified_scenario_supports_the_result() -> Non
         Study(PLAN, {"baseline": OK, "shift": Evidence(0.9928, 0.8921)}),
         Study(PLAN, {"baseline": OK, "shift": Evidence(0, None)}),
     ):
-        withheld = report(CALIBRATION, TARGET, current=True, transferable=True, study=study)
+        withheld = report(
+            CALIBRATION, TARGET, current=True, transferable=True, study=study, plan=FROZEN_PLAN
+        )
         assert withheld.estimate is None and withheld.reason == "coverage unsupported"
         assert withheld.raw == shown.raw
 
@@ -104,7 +109,14 @@ def test_simulation_needs_enough_returns_and_a_conclusive_lower_bound() -> None:
 def test_reasons_for_withholding_keep_raw_results(
     calibration: Sample, target: Sample, current: bool, transferable: bool, reason: str
 ) -> None:
-    result = report(calibration, target, current=current, transferable=transferable, study=STUDY)
+    result = report(
+        calibration,
+        target,
+        current=current,
+        transferable=transferable,
+        study=STUDY,
+        plan=FROZEN_PLAN,
+    )
     assert result.estimate is None and result.reason == reason
     assert result.raw == target.raw
 
@@ -116,10 +128,62 @@ def test_changing_the_original_plan_cannot_erase_a_failed_scenario() -> None:
     assert not study.supports_correction()
 
 
+def test_report_requires_the_independent_plan_even_if_the_study_passes() -> None:
+    result = report(CALIBRATION, TARGET, current=True, transferable=True, study=STUDY)
+
+    assert result.raw == TARGET.raw
+    assert result.estimate is None and result.reason == "missing study plan"
+
+
+def test_rebuilding_a_study_cannot_hide_a_failed_scenario() -> None:
+    evidence = {"baseline": OK, "shift": Evidence(0.9928, 0.8921)}
+    narrowed = Study({"baseline": PLAN["baseline"]}, evidence)
+
+    result = report(
+        CALIBRATION, TARGET, current=True, transferable=True, study=narrowed, plan=FROZEN_PLAN
+    )
+
+    assert result.estimate is None and result.reason == "coverage unsupported"
+    assert result.raw == TARGET.raw
+    assert not narrowed.supports_correction()
+
+
+def test_dropping_both_a_scenario_and_its_evidence_does_not_restore_the_estimate() -> None:
+    requirements = PLAN.copy()
+    plan = StudyPlan(requirements)
+    evidence = {"baseline": OK, "shift": Evidence(0.9928, 0.8921)}
+    original = Study(requirements, evidence)
+    assert not original.supports_correction()
+
+    requirements.pop("shift")
+    evidence.pop("shift")
+    replacement = Study(requirements, evidence)
+    result = report(
+        CALIBRATION, TARGET, current=True, transferable=True, study=replacement, plan=plan
+    )
+
+    assert result.raw == TARGET.raw
+    assert result.estimate is None and result.reason == "study plan mismatch"
+
+
+def test_lowering_a_target_after_validation_cannot_rescue_failed_coverage() -> None:
+    relaxed = Study(
+        {**PLAN, "shift": Requirement(0.85)},
+        {"baseline": OK, "shift": Evidence(0.9928, 0.8921)},
+    )
+
+    result = report(
+        CALIBRATION, TARGET, current=True, transferable=True, study=relaxed, plan=FROZEN_PLAN
+    )
+
+    assert result.raw == TARGET.raw
+    assert result.estimate is None and result.reason == "study plan mismatch"
+
+
 def test_impossible_correction_is_withheld_even_if_the_study_passes() -> None:
     noisy = replace(CALIBRATION, rows=(*CALIBRATION.rows, Observation("alarm", "pass", "fail")))
     target = Sample((Observation("negative", None, "pass"),), "random")
-    result = report(noisy, target, current=True, transferable=True, study=STUDY)
+    result = report(noisy, target, current=True, transferable=True, study=STUDY, plan=FROZEN_PLAN)
     assert result.raw == Proportion(0, 1)
     assert result.estimate is None and result.reason == "impossible estimate"
 

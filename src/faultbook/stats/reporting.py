@@ -68,6 +68,16 @@ class Requirement:
 
 
 @dataclass(frozen=True)
+class StudyPlan:
+    """Snapshot the scenario requirements before collecting validation evidence."""
+
+    requirements: Mapping[str, Requirement]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "requirements", MappingProxyType(dict(self.requirements)))
+
+
+@dataclass(frozen=True)
 class Study:
     requirements: Mapping[str, Requirement]
     evidence: Mapping[str, Evidence]
@@ -77,10 +87,9 @@ class Study:
         object.__setattr__(self, "evidence", MappingProxyType(dict(self.evidence)))
 
     def supports_correction(self) -> bool:
-        return bool(self.requirements) and all(
-            name in self.evidence and rule.met(self.evidence[name])
-            for name, rule in self.requirements.items()
-        )
+        if not self.requirements or self.requirements.keys() != self.evidence.keys():
+            return False
+        return all(rule.met(self.evidence[name]) for name, rule in self.requirements.items())
 
 
 @dataclass(frozen=True)
@@ -97,6 +106,7 @@ def report(
     current: bool,
     transferable: bool,
     study: Study | None = None,
+    plan: StudyPlan | None = None,
 ) -> Report:
     raw = target.raw
     if not current:
@@ -116,4 +126,8 @@ def report(
         return Report(raw, None, trial.reason)
     if not study or not study.supports_correction():
         return Report(raw, None, "coverage unsupported")
+    if plan is None:
+        return Report(raw, None, "missing study plan")
+    if study.requirements != plan.requirements:
+        return Report(raw, None, "study plan mismatch")
     return Report(raw, trial.reference, None)
