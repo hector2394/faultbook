@@ -54,7 +54,9 @@ Coverage is the share of returned intervals that contain the true failure rate. 
 
 The weak judge passes the numerical checks mainly when calibration happens to look unusually good. In 250,000 simulated trials, the rule returned 3,952 intervals and 2,666 covered the true rate. With the specificity shift, the rule returned almost every interval and still fell short of 95% coverage.
 
-**The correction stays provisional.** The [report](src/faultbook/stats/reporting.py) withholds it without evidence for every prespecified scenario, or when validation is stale, inputs overlap, calibration labels or predictions are missing, or error rates cannot transfer. For simulations, specify the minimum returns and maximum standard error in advance. The current conservative rule uses the worst-case standard error and the lower endpoint of a 95% exact coverage interval. These examples establish no universal threshold. If the weak judge or the shift is plausible and the target is 95%, the report withholds every correction. It keeps the raw rate and gives a reason.
+**The correction stays provisional.** Before validation, save `plan = StudyPlan(requirements)`. Keep that snapshot separate from the results. Pass the original snapshot as `plan=plan` and the completed study as `study=study` to [`report()`](src/faultbook/stats/reporting.py). The study must match the frozen scenarios and thresholds, with evidence for exactly those scenarios. Without the plan, or if the study differs, the report keeps the raw rate and gives a reason for withholding the correction.
+
+The report also withholds corrections when validation is stale, inputs overlap, calibration labels or predictions are missing, or error rates cannot transfer. For simulations, specify the minimum returns and maximum standard error in advance. The current conservative rule uses the worst-case standard error and the lower endpoint of a 95% exact coverage interval. These examples establish no universal threshold. If the weak judge or the shift is plausible and the target is 95%, the report withholds every correction.
 
 ### Equal human effort
 
