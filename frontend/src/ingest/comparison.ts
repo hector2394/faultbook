@@ -121,7 +121,18 @@ export function possibleMatches(rows: Item[], workspace: Workspace, known: Map<s
   const priorRows = workspace.items.filter((item) => item.projection)
   for (const row of rows) {
     const { id, question } = row.trace
-    if (known.has(id) || workspace.replays?.has(id)) continue
+    if (known.has(id) || workspace.replays?.has(id)) {
+      const producer = row.projection?.producerId
+      if (producer) {
+        const candidates = priorRows
+          .filter(
+            (other) => other.source === row.source && other.projection?.producerId === producer,
+          )
+          .map((other) => other.trace.id)
+        if (candidates.length > 1) matches.push({ id, question, candidates })
+      }
+      continue
+    }
     const candidates = priorRows
       .filter(
         (other) =>

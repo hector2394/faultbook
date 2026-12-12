@@ -9,9 +9,9 @@ type Props = {
 export function MatchReview({ matches, decisions = {}, change }: Props) {
   return (
     <section className="space-y-4">
-      <h2>One or both files lack execution IDs</h2>
+      <h2>Which runs match?</h2>
       <p className="max-w-prose text-body">
-        Matching inputs can come from different runs. Count a separate execution or identify a
+        Different runs can share an input or execution ID. Count a separate execution or identify a
         replay for each row. Nothing changes until you confirm the import.
       </p>
       <ul className="panel divide-y bg-panel">

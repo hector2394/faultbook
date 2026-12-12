@@ -64,13 +64,20 @@ function projectFile(selection: Selection, count: number, draft: Workspace, mapp
 function reviewMatches(
   matches: Match[],
   decisions: ImportRequest['decisions'],
+  rows: Item[],
+  known: Map<string, Item>,
   aliases: Map<string, string>,
 ) {
   for (const { id, candidates } of matches) {
     const decision = decisions?.[id]
-    if (decision === 'separate') continue
-    if (!decision || !candidates.includes(decision)) return false
-    aliases.set(id, decision)
+    if (!decision || (decision !== 'separate' && !candidates.includes(decision))) return false
+    if (known.has(id) || aliases.has(id)) {
+      // A shared producer ID cannot carry a decision for every file.
+      const index = rows.findIndex((row) => row.trace.id === id)
+      const row = rows[index]!
+      const localId = `${row.source}/${row.projection!.batch}-row-${index + 1}`
+      row.trace.id = decision === 'separate' ? localId : decision
+    } else if (decision !== 'separate') aliases.set(id, decision)
   }
   return true
 }
@@ -137,7 +144,7 @@ export function stage(
   const rows = projectFile(selection, count, draft, request.mapping)
   if (request.mapping && !receipt) {
     const matches = possibleMatches(rows, workspace, items)
-    if (!reviewMatches(matches, request.decisions, draft.replays))
+    if (!reviewMatches(matches, request.decisions, rows, items, draft.replays))
       return { kind: 'matches', matches }
   }
   const executionIds = collectExecutionIds(rows, draft.replays, items, receipt?.executionIds)

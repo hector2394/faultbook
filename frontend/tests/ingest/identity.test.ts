@@ -25,7 +25,7 @@ async function run(
   const job = fixture.validate(
     { ...selection, example },
     workspace,
-    { mapping, decisions, confirmed: true, reviewed: true },
+    { mapping, decisions, confirmed: true, reviewed: true, corrected: example === 'late' },
     new AbortController().signal,
   )
   await vi.runAllTimersAsync()
@@ -187,4 +187,53 @@ it('keeps unresolved explicit IDs in review without duplicating runs or counting
     'grid/90071992547409931234',
     'grid/changed-row-1',
   ])
+})
+
+it.each([
+  ['rows', 'changed'],
+  ['changed', 'rows'],
+])('reviews shared producer IDs after remapping %s then %s', async (first, second) => {
+  const initial = await ingest(empty, anonymous)
+  const pending = await run(initial.workspace, anonymous, 'changed')
+  if (pending.kind !== 'matches') throw new Error('Expected anonymous matches')
+  const separate = Object.fromEntries(pending.matches.map(({ id }) => [id, 'separate']))
+  const both = await ingest(initial.workspace, anonymous, 'changed', separate)
+  const remapped = await ingest(both.workspace, mapped, first)
+  const restored = await ingest(remapped.workspace, mapped, second)
+  const review = await run(restored.workspace, mapped, 'late')
+  expect(review.kind).toBe('matches')
+  if (review.kind !== 'matches') throw new Error('Expected ambiguous producer IDs')
+  expect(review.matches.map((match) => match.candidates)).toEqual(
+    [1, 2, 3].map((i) => [`grid/rows-row-${i}`, `grid/changed-row-${i}`]),
+  )
+  const decisions = Object.fromEntries(
+    review.matches.map(({ id, candidates }, i) => [id, i === 2 ? 'separate' : candidates[i]!]),
+  )
+  const result = await ingest(restored.workspace, mapped, 'late', decisions)
+  expect(result.summary.new).toBe(401)
+  const linked = result.workspace.items.filter((item) => item.batches.includes('late'))
+  expect(linked.slice(0, 2).map((item) => item.trace.id)).toEqual([
+    'grid/rows-row-1',
+    'grid/changed-row-2',
+  ])
+  expect(new Set(result.workspace.items.map((item) => item.trace.id)).size).toBe(407)
+  const replay = await ingest(result.workspace, mapped, 'late')
+  expect(replay.summary.unchanged).toBe(403)
+  expect(replay.workspace.items).toEqual(result.workspace.items)
+})
+
+it('keeps a third run separate when the producer ID already names the first run', async () => {
+  const first = await ingest(empty, mapped)
+  const pending = await run(first.workspace, anonymous, 'changed')
+  if (pending.kind !== 'matches') throw new Error('Expected anonymous matches')
+  const separate = Object.fromEntries(pending.matches.map(({ id }) => [id, 'separate']))
+  const both = await ingest(first.workspace, anonymous, 'changed', separate)
+  const restored = await ingest(both.workspace, mapped, 'changed')
+  const review = await run(restored.workspace, mapped, 'late')
+  if (review.kind !== 'matches') throw new Error('Expected ambiguous producer IDs')
+  const decisions = Object.fromEntries(review.matches.map(({ id }) => [id, 'separate']))
+  const result = await ingest(restored.workspace, mapped, 'late', decisions)
+  expect(result.summary.new).toBe(403)
+  expect(result.workspace.items.slice(0, 6)).toEqual(restored.workspace.items)
+  expect(new Set(result.workspace.items.map((item) => item.trace.id)).size).toBe(409)
 })
