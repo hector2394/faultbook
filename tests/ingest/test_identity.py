@@ -1,0 +1,170 @@
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from faultbook.ingest.project import Item, Project
+from faultbook.ingest.records import Batch, Json, Location, Outcome, Record
+
+BATCH = Batch("app", "synthetic/1", selection={"method": "challenge"})
+ROW = Record(
+    Location(1), "run", "id", {"text": "q", "context": [0, False]}, Outcome("response", "a")
+)
+
+
+def _items(project: Project) -> list[Item]:
+    items: list[Item] = []
+    for key in project.development_ids():
+        item = project.read(key)
+        assert item is not None
+        items.append(item)
+    return items
+
+
+def test_source_scope_and_reruns_keep_separate_evidence(project: Project, source: Path) -> None:
+    rerun = replace(ROW, location=Location(2), execution_id="again", metadata={"model": "new"})
+    project.import_file(BATCH, source, lambda _: [ROW, rerun])
+    other = project.import_file(replace(BATCH, source="other"), source, lambda _: [ROW])
+    assert other.new == 1
+    items = _items(project)
+    assert [(i.source, i.execution_id) for i in items] == [
+        ("app", "run"),
+        ("app", "again"),
+        ("other", "run"),
+    ]
+    assert len({i.group_id for i in items}) == 1
+    assert all(not (i.ambiguous or i.provisional or i.conflicting) for i in items)
+    assert [i.execution_id for i in items if any(f.field[0] == "metadata" for f in i.facts)] == [
+        "again"
+    ]
+
+
+def test_provisional_groups_compare_all_context_and_types(project: Project, source: Path) -> None:
+    inputs: list[Json] = [
+        {"text": "q", "context": [0, False]},
+        {"context": [0, False], "text": "q"},
+        {"text": "q", "context": [False, 0]},
+        {"text": "q", "context": [0, 0]},
+        {"text": "q ", "context": [0, False]},
+        {"text": "q"},
+        "q",
+        ["q"],
+    ]
+    rows = [
+        replace(ROW, location=Location(i), input_id=None, input=value, execution_id=i)
+        for i, value in enumerate(inputs, 1)
+    ]
+    report = project.import_file(BATCH, source, lambda _: rows)
+    assert report.unresolved == len(inputs)
+    items = _items(project)
+    assert items[0].group_id == items[1].group_id
+    assert len({item.group_id for item in items}) == len(inputs) - 1
+    assert all(item.provisional for item in items)
+
+
+def test_anonymous_duplicates_and_reordered_export_remain_separate(
+    project: Project, source: Path
+) -> None:
+    anonymous = replace(ROW, execution_id=None, input_id=None)
+    rows = [
+        anonymous,
+        replace(anonymous, location=Location(2)),
+        replace(anonymous, location=Location(3), input="different"),
+    ]
+    report = project.import_file(BATCH, source, lambda _: rows)
+    assert report.new == report.unresolved == 3
+    assert not any(i.ambiguous for i in _items(project))
+    assert project.import_file(replace(BATCH, mapping="new"), source, lambda _: rows).unchanged == 3
+    assert not any(i.ambiguous for i in _items(project))
+    source.write_bytes(b"reversed")
+    reverse = [replace(row, location=Location(i)) for i, row in enumerate(reversed(rows), 1)]
+    report = project.import_file(BATCH, source, lambda _: reverse)
+    assert report.unresolved == 3
+    items = _items(project)
+    assert len(items) == 6 and all(item.ambiguous for item in items)
+    assert items[0].group_id == items[-1].group_id != items[2].group_id
+    assert all(i.execution_id is None and i.provisional for i in items)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_conflicting_input_ids_or_content_are_never_resolved_by_arrival_order(
+    project: Project, source: Path, reverse: bool
+) -> None:
+    rows = [ROW, replace(ROW, input_id="other", input="changed")]
+    if reverse:
+        rows.reverse()
+    for i, row in enumerate(rows):
+        source.write_bytes(str(i).encode())
+        project.import_file(BATCH, source, lambda _, row=row: [row])
+    (item,) = _items(project)
+    assert item.ambiguous and item.conflicting
+    ids = [f.value for f in item.facts if f.field == ("input_id",)]
+    assert len(ids) == 2 and "id" in ids and "other" in ids
+    project.reserve(item.id, "test", "holdout")
+    source.write_bytes(b"matches conflicting content")
+    match = replace(ROW, execution_id="another", input_id=None, input="changed")
+    assert project.import_file(BATCH, source, lambda _: [match]).restricted == 1
+    assert project.development_ids() == ()
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_late_link_applies_strictest_split_and_retires_development_exposure(
+    project: Project, source: Path, reverse: bool
+) -> None:
+    reserved = replace(BATCH, source="other", split="audit", selection={"method": "random"})
+    hidden = replace(ROW, execution_id="private-id", input_id="private-key", input="protected")
+    pair = [(BATCH, ROW), (reserved, hidden)]
+    if reverse:
+        pair.reverse()
+    for batch, row in pair:
+        project.import_file(batch, source, lambda _, row=row: [row])
+    (visible,) = _items(project)
+    assert visible.execution_id == "run"
+    bridge = replace(ROW, input_id="private-key", execution_id="third")
+    source.write_bytes(b"bridge")
+    summary = project.import_file(replace(BATCH, split="test"), source, lambda _: [bridge])
+    assert summary.restricted == summary.unresolved == 1
+    assert "private" not in repr(summary)
+    reopened = Project("sample", home=source.parent)
+    assert reopened.development_ids() == ()
+    assert all(reopened.read(i) is None for i in (1, 2, 3, 99))
+    with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        assert db.execute("SELECT split, exposed, retired FROM input_groups").fetchall() == [
+            ("audit", 1, 1)
+        ]
+        events = db.execute("SELECT kind, detail FROM group_events").fetchall()
+        assert ("selection", '{"method":"random"}') in events
+        assert ("selection", '{"method":"challenge"}') in events
+        assert sum(kind == "exposure" for kind, _ in events) == 1
+        assert ("retirement", "development exposure") in events
+
+
+def test_replay_can_strengthen_but_cannot_relax_a_reservation(
+    project: Project, source: Path
+) -> None:
+    project.import_file(BATCH, source, lambda _: [ROW])
+    restricted = project.import_file(replace(BATCH, split="test"), source, lambda _: [])
+    assert restricted.replay and restricted.restricted == 1
+    again = project.import_file(BATCH, source, lambda _: [])
+    assert again.restricted == 1 and project.read(1) is None
+    with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        assert db.execute("SELECT exposed, retired FROM input_groups").fetchone() == (0, 0)
+
+
+def test_changed_mapping_cannot_expose_an_unrecognized_row(project: Project, source: Path) -> None:
+    project.import_file(replace(BATCH, split="test"), source, lambda _: [ROW])
+    remapped = replace(ROW, execution_id="changed", input_id="changed", input="new")
+    report = project.import_file(replace(BATCH, mapping="changed"), source, lambda _: [remapped])
+    assert report.unresolved == report.restricted == 1
+    assert project.development_ids() == ()
+
+
+def test_retirement_survives_reopen_and_rerun(project: Project, source: Path) -> None:
+    project.import_file(BATCH, source, lambda _: [ROW])
+    project.retire(1, "influenced development")
+    source.write_bytes(b"rerun")
+    project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id="new")])
+    items = _items(Project("sample", home=source.parent))
+    assert len(items) == 2 and all(i.retired for i in items)

@@ -1,0 +1,181 @@
+import hashlib
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing
+from dataclasses import replace
+from importlib.resources import files
+from pathlib import Path
+
+import pytest
+
+from faultbook.ingest.project import Project
+from faultbook.ingest.records import Batch, Location, Outcome, Record
+from faultbook.ingest.storage import ImportRejected
+
+BATCH = Batch(
+    "app",
+    "synthetic/1",
+    {"response": "/actual"},
+    origin="synthetic",
+    versions={"model": None},
+    selection={"method": "challenge"},
+)
+ROW = Record(Location(1, "/item"), "execution", "input", "q", Outcome("response", "a"))
+
+
+def test_private_project_paths_and_reopen(
+    tmp_path: Path, source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAULTBOOK_HOME", str(tmp_path / "workspace"))
+    project = Project("one")
+    assert project.directory == tmp_path / "workspace/one"
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+
+    def read(snapshot: Path) -> Iterator[Record]:
+        assert snapshot != source
+        source.write_bytes(b"replacement")
+        assert snapshot.read_bytes() == b"synthetic file"
+        yield ROW
+
+    project.import_file(replace(BATCH, file_fingerprint=digest), source, read)
+    copy = project.directory / "raw" / digest
+    database = project.directory / "faultbook.db"
+    assert copy.read_bytes() == b"synthetic file"
+    assert all(p.stat().st_mode & 0o077 == 0 for p in (copy, copy.parent, database))
+    assert Project("one").development_ids() == (1,)
+    assert Project("two").development_ids() == ()
+    assert Project("one", home=tmp_path).development_ids() == ()
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert db.execute(
+            """SELECT source, filename, file_fingerprint, adapter, mapping, mapping_fingerprint,
+                      origin, versions, selection FROM batches"""
+        ).fetchone() == (
+            "app",
+            "synthetic",
+            digest,
+            "synthetic/1",
+            '{"response":"/actual"}',
+            BATCH.mapping_fingerprint,
+            "synthetic",
+            '{"model":null}',
+            '{"method":"challenge"}',
+        )
+        assert db.execute("SELECT line, pointer FROM fragments").fetchall() == [(1, "/item")]
+
+
+def test_upgrade_preserves_reservation_and_selection(tmp_path: Path) -> None:
+    directory = tmp_path / "old"
+    directory.mkdir(mode=0o700)
+    database = directory / "faultbook.db"
+    database.touch(mode=0o600)
+    migration = files("faultbook.ingest").joinpath("migrations", "001_evidence.sql")
+    with closing(sqlite3.connect(database)) as db:
+        db.executescript(migration.read_text(encoding="utf-8"))
+        db.executescript("""
+            INSERT INTO batches VALUES (1,'app','file','hash','v1','{}','mapping',NULL,
+                                        '{}','"challenge"','audit');
+            INSERT INTO input_groups VALUES (1,'audit',0);
+            INSERT INTO items VALUES (1,1,'app','"id"',NULL);
+            INSERT INTO fragments VALUES (1,1,1,1,'');
+            PRAGMA user_version = 1;
+        """)
+    assert Project("old", home=tmp_path).read(1) is None
+    assert Project("old", home=tmp_path).development_ids() == ()
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("SELECT kind, detail FROM group_events ORDER BY id").fetchall() == [
+            ("selection", '"challenge"'),
+            ("audit", "import"),
+        ]
+        db.execute("PRAGMA user_version = 99")
+    with pytest.raises(ValueError, match="version"):
+        Project("old", home=tmp_path)
+
+
+def test_failed_migration_rolls_back_ddl(tmp_path: Path) -> None:
+    directory = tmp_path / "incomplete"
+    directory.mkdir(mode=0o700)
+    database = directory / "faultbook.db"
+    database.touch(mode=0o600)
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("CREATE TABLE group_events(dummy)")
+    with pytest.raises(sqlite3.OperationalError, match="already exists"):
+        Project("incomplete", home=tmp_path)
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (0,)
+        assert db.execute("SELECT name FROM sqlite_master").fetchall() == [("group_events",)]
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_late_failure_is_invisible_and_retry_is_atomic(
+    project: Project, source: Path, interrupt: bool
+) -> None:
+    def read(_: Path) -> Iterator[Record]:
+        for index in range(1, 403):
+            yield replace(ROW, location=Location(index), execution_id=index)
+        with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+            assert db.execute("SELECT count(*) FROM items").fetchone() == (0,)
+        if interrupt:
+            raise KeyboardInterrupt
+        yield Record(Location(403), "last", input="question only")
+
+    with pytest.raises(KeyboardInterrupt if interrupt else ImportRejected):
+        project.import_file(BATCH, source, read)
+    assert project.development_ids() == ()
+    assert list((project.directory / "raw").iterdir()) == []
+    with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        for table in (
+            "batches",
+            "fragments",
+            "facts",
+            "input_groups",
+            "input_keys",
+            "group_events",
+        ):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
+    reopened = Project("sample", home=source.parent)
+    assert reopened.import_file(BATCH, source, lambda _: [ROW]).new == 1
+    assert reopened.import_file(BATCH, source, lambda _: []).unchanged == 1
+    assert reopened.development_ids() == (1,)
+
+
+def test_private_errors_and_fingerprint_mismatch(project: Project, source: Path) -> None:
+    def read(_: Path) -> Iterator[Record]:
+        yield ROW
+        raise ValueError("private-key/private-id/private-value")
+
+    with pytest.raises(ImportRejected, match="Reader") as error:
+        project.import_file(replace(BATCH, split="test"), source, read)
+    assert "private" not in repr(error.value)
+    with pytest.raises(ImportRejected, match="fingerprint"):
+        project.import_file(replace(BATCH, file_fingerprint="wrong"), source, read)
+    assert project.development_ids() == ()
+
+
+def test_reject_unsafe_paths_or_corrupt_raw_copy(project: Project, source: Path) -> None:
+    with pytest.raises(ValueError):
+        Project("../escape", home=source.parent)
+    (source.parent / "alias").symlink_to(project.directory)
+    with pytest.raises(ValueError):
+        Project("alias", home=source.parent)
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    (project.directory / "raw" / digest).write_bytes(b"changed")
+    with pytest.raises(ImportRejected, match="verification"):
+        project.import_file(BATCH, source, lambda _: [ROW])
+    assert project.development_ids() == ()
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        replace(ROW, execution_id=" "),
+        replace(ROW, input=float("nan")),
+        Record(Location(1)),
+        replace(ROW, input_id=False),
+    ],
+)
+def test_bad_row_cannot_leave_evidence(project: Project, source: Path, row: Record) -> None:
+    with pytest.raises(ImportRejected):
+        project.import_file(BATCH, source, lambda _: [row])
+    assert project.development_ids() == ()
