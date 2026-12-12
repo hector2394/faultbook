@@ -1,5 +1,6 @@
 import re
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from io import BufferedIOBase, RawIOBase, StringIO, TextIOBase
 from json import JSONDecodeError
 
@@ -43,57 +44,81 @@ def _check_continuation(previous: str, text: str, start: int) -> None:
             raise OtlpError(start)
 
 
-def documents(lines: Iterable[bytes | str]) -> Iterator[tuple[int, Value]]:
-    first = True
-    start = number = depth = size = 0
-    previous = ""
-    pending = StringIO()
+@dataclass(frozen=True)
+class Document:
+    line: int
+    value: Value
+    size: int
+
+
+type Lines = Iterator[tuple[int, str, int]]
+
+
+def _text_lines(lines: Iterable[bytes | str]) -> Lines:
     stream = _lines(lines)
+    number = 0
     while True:
+        number += 1
         try:
             line = next(stream, None)
         except (OSError, ValueError):
-            raise OtlpError(number + 1, reason="Could not read input") from None
+            raise OtlpError(number, reason="Could not read input") from None
         if line is None:
-            break
-        number += 1
-        if not depth:
-            start = number
-            size = 0
+            return
         try:
-            size += len(line) if isinstance(line, bytes) else len(line.encode("utf-8"))
-            if size > MAX_ENVELOPE_BYTES:
-                raise OtlpError(start, reason="OTLP envelope exceeds size limit")
-            text = line.decode("utf-8") if isinstance(line, bytes) else line
-            if not text.strip():
+            size = len(line) if isinstance(line, bytes) else len(line.encode("utf-8"))
+            _check_size(number, size)
+            yield number, line.decode("utf-8") if isinstance(line, bytes) else line, size
+        except UnicodeError:
+            raise OtlpError(number) from None
+
+
+def _check_size(start: int, size: int) -> None:
+    if size > MAX_ENVELOPE_BYTES:
+        raise OtlpError(start, reason="OTLP envelope exceeds size limit")
+
+
+def _multiline(start: int, text: str, size: int, lines: Lines) -> Document:
+    depth = _depth(text)
+    if depth <= 0:
+        raise OtlpError(start)
+    with StringIO() as pending:
+        previous = text.rstrip()
+        pending.write(previous + "\n")
+        for _, line, length in lines:
+            size += length
+            _check_size(start, size)
+            if not line.strip():
                 continue
-            if depth:
-                _check_continuation(previous, text, start)
-                previous = text.rstrip()
-                depth += _depth(text)
-                pending.write(text.rstrip("\r\n") + "\n")
-                if depth > 0:
-                    continue
-                text = pending.getvalue()
-                pending.close()
-            try:
-                value = load_json(text)
-            except JSONDecodeError as error:
-                # Only the initial document can be formatted across lines.
-                if not first or error.pos < len(text.rstrip()) or not text.lstrip().startswith("{"):
-                    raise
-                depth = _depth(text)
-                if depth <= 0:
-                    raise
-                first = False
-                previous = text.rstrip()
-                pending.write(text.rstrip("\r\n") + "\n")
-                continue
+            _check_continuation(previous, line, start)
+            previous = line.rstrip()
+            depth += _depth(line)
+            pending.write(previous + "\n")
+            if depth <= 0:
+                return Document(start, load_json(pending.getvalue()), size)
+    raise OtlpError(start)
+
+
+def _document(number: int, text: str, size: int, first: bool, lines: Lines) -> Document:
+    try:
+        return Document(number, load_json(text), size)
+    except JSONDecodeError as error:
+        # Only the initial document can be formatted across lines.
+        if not first or error.pos < len(text.rstrip()) or not text.lstrip().startswith("{"):
+            raise
+    return _multiline(number, text, size, lines)
+
+
+def documents(lines: Iterable[bytes | str]) -> Iterator[Document]:
+    stream = _text_lines(lines)
+    first = True
+    for number, text, size in stream:
+        if not text.strip():
+            continue
+        try:
+            yield _document(number, text, size, first, stream)
         except OtlpError:
             raise
         except (ValueError, RecursionError, OverflowError):
             raise OtlpError(number) from None
-        yield start, value
         first = False
-    if depth:
-        raise OtlpError(start)

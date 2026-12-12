@@ -33,6 +33,10 @@ def test_route_before_mapping_and_replay_first_line(raw: bytes) -> None:
         {"traceId": "a" * 32, "spanId": "b" * 16},
         {"nested": {"resourceLogs": []}},
         {"resourceLogs": "text"},
+        {"resourceSpans": [{"scopeSpans": "free text"}]},
+        {"resourceLogs": [{"scopeLogs": {"logRecords": ["text"]}}]},
+        {"resourceSpans": [{"scopeSpans": [{"spans": "free text"}]}]},
+        {"resourceLogs": [{"scopeLogs": [{"plain": "message"}]}]},
         {"resourceSpans": [{"start": 2, "end": 4}]},
     ],
 )

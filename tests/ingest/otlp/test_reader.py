@@ -1,11 +1,12 @@
 import json
 from collections.abc import Iterator
 from io import BytesIO
+from unittest.mock import patch
 
 import pytest
 
 from faultbook.ingest.otlp.reader import OtlpError, read_fragments
-from faultbook.ingest.otlp.values import INPUT, Fields
+from faultbook.ingest.otlp.values import INPUT, Fields, attributes
 
 
 def _spans(*records: Fields) -> str:
@@ -261,9 +262,15 @@ def test_resources_shared_over_scopes_are_decoded_once() -> None:
         '{"key":"service.name","value":{"stringValue":"api"}}]},'
         '"scopeSpans":[{"spans":[{}]},{"spans":[{}]}]}]}'
     )
-    left, right = read_fragments([line], source="api")
-    assert left.context.resource_attributes == {"service.name": "api"}
-    assert left.context.resource_attributes is right.context.resource_attributes
+    with patch("faultbook.ingest.otlp.reader.attributes", wraps=attributes) as decoded:
+        left, right = read_fragments([line], source="api")
+    resource = json.loads(line)["resourceSpans"][0]["resource"]
+    assert sum(call.args == (resource,) for call in decoded.call_args_list) == 1
+    assert (
+        left.context.resource_attributes
+        == right.context.resource_attributes
+        == {"service.name": "api"}
+    )
 
 
 def test_multiline_first_object_can_start_with_a_field() -> None:
@@ -300,3 +307,28 @@ def test_damaged_first_envelope_stops_before_rows_with_metadata() -> None:
 
     with pytest.raises(OtlpError, match="line 1"):
         next(read_fragments(damaged(), source="api"))
+
+
+def test_bad_records_array_identifies_its_scope_after_an_earlier_valid_scope() -> None:
+    raw = '{"resourceSpans":[{"scopeSpans":[{"spans":[{}]},{"spans":"secret"}]}]}'
+    rows = read_fragments([raw], source="api")
+    assert next(rows).pointer.endswith("/spans/0")
+    with pytest.raises(OtlpError) as failure:
+        next(rows)
+    assert failure.value.pointer == "/resourceSpans/0/scopeSpans/1"
+    assert "secret" not in str(failure.value)
+
+
+def test_expanded_metadata_has_an_absolute_ceiling_and_resets_per_envelope() -> None:
+    def envelope(count: int) -> str:
+        scope = {
+            "scope": {"extra": "x" * (2 * 1024**2)},
+            "logRecords": [{"severityNumber": 1}] * count,
+        }
+        return json.dumps({"resourceLogs": [{"scopeLogs": [scope]}]})
+
+    valid = envelope(5)
+    assert sum(1 for _ in read_fragments([valid, valid], source="api")) == 10
+    with pytest.raises(OtlpError, match="metadata exceeds") as failure:
+        next(read_fragments([envelope(9)], source="api"))
+    assert failure.value.pointer == "/resourceLogs/0/scopeLogs/0"

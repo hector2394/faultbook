@@ -60,7 +60,7 @@ def as_list(value: Value) -> list[Value]:
     return value
 
 
-def integer(value: Value, *, signed: bool = False) -> int:
+def parse_int64(value: Value, *, signed: bool = False) -> int:
     if isinstance(value, str) and re.fullmatch(r"-?[0-9]+", value):
         value = int(value)
     low, high = (-(2**63), 2**63) if signed else (0, 2**64)
@@ -88,7 +88,7 @@ def decode_value(value: Value) -> Value:
         raise ValueError("Ambiguous typed value")
     kind, item = next(iter(fields.items()))
     if kind == "intValue":
-        return integer(item, signed=True)
+        return parse_int64(item, signed=True)
     if kind == "arrayValue":
         return [decode_value(v) for v in as_list(as_object(item).get("values", []))]
     if kind == "kvlistValue":
