@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from faultbook.ingest import decisions, input_review, policy, raw, storage
+from faultbook.ingest import decisions, input_review, policy, raw, storage, submissions
 from faultbook.ingest import matches as identity_matches
 from faultbook.ingest.config import resolve_default_home
 from faultbook.ingest.database import prepare_project, transaction
@@ -53,19 +53,13 @@ class Project:
         self, batch: Batch, path: Path, read: storage.Reader, *, submission: bool
     ) -> storage.Summary:
         try:
-            with raw.import_source(path) as source, transaction(self._database) as db:
-                summary = storage.import_batch(
-                    db,
-                    self.directory / "raw",
-                    source,
-                    path.name,
-                    batch,
-                    read,
-                    submission=submission,
-                )
+            with raw.import_source(path) as source:
                 if submission:
-                    db.execute("INSERT INTO submissions(accepted) VALUES(1)")
-                return summary
+                    return submissions.accept(self._database, source, path.name, batch, read)
+                with transaction(self._database) as db:
+                    return storage.import_batch(
+                        db, self.directory / "raw", source, path.name, batch, read
+                    )
         except storage.ImportRejected:
             raise
         except (TypeError, ValueError, OverflowError, RecursionError, sqlite3.IntegrityError):

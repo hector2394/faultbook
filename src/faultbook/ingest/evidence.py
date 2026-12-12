@@ -50,7 +50,7 @@ def stage(db: sqlite3.Connection, batch: int, item: int, row: Record, digest: st
         "INSERT INTO fragments(batch_id, item_id, line, pointer) VALUES (?,?,?,?) RETURNING id",
         (batch, item, row.location.line, row.location.pointer),
     ).fetchone()[0]
-    for path, value in _fields(row, digest):
+    for path, value in fields(row, digest):
         key = canonical(path)
         encoded = canonical(value)
         token = hashlib.sha256(encoded.encode()).hexdigest()
@@ -67,7 +67,7 @@ def stage(db: sqlite3.Connection, batch: int, item: int, row: Record, digest: st
         )
 
 
-def _fields(row: Record, digest: str) -> Iterator[Field]:
+def fields(row: Record, digest: str) -> Iterator[Field]:
     if row.input_id is not None:
         yield ["input_id"], row.input_id
     if row.input is not ABSENT:

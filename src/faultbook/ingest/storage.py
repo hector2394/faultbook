@@ -24,26 +24,46 @@ def import_batch(
     filename: str,
     batch: Batch,
     read: Reader,
-    *,
-    submission: bool = False,
 ) -> Summary:
+    batch = validate_batch(batch)
+    with snapshot_file(source, raw) as (snapshot, digest):
+        return import_snapshot(
+            db, raw, filename, batch, snapshot, digest, records(read, snapshot), submission=False
+        )
+
+
+def validate_batch(batch: Batch) -> Batch:
     batch = _PROVENANCE.validate_python(batch, strict=True)
     if not batch.source.strip() or not batch.adapter.strip():
         raise ImportRejected("Missing source or adapter")
-    with snapshot_file(source, raw) as (snapshot, digest):
-        if batch.file_fingerprint is not None and batch.file_fingerprint != digest:
-            raise ImportRejected("Unexpected file fingerprint")
-        if (
-            submission
-            and db.execute("SELECT 1 FROM batches WHERE file_fingerprint=?", (digest,)).fetchone()
-        ):
-            raise ImportRejected("Existing file requires owner review")
-        batch_id, replay = _batch(db, batch, filename, digest)
-        if not replay:
-            _ingest(db, batch_id, batch, digest, _records(read, snapshot), submission)
-        policy.record_import(db, batch_id, batch)
-        summary = summarize(db, batch_id, replay=replay)
-        publish(snapshot, raw / digest)
+    return batch
+
+
+def import_snapshot(
+    db: sqlite3.Connection,
+    raw: Path,
+    filename: str,
+    batch: Batch,
+    snapshot: Path,
+    digest: str,
+    rows: Iterator[Record],
+    *,
+    submission: bool,
+) -> Summary:
+    if batch.file_fingerprint is not None and batch.file_fingerprint != digest:
+        raise ImportRejected("Unexpected file fingerprint")
+    if (
+        submission
+        and db.execute("SELECT 1 FROM batches WHERE file_fingerprint=?", (digest,)).fetchone()
+    ):
+        raise ImportRejected("Existing file requires owner review")
+    batch_id, replay = _batch(db, batch, filename, digest)
+    if not replay:
+        _ingest(db, batch_id, batch, digest, rows, submission)
+    policy.record_import(db, batch_id, batch)
+    summary = summarize(db, batch_id, replay=replay)
+    publish(snapshot, raw / digest)
+    snapshot.unlink()
     sync_directory(raw)
     return summary
 
@@ -99,7 +119,7 @@ def _insert_batch(db: sqlite3.Connection, batch: Batch, filename: str, digest: s
     return batch_id
 
 
-def _records(read: Reader, snapshot: Path) -> Iterator[Record]:
+def records(read: Reader, snapshot: Path) -> Iterator[Record]:
     try:
         yield from read(snapshot)
     except Exception:
