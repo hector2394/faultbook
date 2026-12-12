@@ -2,9 +2,17 @@
 
 import sqlite3
 from dataclasses import dataclass
+from typing import Literal, NamedTuple
 
 from faultbook.ingest import policy
 from faultbook.ingest.decisions import development_revision
+
+type Decision = Literal["replay", "separate"]
+
+
+class Observation(NamedTuple):
+    id: int
+    revision: int
 
 
 @dataclass(frozen=True)
@@ -14,7 +22,7 @@ class Match:
     right_id: int
     left_revision: int
     right_revision: int
-    decision: str
+    decision: Decision
     reason: str
     current: bool
 
@@ -45,28 +53,48 @@ def history(db: sqlite3.Connection, item: int) -> tuple[Match, ...]:
 
 def confirm(
     db: sqlite3.Connection,
-    first: tuple[int, int],
-    second: tuple[int, int],
-    decision: str,
+    first: Observation,
+    second: Observation,
+    decision: Decision,
     reason: str,
 ) -> None:
-    (left, left_revision), (right, right_revision) = sorted((first, second))
-    a, rev_a = development_revision(db, left)
-    b, rev_b = development_revision(db, right)
-    if (rev_a, rev_b) != (left_revision, right_revision):
-        raise ValueError("Evidence has changed")
+    left, right = sorted((first, second))
+    left_group = _check_revision(db, left)
+    right_group = _check_revision(db, right)
     if type(reason) is not str or decision not in ("replay", "separate") or not reason.strip():
         raise ValueError("Expected a match decision and a reason")
-    _validate_pair(db, left, right)
+    _validate_pair(db, left.id, right.id)
+    _record(db, left, right, decision, reason)
+    policy.expose(db, left_group, *left)
+    policy.expose(db, right_group, *right)
+
+
+def _check_revision(db: sqlite3.Connection, observed: Observation) -> int:
+    group, revision = development_revision(db, observed.id)
+    if revision != observed.revision:
+        raise ValueError("Evidence has changed")
+    return group
+
+
+def _record(
+    db: sqlite3.Connection, left: Observation, right: Observation, decision: Decision, reason: str
+) -> None:
     db.execute(
         """INSERT INTO match_decisions
            (left_id,right_id,left_revision,right_revision,decision,reason)
            VALUES(?,?,?,?,?,?)""",
-        (left, right, rev_a, rev_b, decision, reason),
+        (left.id, right.id, left.revision, right.revision, decision, reason),
     )
-    _components(db, a)
-    policy.expose(db, a, left, rev_a)
-    policy.expose(db, b, right, rev_b)
+    if db.execute(
+        """SELECT 1 FROM replay_links l JOIN independent_rows r
+           ON l.start=r.candidate AND l.peer=r.other LIMIT 1"""
+    ).fetchone():
+        raise ValueError("Independent observations cannot be replays")
+    if db.execute(
+        """SELECT 1 FROM current_matches m JOIN replay_links l
+           ON l.start=m.left_id AND l.peer=m.right_id WHERE m.decision='separate' LIMIT 1"""
+    ).fetchone():
+        raise ValueError("Contradictory execution decisions")
 
 
 def _validate_pair(db: sqlite3.Connection, left: int, right: int) -> None:
@@ -80,32 +108,8 @@ def _validate_pair(db: sqlite3.Connection, left: int, right: int) -> None:
         raise ValueError("Already confirmed")
 
 
-def _components(db: sqlite3.Connection, group: int | None = None) -> dict[int, int]:
-    rows = db.execute(
-        """SELECT m.left_id,m.right_id,m.decision FROM current_matches m
-           JOIN items i ON i.id=m.left_id JOIN input_groups g ON g.id=i.group_id
-           WHERE ? IS NULL OR g.policy_id=(SELECT policy_id FROM input_groups WHERE id=?)""",
-        (group, group),
-    ).fetchall()
-    roots: dict[int, int] = {}
-
-    def root(item: int) -> int:
-        while item in roots:
-            item = roots[item]
-        return item
-
-    for left, right, decision in rows:
-        if decision == "replay":
-            a, b = root(left), root(right)
-            if a != b:
-                roots[max(a, b)] = min(a, b)
-    if any(root(a) == root(b) for a, b, d in rows if d == "separate"):
-        raise ValueError("Contradictory execution decisions")
-    return {i: root(i) for i in roots}
-
-
 def execution_groups(db: sqlite3.Connection) -> tuple[tuple[int, ...], ...]:
-    roots = _components(db)
+    roots = dict(db.execute("SELECT start,min(peer) FROM replay_links GROUP BY start"))
     groups: dict[int, list[int]] = {}
     pending: set[int] = set()
     for item, ambiguous in db.execute(

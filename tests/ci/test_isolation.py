@@ -102,6 +102,7 @@ def test_migration_archive_members_are_explicit_and_verbatim(source: bool) -> No
             folder + "005_partial_errors.sql",
             folder + "006_resolutions.sql",
             folder + "007_review_history.sql",
+            folder + "008_review_scope.sql",
         ],
         source=source,
     )

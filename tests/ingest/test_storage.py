@@ -59,7 +59,7 @@ def test_private_project_paths_and_reopen(
     assert Project("two").development_ids() == ()
     assert Project("one", home=tmp_path).development_ids() == ()
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (7,)
+        assert db.execute("PRAGMA user_version").fetchone() == (8,)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert db.execute(
             """SELECT source, filename, file_fingerprint, adapter, mapping, mapping_fingerprint,
@@ -266,3 +266,41 @@ def test_bad_row_cannot_leave_evidence(project: Project, source: Path, row: Reco
     with pytest.raises(ImportRejected):
         project.import_file(BATCH, source, lambda _: [row])
     assert project.development_ids() == ()
+
+
+def test_upgrade_withdraws_same_export_replay_chains_and_allows_review(tmp_path: Path) -> None:
+    from faultbook.ingest.database import MIGRATIONS
+
+    directory = tmp_path / "legacy"
+    directory.mkdir(mode=0o700)
+    database = directory / "faultbook.db"
+    database.touch(mode=0o600)
+    migrations = files("faultbook.ingest").joinpath("migrations")
+    with closing(sqlite3.connect(database)) as db:
+        for name in MIGRATIONS[:7]:
+            db.executescript(migrations.joinpath(name).read_text(encoding="utf-8"))
+        db.executescript("""
+            INSERT INTO batches VALUES
+                (1,'app','file','first','v1','{}','mapping',NULL,'{}','null','development',1),
+                (2,'app','more','other','v1','{}','mapping',NULL,'{}','null','development',1);
+            INSERT INTO group_ids VALUES (1,NULL);
+            INSERT INTO input_groups VALUES (1,'development',1,1,0,1);
+            INSERT INTO items VALUES (1,1,'app',NULL,'a'),(2,1,'app',NULL,'b'),(3,1,'app',NULL,'c');
+            INSERT INTO fragments VALUES (1,1,1,1,''),(2,1,2,2,''),(3,2,3,1,'');
+            INSERT INTO facts VALUES (1,1,'["input"]','1','a',1),
+                (2,2,'["input"]','1','a',1),(3,3,'["input"]','1','a',2);
+            INSERT INTO match_decisions VALUES
+                (1,1,3,1,2,'replay','first link'),(2,2,3,1,2,'replay','second link');
+            PRAGMA user_version=7;
+        """)
+    project = Project("legacy", home=tmp_path)
+    assert project.execution_groups() == ()
+    first, second, third = (project.read(i) for i in (1, 2, 3))
+    assert first and second and third
+    assert [m.reason for m in third.match_history] == ["first link", "second link"]
+    assert not third.matches
+    project.confirm_match(first, third, "replay", "verified")
+    project.confirm_match(second, third, "separate", "independent")
+    assert project.execution_groups() == ((1, 3), (2,))
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []

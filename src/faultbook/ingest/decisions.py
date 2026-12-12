@@ -71,22 +71,23 @@ def exposures(db: sqlite3.Connection, item: int) -> tuple[Exposure, ...]:
            WHERE e.item_id=? ORDER BY e.id""",
         (item,),
     )
-    history: list[Exposure] = []
-    for event, recorded, revision, legacy, uncertain in rows:
-        choices = db.execute(
-            "SELECT revision,field FROM shown_resolutions WHERE event_id=? ORDER BY field", (event,)
-        )
-        matches = db.execute(
-            "SELECT match_id FROM shown_matches WHERE event_id=? ORDER BY match_id", (event,)
-        )
-        history.append(
-            Exposure(
-                recorded,
-                revision,
-                bool(legacy),
-                bool(uncertain),
-                tuple(choices),
-                tuple(m[0] for m in matches),
-            )
-        )
-    return tuple(history)
+    return tuple(_exposure(db, *row) for row in rows)
+
+
+def _exposure(
+    db: sqlite3.Connection, event: int, recorded: int, revision: int, legacy: bool, uncertain: bool
+) -> Exposure:
+    choices = db.execute(
+        "SELECT revision,field FROM shown_resolutions WHERE event_id=? ORDER BY field", (event,)
+    )
+    matches = db.execute(
+        "SELECT match_id FROM shown_matches WHERE event_id=? ORDER BY match_id", (event,)
+    )
+    return Exposure(
+        recorded,
+        revision,
+        bool(legacy),
+        bool(uncertain),
+        tuple(choices),
+        tuple(m[0] for m in matches),
+    )

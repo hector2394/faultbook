@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from faultbook.ingest.matches import Decision
 from faultbook.ingest.project import Item, Project
 from faultbook.ingest.records import Batch, Json, Location, Outcome, Record
 
@@ -312,7 +313,7 @@ def test_same_row_remapped_id_needs_confirmation(
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("decision", ["replay", "separate"])
 def test_mixed_id_matches_need_confirmation_in_both_orders(
-    project: Project, source: Path, reverse: bool, decision: str
+    project: Project, source: Path, reverse: bool, decision: Decision
 ) -> None:
     rows = [ROW, replace(ROW, execution_id=None)]
     if reverse:
@@ -460,3 +461,38 @@ def test_match_history_remains_inspectable_across_metadata_and_reassessment(
     assert current.match_history[0].reason == "compared original"
     history = project.exposures(second.id)
     assert not history[0].matches and history[1].matches == (current.match_history[0].id,)
+
+
+def test_one_file_cannot_be_collapsed_even_through_a_replay(project: Project, source: Path) -> None:
+    anonymous = replace(ROW, execution_id=None)
+    batch = replace(BATCH, line_delimited=True)
+    project.import_file(
+        batch, source, lambda _: [anonymous, replace(anonymous, location=Location(2))]
+    )
+    source.write_text("overlap")
+    project.import_file(batch, source, lambda _: [anonymous])
+    first, second, overlap = _items(project)
+    with pytest.raises(ValueError):
+        project.confirm_match(first, second, "replay", "same input")
+    project.confirm_match(first, overlap, "replay", "verified export")
+    with pytest.raises(ValueError):
+        project.confirm_match(second, overlap, "replay", "indirect collapse")
+    project.confirm_match(second, overlap, "separate", "different row")
+    assert project.execution_groups() == ((1, 3), (2,))
+
+
+def test_reviewed_input_reopens_only_for_new_disagreement(project: Project, source: Path) -> None:
+    project.import_file(BATCH, source, lambda _: [ROW])
+    source.write_text("correction")
+    project.import_file(BATCH, source, lambda _: [replace(ROW, input="correct")])
+    (item,) = _items(project)
+    choice = next(f for f in item.facts if f.value == "correct")
+    project.resolve(item.id, item.revision, choice, "checked original")
+    reopened = Project("sample", home=source.parent)
+    assert reopened.execution_groups() == ((1,),)
+    (reviewed,) = _items(reopened)
+    assert not reviewed.ambiguous and not reviewed.conflicting
+    assert reviewed.facts == item.facts
+    source.write_text("third")
+    reopened.import_file(BATCH, source, lambda _: [replace(ROW, input="third")])
+    assert _items(reopened)[0].ambiguous and not reopened.execution_groups()
