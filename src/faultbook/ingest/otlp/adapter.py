@@ -5,6 +5,7 @@ from typing import Protocol
 
 from faultbook.ingest.otlp.genai import (
     USAGE,
+    Operation,
     conversation,
     identity,
     initial_input,
@@ -31,6 +32,8 @@ from faultbook.ingest.otlp.values import (
     attributes,
     canonical,
 )
+
+_PREFIX = {signal: f"otlp.{signal}." for signal in ("span", "log")}
 
 
 class RecordTypes[T](Protocol):
@@ -67,10 +70,10 @@ def _original(row: Fragment) -> Fields:
         original["line"] = row.line
         original["pointer"] = row.pointer
     digest = sha256(canonical(original).encode()).hexdigest()
-    return {f"otlp.{signal}.{digest}": original}
+    return {_PREFIX[signal] + digest: original}
 
 
-def _signals(row: Fragment) -> Fields:
+def _signals(row: Fragment, kind: Operation) -> Fields:
     fields = row.attributes
     signals: Fields = {k: fields[k] for k in (*USAGE, "error.type") if k in fields}
     for issue in row.issues:
@@ -79,7 +82,6 @@ def _signals(row: Fragment) -> Fields:
         signals["otlp.log"] = True
     else:
         signals["otlp.span"] = True
-        kind = operation(row)
         if kind != "span":
             signals["operation"] = kind
     return signals
@@ -92,9 +94,10 @@ def _step(row: Fragment, records: RecordTypes[object]) -> object:
         for key, kind in ((INPUT, "messages"), (OUTPUT, "messages"), (ARGUMENTS, "tool_call"))
         if observed(fields, key)
     )
-    signals = _signals(row)
+    kind = operation(row)
+    signals = _signals(row, kind)
     outcome = None
-    if operation(row) == "tool":
+    if kind == "tool":
         state, flags = tool_result(row)
         for flag in flags:
             signals[f"tool.{flag}"] = True
@@ -160,7 +163,7 @@ def reader[T](records: RecordTypes[T], *, source: str) -> Callable[[Path], Itera
 def _restore(source: str, step_id: Value, key: str, original: Fields) -> Fragment:
     if original.get("source") != source:
         raise ValueError("Mismatched OTLP source")
-    is_log = key.startswith("otlp.log.")
+    is_log = key.startswith(_PREFIX["log"])
     line = original.get("line")
     pointer = original.get("pointer", "")
     if not isinstance(pointer, str) or (
@@ -193,11 +196,10 @@ def summarize_stored(
     """Read one item's original observations after storage has grouped all contributing files."""
 
     def observations() -> Iterator[Fragment]:
+        prefixes = tuple(_PREFIX.values())
         for path, value in facts:
             match path:
-                case ("steps", step_id, "attributes", str(key)) if key.startswith(
-                    ("otlp.log.", "otlp.span.")
-                ):
+                case ("steps", step_id, "attributes", str(key)) if key.startswith(prefixes):
                     yield _restore(source, step_id, key, as_object(value))
                 case _:
                     continue

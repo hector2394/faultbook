@@ -204,3 +204,21 @@ def test_repeated_context_is_bounded_across_scopes_and_traces(tmp_path: Path) ->
     with pytest.raises(OtlpError, match="limit") as failure:
         list(rows)
     assert failure.value.pointer == "/resourceSpans/0/scopeSpans/1"
+
+
+def test_stored_typed_log_matches_a_tool_and_fills_its_missing_result(tmp_path: Path) -> None:
+    ids = {"traceId": "ab" * 16, "spanId": "cd" * 8}
+    span = {**ids, "name": "execute_tool fetch", "endTimeUnixNano": 20}
+    result: Value = {"kvlistValue": {"values": [{"key": "rows", "value": {"arrayValue": {}}}]}}
+    log = {**ids, "attributes": [{"key": RESULT, "value": result}]}
+    spans = tmp_path / "spans"
+    logs = tmp_path / "logs"
+    spans.write_text(json.dumps({"resourceSpans": [{"scopeSpans": [{"spans": [span]}]}]}))
+    logs.write_text(json.dumps({"resourceLogs": [{"scopeLogs": [{"logRecords": [log]}]}]}))
+    facts = _facts(_read(spans) + _read(logs))
+    view = summarize_stored(facts, source="api")
+    assert view == summarize_stored(reversed(facts), source="api")
+    assert view.tool_calls == 1 and not view.unlinked_logs
+    (tool,) = view.spans
+    assert tool.fields[RESULT] == {"rows": []} and tool.from_logs == {RESULT}
+    assert tool.tool_flags == {"empty"} and not tool.conflicts

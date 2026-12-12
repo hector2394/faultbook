@@ -1,7 +1,7 @@
 from typing import Literal
 
 from faultbook.ingest.otlp.reader import Fragment
-from faultbook.ingest.otlp.values import INPUT, OUTPUT, RESULT, Fields, Value
+from faultbook.ingest.otlp.values import ARGUMENTS, INPUT, OUTPUT, RESULT, Fields, Value
 
 INPUT_TOKENS = "gen_ai.usage.input_tokens"
 OUTPUT_TOKENS = "gen_ai.usage.output_tokens"
@@ -10,6 +10,15 @@ ESTIMATE = "gen_ai.usage.estimated_cost"
 CURRENCY = "gen_ai.usage.cost_currency"
 USAGE = (INPUT_TOKENS, OUTPUT_TOKENS, COST, ESTIMATE, CURRENCY)
 MODEL_FIELDS = (INPUT, OUTPUT, *USAGE)
+TRUNCATED = "gen_ai.tool.call.result.truncated"
+TOOL_FIELDS = (
+    ARGUMENTS,
+    RESULT,
+    TRUNCATED,
+    "error.type",
+    "gen_ai.tool.call.id",
+    "gen_ai.tool.name",
+)
 type Operation = Literal["model", "tool", "wrapper", "span", "log"]
 
 
@@ -46,15 +55,50 @@ def conversation(fields: Fields) -> str | int | None:
     )
 
 
+def _parts(message: Value) -> list[Value]:
+    if not isinstance(message, dict):
+        return [message]
+    for key in ("parts", "content", "tool_calls"):
+        value = message.get(key)
+        if value not in (None, "", [], {}):
+            return value if isinstance(value, list) else [value]
+    return []
+
+
+def _has_payload(part: Value) -> bool:
+    if isinstance(part, dict):
+        return any(
+            key not in ("type", "role", "id") and value not in (None, "")
+            for key, value in part.items()
+        )
+    return part not in (None, "", [])
+
+
+def complete_messages(value: Value) -> bool:
+    if not isinstance(value, list) or not value:
+        return False
+    for message in value:
+        if not isinstance(message, dict) or not isinstance(message.get("role"), str):
+            return False
+        parts = _parts(message)
+        if not message["role"] or not parts or not all(map(_has_payload, parts)):
+            return False
+    return True
+
+
 def observed(fields: Fields, key: str) -> bool:
-    if key in (INPUT, OUTPUT):
-        return fields.get(key) not in (None, "", [], {})
-    return key in fields
+    if key not in fields:
+        return False
+    if key not in (INPUT, OUTPUT):
+        return True
+    value = fields[key]
+    messages = value if isinstance(value, list) else [value]
+    return any(_has_payload(part) for message in messages for part in _parts(message))
 
 
 def initial_input(fields: Fields) -> Value:
     messages = fields.get(INPUT)
-    if not isinstance(messages, list) or not messages:
+    if not isinstance(messages, list) or not complete_messages(messages):
         return None
     # Later ADK calls carry the entire tool history, which changes during the turn.
     for message in messages:
@@ -82,7 +126,7 @@ def tool_result(
         flags.add("failed")
     if RESULT not in fields:
         # A start without an end can gain a response in a later fragment.
-        if operation(row) == "tool" and (row.start_ns is None or row.end_ns is not None):
+        if not row.is_log and (row.start_ns is None or row.end_ns is not None):
             flags.add("missing")
     elif value in (None, "", [], {}) or (
         isinstance(value, dict)
@@ -90,7 +134,7 @@ def tool_result(
     ):
         flags.add("empty")
     if (isinstance(value, dict) and value.get("truncated") is True) or fields.get(
-        "gen_ai.tool.call.result.truncated"
+        TRUNCATED
     ) is True:
         flags.add("truncated")
     if RESULT in fields:
