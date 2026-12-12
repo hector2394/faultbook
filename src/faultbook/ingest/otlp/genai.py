@@ -74,14 +74,32 @@ def _has_payload(part: Value) -> bool:
     return part not in (None, "", [])
 
 
+def _complete_part(part: Value) -> bool:
+    if isinstance(part, dict) and part.get("type") == "tool_call":
+        name = part.get("name")
+        arguments = part.get("arguments")
+        if not isinstance(name, str) or not name.strip():
+            return False
+        return isinstance(arguments, dict) or (
+            isinstance(arguments, str) and bool(arguments.strip())
+        )
+    return _has_payload(part)
+
+
 def complete_messages(value: Value) -> bool:
     if not isinstance(value, list) or not value:
         return False
     for message in value:
-        if not isinstance(message, dict) or not isinstance(message.get("role"), str):
+        if not isinstance(message, dict):
             return False
+        role = message.get("role")
         parts = _parts(message)
-        if not message["role"] or not parts or not all(map(_has_payload, parts)):
+        if (
+            not isinstance(role, str)
+            or not role.strip()
+            or not parts
+            or not all(map(_complete_part, parts))
+        ):
             return False
     return True
 

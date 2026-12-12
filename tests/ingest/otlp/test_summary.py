@@ -349,3 +349,76 @@ def test_log_only_tool_and_wrapper_are_never_counted_as_tool_calls() -> None:
     summary = summarize_trace([wrapper, log])
     assert not summary.tool_calls and summary.spans[0].operation == "wrapper"
     assert not summary.spans[0].tool_flags
+
+
+def _tool_message(part: Fields) -> Fields:
+    return {OUTPUT: [{"role": "assistant", "parts": [{"type": "tool_call", **part}]}]}
+
+
+@pytest.mark.parametrize(
+    "partial",
+    [
+        {"arguments": {}},
+        {"name": "  ", "arguments": {"query": "example"}},
+        {"name": 7, "arguments": {}},
+        {"name": "lookup"},
+        {"name": "lookup", "arguments": None},
+    ],
+)
+def test_incomplete_tool_call_does_not_outrank_a_complete_log(partial: Fields) -> None:
+    model, _ = _file("spans.jsonl")
+    _, log = _file("logs.jsonl")
+    incomplete = replace(model, attributes=_tool_message(partial))
+    complete = replace(log, attributes=_tool_message({"name": "lookup", "arguments": {}}))
+    for rows in ([incomplete, complete], [complete, incomplete, complete]):
+        trace = summarize_trace(rows)
+        (call,) = trace.spans
+        assert trace.model_calls == 1 and not trace.tool_calls
+        assert call.preferred_messages[OUTPUT] == complete.attributes[OUTPUT]
+        assert OUTPUT not in call.fields and len(call.conflicts[OUTPUT]) == 2
+        assert incomplete.attributes[OUTPUT] in call.conflicts[OUTPUT]
+
+
+def test_named_call_with_empty_arguments_wins_but_incomplete_span_cannot_break_a_tie() -> None:
+    model, _ = _file("spans.jsonl")
+    _, log = _file("logs.jsonl")
+    lookup = _tool_message({"name": "lookup", "arguments": {}})
+    other = replace(log, attributes=_tool_message({"name": "other", "arguments": {}}))
+    (preferred,) = summarize_trace([other, replace(model, attributes=lookup)]).spans
+    assert preferred.preferred_messages[OUTPUT] == lookup[OUTPUT]
+    partial = replace(model, attributes=_tool_message({"arguments": {}}))
+    (disputed,) = summarize_trace([partial, other, replace(log, attributes=lookup)]).spans
+    assert OUTPUT not in disputed.preferred_messages and len(disputed.conflicts[OUTPUT]) == 3
+
+
+def test_all_header_conflicts_survive_alongside_attribute_disputes_in_both_orders() -> None:
+    model, _ = _file("spans.jsonl")
+    first = replace(
+        model,
+        start_ns=1,
+        end_ns=4,
+        status="ok",
+        parent_id="a" * 16,
+        raw={"name": "chat a"},
+        attributes={"extra": 1},
+    )
+    second = replace(
+        model,
+        start_ns=2,
+        end_ns=5,
+        status="error",
+        parent_id="b" * 16,
+        raw={"name": "chat b"},
+        attributes={"extra": 2},
+    )
+    for rows in ([first, second], [second, first]):
+        (call,) = summarize_trace(rows).spans
+        assert call.start_ns is call.end_ns is call.status is call.parent_id is call.name is None
+        assert call.conflicts == {
+            "extra": (1, 2),
+            "startTimeUnixNano": (1, 2),
+            "endTimeUnixNano": (4, 5),
+            "status": ("error", "ok"),
+            "parentSpanId": ("a" * 16, "b" * 16),
+            "name": ("chat a", "chat b"),
+        }
