@@ -99,6 +99,16 @@ The example uses its own environment. Its [workspace helper](examples/adk-case-s
 
 Run `python3 scripts/check_adk.py` from the root. It copies only Python sources, tests and dependency files into a temporary directory, creates synthetic question sets, and syncs the example's own lockfile with Python 3.13. GitHub Actions also compares the shipped fixtures with those generated examples and fails if either file is missing or changed. Local checks leave existing question files untouched. The runner then runs Ruff, strict Pyright and pytest. With dependencies cached, run `UV_OFFLINE=1 PYRIGHT_PYTHON_IGNORE_WARNINGS=1 python3 scripts/check_adk.py` to keep setup offline too.
 
+## Prepare an execution file
+
+The [JSONL reader](src/faultbook/ingest/jsonl/reader.py) expects one UTF-8 object per line. Map the full input and confirm the actual response with JSON Pointers such as `/messages` and `/result/text`. Map reference answers separately. A row without a response needs an explicit execution error or a missing flag set to `true`. If any line fails validation, correct the file or mapping and retry the whole import.
+
+Use a synthetic template to pick fields. A development preview requires a verified file and clearance for the exact line. Reserved previews show only counts. Each judge or export field needs approval for that source and mapping. A shared path must distinguish object keys from array indexes at every step. Keep large numeric IDs as integers or strings. The reader rejects decimals that would lose precision in storage.
+
+The reader recognizes OTLP before offering field selection, including a formatted first document and leading blank lines. A nonseekable stream can buffer up to 16 MiB or 65,536 lines for this check.
+
+Each JSONL line can use up to 1 MiB including the line ending, 65,536 JSON values including the root, 64 levels below the root and 4,096 characters per escaped pointer. Exceeding a limit rejects the import. The picker shows up to 256 fields and 256 changed paths. A truncated preview still counts changes across the entire accepted row.
+
 ## Read the results
 
 A failure is positive. Sensitivity is the share of human failures caught. Specificity is the share of human passes cleared. The [scoring code](src/faultbook/stats/scoring.py) counts misses over paired human failures and false alarms over paired human passes. It reports deferred and missing human labels separately from missing or failed judge calls. The raw flag rate uses all valid judge calls, including those without a human label.
