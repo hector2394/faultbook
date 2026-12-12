@@ -59,7 +59,7 @@ def test_private_project_paths_and_reopen(
     assert Project("two").development_ids() == ()
     assert Project("one", home=tmp_path).development_ids() == ()
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (4,)
+        assert db.execute("PRAGMA user_version").fetchone() == (5,)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert db.execute(
             """SELECT source, filename, file_fingerprint, adapter, mapping, mapping_fingerprint,
@@ -104,6 +104,46 @@ def test_upgrade_preserves_reservation_and_selection(tmp_path: Path) -> None:
         db.execute("PRAGMA user_version = 99")
     with pytest.raises(ValueError, match="version"):
         Project("old", home=tmp_path)
+
+
+def test_upgrade_reclassifies_partial_errors_without_rewriting_history(tmp_path: Path) -> None:
+    directory = tmp_path / "existing"
+    directory.mkdir(mode=0o700)
+    database = directory / "faultbook.db"
+    database.touch(mode=0o600)
+    migrations = files("faultbook.ingest").joinpath("migrations")
+    with closing(sqlite3.connect(database)) as db:
+        for name in (
+            "001_evidence.sql",
+            "002_history.sql",
+            "003_protection.sql",
+            "004_line_scope.sql",
+        ):
+            db.executescript(migrations.joinpath(name).read_text(encoding="utf-8"))
+        db.executescript("""
+            INSERT INTO batches(id,source,filename,file_fingerprint,adapter,mapping,
+                                mapping_fingerprint,versions,selection,split)
+            VALUES (1,'app','a','a','v1','{}','m','{}','null','development'),
+                   (2,'app','b','b','v1','{}','m','{}','null','development');
+            INSERT INTO group_ids(id) VALUES (1);
+            INSERT INTO input_groups(id,split,policy_id) VALUES (1,'development',1);
+            INSERT INTO items VALUES (1,1,'app','"run"',NULL);
+            INSERT INTO fragments VALUES (1,1,1,1,''),(2,2,1,1,'');
+            INSERT INTO facts VALUES
+                (1,1,'["outcome"]','{"state":"error","truncated":false}','a',1),
+                (2,1,'["outcome"]','{"state":"error","truncated":false,"value":null}','b',2);
+            INSERT INTO contributions VALUES (1,1),(2,2);
+            PRAGMA user_version = 4;
+        """)
+        assert db.execute("SELECT conflicting FROM item_state").fetchone() == (1,)
+        before = db.execute("SELECT * FROM facts ORDER BY id").fetchall()
+    project = Project("existing", home=tmp_path)
+    item = project.read(1)
+    assert item is not None and not item.conflicting and item.revision == 2
+    assert {fact.batches for fact in item.facts} == {(1,), (2,)}
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("SELECT * FROM facts ORDER BY id").fetchall() == before
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
 def test_failed_migration_rolls_back_ddl(tmp_path: Path) -> None:

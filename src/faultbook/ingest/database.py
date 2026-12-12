@@ -8,7 +8,13 @@ from pathlib import Path
 
 from faultbook.ingest.remapping import remap_groups_v3
 
-MIGRATIONS = ("001_evidence.sql", "002_history.sql", "003_protection.sql", "004_line_scope.sql")
+MIGRATIONS = (
+    "001_evidence.sql",
+    "002_history.sql",
+    "003_protection.sql",
+    "004_line_scope.sql",
+    "005_partial_errors.sql",
+)
 
 
 def prepare_project(name: str, home: Path) -> Path:
