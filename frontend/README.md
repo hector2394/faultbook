@@ -27,10 +27,13 @@ Open **Items** and choose **Import examples**. The tab holds the simulated execu
 ### Review a second import
 
 - **Changed fields.** Choose `extended.jsonl` with the same source. New nested fields show their types in the preview. Confirm you reviewed them. Their values stay private.
-- **Corrected mapping.** Reimport `meters.jsonl` with **Input ID** set to `/input/id` instead of `/input.id`. Filter Items by **Conflict**. Open a trace and expand **Previous values** to compare earlier evidence with the current mapping. The simulation leaves conflicts unresolved.
-- **Unknown execution IDs.** With **Execution ID** unmapped, import `meters.jsonl` and then `extended.jsonl` from the same source. For each possible match, choose a replay or a separate execution. Only confirmed replays share a trace. Cancel to leave the existing list intact.
+- **Corrected mapping.** Reimport `meters.jsonl` with **Input ID** set to `/input/id` and **Ordered evidence** unmapped. Filter Items by **Conflict**. Open the first execution to compare versions. **Inspect version 1** still opens the original call. **Previous values** shows what changed. Both input IDs are searchable. The simulation leaves conflicts unresolved.
+- **Exact replay.** Restore `/input.id` and `/calls` on that file. The same source, example and field choices count as unchanged, even after another mapping. Replaying a previous mapping preserves the last saved one. Switch the role to **Challenge** and inspect **Batch · role** to see both sampling roles.
+- **Unknown execution IDs.** With **Execution ID** unmapped, import `meters.jsonl` and then `extended.jsonl` from the same source. The fixture uses the synthetic prompt to suggest possible matches. Choose a replay or a separate execution for each one. Only confirmed replays share a trace. Cancel to leave the existing list intact.
 
 The list lives at `#/items` and the wizard at `#/import`. A trace link uses `#/items/{execution}` with an optional `/steps/{step}`. Each ID is URL-encoded separately. For example, after importing spans from `grid`, open `#/items/grid%2Frun-001/steps/span-read-2`. On reload the same URL shows **Example unavailable** because the tab has lost its simulated executions.
+
+A disputed JSONL execution opens **Compare mappings**. Selecting a version adds `/versions/{number}` before the optional step. Earlier step links still open the original evidence. An unknown version or a missing step in the requested version shows **Example unavailable** and keeps the URL intact.
 
 ## Connect the importer
 
@@ -38,7 +41,8 @@ Replace the [fixture adapter](src/ingest/fixture.ts) at the [entry point](src/ma
 
 - The server must clear previews and record exposure before returning development fields, even if the user later cancels. Omit restricted records and unreleased predictions from every response. A reserved preview needs only totals. Keep paths and line diagnostics out of reserved errors.
 - Send confirmed JSON Pointers with the source and sampling role. The two development choices represent different selection methods. Acknowledging changed fields leaves them private. Save mappings by source and version only after success.
-- Return possible matches with safe candidate IDs. Require a decision per row before combining runs or counting new ones. Compare the mapped evidence again after a correction. Keep earlier versions and their sources available for review. The [fixture comparison](src/ingest/comparison.ts) only illustrates these cases.
+- Return possible matches with safe candidate IDs. Require a decision per row before combining runs or counting new ones. Compare the mapped evidence again after a correction. Keep earlier versions, their sources and sampling roles available for review.
+- Resolve replay identity on the server. Each example in [the simulation](src/ingest/staging.ts) represents one fixed file. Its in-memory replay keys, match hints and mapping history are fixture details. The UI needs cleared version links, structured evidence and safe summaries.
 - Replace the simulated delay with job status and cancellation. Refresh Items only after the server confirms the whole batch. Keep failed responses, missing results, empty rows and truncated returns distinct.
 
 [TraceExplorer](src/items/TraceExplorer.tsx) connects [TraceNavigation](src/trace/TraceNavigation.tsx) and [Transcript](src/trace/Transcript.tsx) to the filtered executions. It uses [hash navigation](src/layout/navigation.ts) for evidence links and resets call state on each execution. Imported items supply neither Practice decisions nor study results. Keep report calculations in Python.
@@ -77,6 +81,7 @@ npm run test:browser
 | Case | Check |
 | --- | --- |
 | Source-specific mappings, large IDs, cancellation and synthetic stress cases | [Fixture adapter](tests/ingest/fixture.test.ts) |
+| Replay order, disputed mappings, role history and old evidence links | [Replay tests](tests/ingest/replay.test.ts) and [browser walkthrough](tests/browser/replay.spec.ts) |
 | Invalid routes and missing records | [Route tests](tests/ingest/navigation.test.ts) |
 | JSONL mapping, retry, cancellation and reserved summaries | [Import walkthrough](tests/browser/import.spec.ts) |
 | OTLP, filtering, navigation history, evidence and offline isolation | [Items walkthrough](tests/browser/items.spec.ts) |
