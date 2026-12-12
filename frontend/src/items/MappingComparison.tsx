@@ -1,10 +1,9 @@
 import { ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { evidenceVersions, type Item } from '@/ingest/display'
+import { evidenceVersions, selectedVersion, type Item } from '@/ingest/display'
 import { itemLink } from '@/layout/navigation'
 import { CodeBlock } from '@/trace/ToolDetails'
 import { ConflictDecision } from './ConflictDecision'
-import { selectedVersion } from './inputs'
 import type { ItemsState } from './useItems'
 
 export function MappingComparison({

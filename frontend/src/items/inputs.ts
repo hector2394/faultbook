@@ -1,39 +1,14 @@
-import { evidenceVersions, type Item } from '@/ingest/display'
-
-export function selectedVersion(item: Item) {
-  const { resolution } = item
-  if (!item.revisions || !resolution || resolution.needsReview) return
-  return evidenceVersions(item).find(
-    ({ projection }) => String(projection?.version) === resolution.choice,
-  )
-}
-
-export function inputSummary(item: Item) {
-  const chosen = selectedVersion(item)
-  if (chosen)
-    return {
-      question: chosen.trace.question,
-      group: chosen.inputGroupId,
-      inputId: chosen.trace.inputId,
-    }
-  const { trace, revisions } = item
-  const changed = revisions?.some(({ evidence }) => evidence.inputGroupId !== item.inputGroupId)
-  const disputed =
-    changed || revisions?.some(({ evidence }) => evidence.trace.inputId !== trace.inputId)
-  return {
-    question: changed ? 'Conflicting inputs' : trace.question,
-    group: disputed ? undefined : item.inputGroupId,
-    inputId: trace.inputId,
-  }
-}
+import type { Item } from '@/ingest/display'
+import { inputReviews, inputSummary } from '@/ingest/inputReview'
 
 export type InputGroup = { runs: number; sources: Set<string>; ids: Set<string> }
 
 export function groupInputs(items: Item[]) {
+  const reviews = inputReviews(items)
   const groups = new Map<string, InputGroup>()
   for (const item of items) {
     const { group, inputId } = inputSummary(item)
-    if (!group) continue
+    if (!group || reviews.has(item.trace.id)) continue
     const input = groups.get(group) ?? {
       runs: 0,
       sources: new Set<string>(),
@@ -44,5 +19,13 @@ export function groupInputs(items: Item[]) {
     input.ids.add(inputId)
     groups.set(group, input)
   }
-  return groups
+  return {
+    reviews,
+    forItem(item: Item) {
+      const { group } = inputSummary(item)
+      if (group && !reviews.has(item.trace.id)) return groups.get(group)
+    },
+  }
 }
+
+export type InputGroups = ReturnType<typeof groupInputs>

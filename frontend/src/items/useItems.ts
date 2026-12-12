@@ -2,26 +2,25 @@ import { useMemo, useState } from 'react'
 import {
   evidenceVersions,
   hasConflict,
+  selectedVersion,
   type Item,
   type Resolution,
   type Workspace,
 } from '@/ingest/display'
-import { groupInputs, inputSummary, type InputGroup } from './inputs'
+import { groupInputs, type InputGroups } from './inputs'
 
 const emptyFilters = { search: '', batch: '', outcome: '', mode: '', signal: '' }
 
-export function itemSignals(item: Item, groups: Map<string, InputGroup>) {
-  const { group } = inputSummary(item)
-  const input = group && groups.get(group)
+export function itemSignals(item: Item, groups: InputGroups) {
+  const input = groups.forItem(item)
+  const review = groups.reviews.has(item.trace.id)
   const shared = input && (input.sources.size > 1 || input.ids.size > 1)
   const conflict = hasConflict(item)
-  if (!shared && !conflict) return item.trace.signals ?? []
+  if (!shared && !conflict && !review) return item.trace.signals ?? []
   const signals = evidenceVersions(item).flatMap(({ trace }) => trace.signals ?? [])
   if (shared) signals.push('Shared input')
-  if (conflict)
-    signals.unshift(
-      item.resolution && !item.resolution.needsReview ? 'Resolved conflict' : 'Conflict',
-    )
+  if (conflict) signals.unshift(selectedVersion(item) ? 'Resolved conflict' : 'Conflict')
+  if (review) signals.unshift('Input ID conflict')
   return [...new Set(signals)]
 }
 

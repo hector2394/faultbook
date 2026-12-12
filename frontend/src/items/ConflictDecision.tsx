@@ -8,20 +8,29 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { evidenceVersions, type Item, type Resolution } from '@/ingest/display'
+import {
+  evidenceVersions,
+  selectedVersion,
+  type EvidenceChoice,
+  type Item,
+  type Resolution,
+} from '@/ingest/display'
 
-type Option = { value: string; label: string }
+type Option = { value: string; label: string; choice: EvidenceChoice }
 type Props = { item: Item; resolve: (id: string, decision: Resolution) => void }
 
 function optionsFor(item: Item): Option[] {
   if (item.conflict)
-    return [...item.batches].sort().map((batch) => ({ value: batch, label: batch }))
+    return [...item.batches]
+      .sort()
+      .map((batch) => ({ value: batch, label: batch, choice: { kind: 'batch', batch } }))
   return evidenceVersions(item).flatMap(({ projection }) =>
     projection
       ? [
           {
             value: String(projection.version),
             label: projection.batch + ' · v' + projection.version,
+            choice: { kind: 'mapping' as const, version: projection.version },
           },
         ]
       : [],
@@ -34,12 +43,13 @@ function DecisionForm({
   record,
 }: {
   options: Option[]
-  previous?: Resolution
+  previous?: { value: string; reason: string }
   record: (decision: Resolution) => void
 }) {
-  const [choice, choose] = useState(previous?.choice ?? '')
+  const [value, choose] = useState(previous?.value ?? '')
   const [reason, explain] = useState(previous?.reason ?? '')
-  const valid = options.some((option) => option.value === choice) && !!reason.trim()
+  const choice = options.find((option) => option.value === value)?.choice
+  const valid = choice && !!reason.trim()
 
   return (
     <form
@@ -53,7 +63,7 @@ function DecisionForm({
         Use evidence from
         <select
           className="ingest-select mt-1.5 w-full"
-          value={choice}
+          value={value}
           onChange={(event) => choose(event.target.value)}
           required
         >
@@ -94,8 +104,12 @@ export function ConflictDecision({ item, resolve }: Props) {
   const [open, setOpen] = useState(false)
   const options = optionsFor(item)
   const { resolution } = item
-  const selected = options.find((option) => option.value === resolution?.choice)
-  const resolved = resolution && !resolution.needsReview
+  const choice = resolution?.choice
+  const value = choice?.kind === 'mapping' ? String(choice.version) : choice?.batch
+  const selected = options.find(
+    (option) => option.value === value && option.choice.kind === choice?.kind,
+  )
+  const resolved = selectedVersion(item)
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-[13px]">
       {resolution && selected ? (
@@ -125,7 +139,11 @@ export function ConflictDecision({ item, resolve }: Props) {
           </DialogDescription>
           <DecisionForm
             options={options}
-            previous={resolved ? resolution : undefined}
+            previous={
+              resolved && selected && resolution
+                ? { value: selected.value, reason: resolution.reason }
+                : undefined
+            }
             record={(decision) => {
               resolve(item.trace.id, decision)
               setOpen(false)

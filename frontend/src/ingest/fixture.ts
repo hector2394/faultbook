@@ -8,7 +8,7 @@ import {
   type Workspace,
 } from './display'
 import { checkPaths, previewRows } from './rows'
-import { fileKey } from './receipts'
+import { confirmAggregate, fileKey } from './receipts'
 import { emptySummary, stage } from './staging'
 import { logRuns } from './traces'
 
@@ -123,6 +123,9 @@ export const fixture: IngestAdapter = {
   examples,
   sources: ['grid', 'harbor'],
   preview,
+  confirm(selection, workspace, result) {
+    return result.kind === 'ready' ? result.workspace : confirmAggregate(workspace, selection)
+  },
   async validate(selection, workspace, request, signal) {
     await simulateDelay(signal)
     signal.throwIfAborted()

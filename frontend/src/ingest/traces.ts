@@ -41,7 +41,12 @@ function buildSpanTree(calls: ToolCall[]): Span[] {
   ]
 }
 
-export function createItem(selection: Selection, trace: Trace, outcome: Item['outcome']): Item {
+export function createItem(
+  selection: Selection,
+  trace: Trace,
+  outcome: Item['outcome'],
+  spans = buildCallSpans(trace.calls),
+): Item {
   return {
     inputGroupId: trace.inputId,
     trace: {
@@ -53,7 +58,7 @@ export function createItem(selection: Selection, trace: Trace, outcome: Item['ou
     batches: [selection.example],
     roles: { [selection.example]: [selection.role] },
     outcome,
-    spans: buildCallSpans(trace.calls),
+    spans,
     modes: [],
   }
 }
@@ -150,8 +155,7 @@ export function createMeterRun(selection: Selection, index: number): Item {
     ...meterEvidence(index, site, value, selection.example === 'logs'),
   }
   return {
-    ...createItem(selection, trace, outcome),
-    spans: buildSpanTree(trace.calls),
+    ...createItem(selection, trace, outcome, buildSpanTree(trace.calls)),
     modes: rerun ? ['Unsupported answer', 'Tool error'] : [],
     error: outcome === 'Error' ? error : undefined,
   }

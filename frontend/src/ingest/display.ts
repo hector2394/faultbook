@@ -18,6 +18,8 @@ export type Revision = {
 export type Evidence = {
   trace: Trace
   inputGroupId: string
+  provisionalInput?: boolean
+  batch?: string
   spans: Span[]
   outcome: 'Response' | 'Error' | 'Missing'
   reference?: string
@@ -32,18 +34,32 @@ export type Item = Evidence & {
   roles: Record<string, string[]>
   modes: string[]
   revisions?: Revision[]
-  conflict?: { batch: string; batches: string[]; answer: string }
+  conflict?: { batch: string; answer: string; versions: BatchEvidence[] }
   resolution?: Resolution
 }
 
-export type Resolution = { choice: string; reason: string; needsReview?: boolean }
+export type BatchEvidence = Evidence & { batch: string }
+export type EvidenceChoice = { kind: 'batch'; batch: string } | { kind: 'mapping'; version: number }
+export type Resolution = { choice: EvidenceChoice; reason: string; needsReview?: boolean }
 
 export function evidenceVersions(item: Item): Evidence[] {
+  if (item.conflict) return item.conflict.versions
   return item.revisions ? [...item.revisions.map((revision) => revision.evidence), item] : [item]
 }
 
 export function hasConflict(item: Item) {
   return !!item.conflict || !!item.revisions?.length
+}
+
+export function selectedVersion(item: Item) {
+  const { resolution } = item
+  if (!resolution || resolution.needsReview) return
+  const { choice } = resolution
+  return evidenceVersions(item).find((version) =>
+    choice.kind === 'batch'
+      ? version.batch === choice.batch
+      : version.projection?.version === choice.version,
+  )
 }
 
 export const fields = {
@@ -117,6 +133,11 @@ export type IngestAdapter = {
   examples: { id: string; name: string; reader: string; description: string }[]
   sources: string[]
   preview: (selection: Selection, workspace: Workspace) => Preview
+  confirm: (
+    selection: Selection,
+    workspace: Workspace,
+    result: Extract<Validation, { kind: 'ready' | 'aggregate' }>,
+  ) => Workspace
   validate: (
     selection: Selection,
     workspace: Workspace,

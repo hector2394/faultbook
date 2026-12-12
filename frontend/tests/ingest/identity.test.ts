@@ -3,6 +3,8 @@ import type { ImportRequest, Mapping, Selection, Workspace } from '@/ingest/disp
 import { fixture } from '@/ingest/fixture'
 import { getRoute, itemLink } from '@/layout/navigation'
 import { sample } from '@/fixtures/sample'
+import { groupInputs } from '@/items/inputs'
+import { itemSignals } from '@/items/useItems'
 
 const empty: Workspace = { items: [], mappings: new Map() }
 const selection: Selection = { example: 'rows', source: 'grid', role: 'development' }
@@ -87,6 +89,33 @@ it('remembers mixed cross-file decisions when producer IDs are restored', async 
   expect(next.workspace.items[0]?.batches).toEqual(['rows'])
 })
 
+it.each([
+  [mapped.inputId, '/messages/1/content', 6],
+  ['', '/messages/1/content', 0],
+  [mapped.inputId, '/messages', 0],
+] as const)(
+  'checks repeated input IDs independently of run decisions (%#)',
+  async (inputId, input, flagged) => {
+    const first = await ingest(empty, { ...mapped, inputId })
+    const other = { ...anonymous, inputId, input }
+    const review = await run(first.workspace, other, 'changed')
+    if (review.kind !== 'matches') throw new Error('Expected cross-file matches')
+    const decisions = Object.fromEntries(review.matches.map(({ id }) => [id, 'separate']))
+    const second = await ingest(first.workspace, other, 'changed', decisions)
+    const { items } = second.workspace
+    expect(new Set(items.map((item) => item.trace.id)).size).toBe(6)
+    const groups = groupInputs(items)
+    const warnings = items.filter((item) => itemSignals(item, groups).includes('Input ID conflict'))
+    expect(warnings).toHaveLength(flagged)
+    const originalGroups = groupInputs(first.workspace.items)
+    expect(
+      first.workspace.items.some((item) =>
+        itemSignals(item, originalGroups).includes('Input ID conflict'),
+      ),
+    ).toBe(false)
+  },
+)
+
 it('uses the complete selected input to identify groups across sources and different producer IDs', async () => {
   const first = await ingest(empty, mapped)
   async function other(input: string) {
@@ -108,4 +137,31 @@ it('uses the complete selected input to identify groups across sources and diffe
   expect(complete.trace.id).not.toBe(original.trace.id)
   expect(complete.inputGroupId).toBe(original.inputGroupId)
   expect(promptOnly.inputGroupId).not.toBe(original.inputGroupId)
+})
+
+it('clears only the corrected input disagreement and keeps the separate executions', async () => {
+  const first = await ingest(empty, mapped)
+  const shortened = { ...anonymous, input: '/messages/1/content' }
+  const pending = await run(first.workspace, shortened, 'changed')
+  if (pending.kind !== 'matches') throw new Error('Missing candidates')
+  const separate = Object.fromEntries(pending.matches.map(({ id }) => [id, 'separate']))
+  const imported = await ingest(first.workspace, shortened, 'changed', separate)
+  const before = imported.workspace.items
+  expect(groupInputs(before).reviews.size).toBe(6)
+  const corrected = await ingest(imported.workspace, anonymous, 'changed')
+  const next = corrected.workspace.items
+  expect(next.map((item) => item.trace.id)).toEqual(before.map((item) => item.trace.id))
+  const choices = next.map((item) => {
+    if (!item.projection || !item.revisions) return item
+    const version =
+      item.trace.id === 'grid/changed-row-1' ? item.projection.version : item.revisions[0]!.version
+    return {
+      ...item,
+      resolution: { choice: { kind: 'mapping' as const, version }, reason: 'Checked both inputs.' },
+    }
+  })
+  const groups = groupInputs(choices)
+  expect(groups.forItem(choices[0]!)?.runs).toBe(2)
+  expect(groups.reviews.size).toBe(4)
+  expect(groups.forItem(choices[1]!)).toBeUndefined()
 })

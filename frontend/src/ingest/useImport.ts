@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ImportRequest, IngestAdapter, Selection, Validation, Workspace } from './display'
-import { confirmAggregate } from './receipts'
 
 type Unavailable = { kind: 'unavailable' }
 type Success = Extract<Validation, { kind: 'ready' | 'aggregate' }>
@@ -74,7 +73,15 @@ export function useImport(
 
   function next() {
     if (stage.kind === 'ready' || stage.kind === 'aggregate') {
-      apply(stage.kind === 'ready' ? stage.workspace : confirmAggregate(workspace, choice))
+      let nextWorkspace: Workspace
+      try {
+        nextWorkspace = adapter.confirm(choice, workspace, stage)
+      } catch {
+        // Never expose adapter diagnostics or replace the current list on failure.
+        setStage({ kind: 'unavailable' })
+        return
+      }
+      apply(nextWorkspace)
       setStage({ kind: 'complete', result: stage })
     } else if (stage.kind === 'choose' && plan?.preview.kind === 'map') {
       setRequest({ mapping: plan.preview.mapping })

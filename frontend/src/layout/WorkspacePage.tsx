@@ -28,7 +28,11 @@ export function WorkspacePage({ route, sample, items, ingest, practice }: Props)
     case 'trace':
       return (
         <TraceExplorer
-          key={JSON.stringify([route.item.trace.id, route.evidence?.projection?.version])}
+          key={JSON.stringify([
+            route.item.trace.id,
+            route.evidence?.projection?.version,
+            route.evidence?.batch,
+          ])}
           state={items}
           item={route.item}
           evidence={route.evidence}

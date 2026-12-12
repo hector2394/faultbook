@@ -1,4 +1,5 @@
 import { importPath } from '@/layout/navigation'
+import { selectedVersion } from '@/ingest/display'
 import { ArrowRight, FilePlus2, ListFilter, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ItemTable } from './ItemTable'
@@ -30,7 +31,7 @@ function Filters({ state }: { state: ItemsState }) {
       'signal',
       'signals',
       items.flatMap((item) =>
-        itemSignals(item, groups).concat(item.resolution ? ['Conflict'] : []),
+        itemSignals(item, groups).concat(selectedVersion(item) ? ['Conflict'] : []),
       ),
     ],
   ] as const

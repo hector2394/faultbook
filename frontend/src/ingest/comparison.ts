@@ -17,6 +17,7 @@ function mappedValues(item: Item) {
 function captureEvidence({
   trace,
   inputGroupId,
+  provisionalInput,
   spans,
   outcome,
   projection,
@@ -24,7 +25,17 @@ function captureEvidence({
   error,
   metadata,
 }: Item): Evidence {
-  return { trace, inputGroupId, spans, outcome, projection, reference, error, metadata }
+  return {
+    trace,
+    inputGroupId,
+    provisionalInput,
+    spans,
+    outcome,
+    projection,
+    reference,
+    error,
+    metadata,
+  }
 }
 
 function compareProjection(previous: Item, incoming: Item) {
@@ -68,23 +79,42 @@ function compareProjection(previous: Item, incoming: Item) {
   return { item, outcome: changed ? ('enriched' as const) : ('unchanged' as const) }
 }
 
+function sameResult(a: Evidence, b: Evidence) {
+  return (
+    a.inputGroupId === b.inputGroupId &&
+    a.trace.answer === b.trace.answer &&
+    a.outcome === b.outcome &&
+    a.error === b.error &&
+    JSON.stringify(a.trace.calls) === JSON.stringify(b.trace.calls) &&
+    JSON.stringify(a.spans) === JSON.stringify(b.spans)
+  )
+}
+
+function compareBatches(previous: Item, incoming: Item) {
+  const batch = incoming.batches[0]!
+  const existing = previous.conflict
+  const versions =
+    existing?.versions ??
+    previous.batches
+      .filter((name) => name !== batch)
+      .map((name) => ({ ...captureEvidence(previous), batch: name }))
+  const changed = !existing || !versions.some((version) => sameResult(version, incoming))
+  const conflict = {
+    batch: existing?.batch ?? batch,
+    answer: existing?.answer ?? incoming.trace.answer ?? 'No response',
+    versions: [...versions, { ...captureEvidence(incoming), batch }],
+  }
+  const item: Item = { ...previous, conflict }
+  if (changed && previous.resolution)
+    item.resolution = { ...previous.resolution, needsReview: true }
+  return { item, outcome: changed ? ('conflicting' as const) : ('unchanged' as const) }
+}
+
 export function compareItems(previous: Item, incoming: Item) {
   if (incoming.projection) return compareProjection(previous, incoming)
+  if (previous.conflict || !sameResult(previous, incoming))
+    return compareBatches(previous, incoming)
   const item = { ...previous }
-  if (previous.trace.answer !== incoming.trace.answer && !previous.conflict) {
-    item.conflict = {
-      batch: incoming.batches[0]!,
-      batches: incoming.batches,
-      answer: incoming.trace.answer ?? 'No response',
-    }
-    return { item, outcome: 'conflicting' as const }
-  }
-  if (previous.conflict && previous.conflict.answer === incoming.trace.answer) {
-    item.conflict = {
-      ...previous.conflict,
-      batches: [...previous.conflict.batches, ...incoming.batches],
-    }
-  }
   if (!previous.trace.cost && incoming.trace.cost) {
     item.trace = { ...previous.trace, cost: incoming.trace.cost }
     return { item, outcome: 'enriched' as const }

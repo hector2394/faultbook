@@ -16,7 +16,13 @@ export function itemLink(id: string, step?: string, version?: number) {
   return path + mapping + (step ? '/steps/' + encodeURIComponent(step) : '')
 }
 
+export function batchLink(id: string, batch: string, step?: string) {
+  const path = itemLink(id) + '/batches/' + encodeURIComponent(batch)
+  return path + (step ? '/steps/' + encodeURIComponent(step) : '')
+}
+
 export function evidenceLink(item: Item, step: string) {
+  if (item.batch) return batchLink(item.trace.id, item.batch, step)
   return itemLink(item.trace.id, step, item.revisions ? item.projection?.version : undefined)
 }
 
@@ -35,16 +41,20 @@ function itemRoute(items: Item[], hash: string) {
     const evidence = item.revisions ? undefined : item
     return { page: 'trace', item, evidence, step: undefined } as const
   }
-  const versioned = section === 'versions'
-  // Unversioned links predate a conflict and belong to the first occurrence of that step.
-  for (const evidence of evidenceVersions(item)) {
-    const version = versioned ? evidence.projection?.version : undefined
-    if (versioned && (!item.revisions || !version || String(version) !== token)) continue
+  const versioned = section === 'versions' || section === 'batches'
+  // Keep the shared OTLP tree mounted when locating a step from the comparison.
+  const candidates = item.conflict && section === 'steps' ? [item] : evidenceVersions(item)
+  for (const evidence of candidates) {
+    const version = section === 'versions' ? evidence.projection?.version : undefined
+    if (section === 'versions' && (!item.revisions || String(version) !== token)) continue
     const step = evidence.spans.find(
       (span) => encodeURIComponent(span.id) === (versioned ? stepId : token),
     )
-    if (hash === itemLink(item.trace.id, step?.id, version))
-      return { page: 'trace', item, evidence, step } as const
+    const target =
+      section === 'batches' && evidence.batch
+        ? batchLink(item.trace.id, evidence.batch, step?.id)
+        : itemLink(item.trace.id, step?.id, version)
+    if (hash === target) return { page: 'trace', item, evidence, step } as const
   }
   return unavailable
 }

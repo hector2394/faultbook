@@ -7,17 +7,18 @@ import type { Item } from '@/ingest/display'
 import { itemLink } from '@/layout/navigation'
 import { canUseShortcut, moveBy } from '@/layout/keys'
 import { itemSignals, type ItemsState } from './useItems'
-import { inputSummary, type InputGroup } from './inputs'
+import { inputSummary } from '@/ingest/inputReview'
+import type { InputGroups } from './inputs'
 
 const pageSize = 25
 
-function columns(groups: Map<string, InputGroup>): ColumnDef<Item>[] {
+function columns(groups: InputGroups): ColumnDef<Item>[] {
   return [
     {
       header: 'Input',
       cell: ({ row: { original: item } }) => {
-        const { question, group } = inputSummary(item)
-        const count = group ? (groups.get(group)?.runs ?? 0) : 0
+        const { question } = inputSummary(item)
+        const count = groups.forItem(item)?.runs ?? 0
         return (
           <a
             className="block rounded-sm font-medium hover:text-link"
@@ -48,7 +49,9 @@ function columns(groups: Map<string, InputGroup>): ColumnDef<Item>[] {
                   'badge whitespace-normal',
                   signal === 'Resolved conflict'
                     ? 'good'
-                    : signal === 'Tool error' || signal === 'Conflict'
+                    : signal === 'Tool error' ||
+                        signal === 'Conflict' ||
+                        signal === 'Input ID conflict'
                       ? 'bad'
                       : 'warn',
                 )}

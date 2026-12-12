@@ -138,6 +138,7 @@ export function projectRow(selection: Selection, mapping: Mapping, index: number
   return {
     ...createItem(selection, trace, outcome),
     inputGroupId: JSON.stringify(mapping.input === paths.input ? [context, prompt] : prompt),
+    provisionalInput: !mapping.inputId,
     projection: {
       batch: selection.example,
       version,

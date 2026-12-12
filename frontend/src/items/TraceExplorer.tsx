@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import type { Evidence, Item, Span } from '@/ingest/display'
+import { selectedVersion, type Evidence, type Item, type Span } from '@/ingest/display'
+import { inputSummary } from '@/ingest/inputReview'
 import { useTraceKeys } from '@/trace/useTraceKeys'
 import { useEvidence } from './useEvidence'
 import { ExecutionDetails } from './ExecutionDetails'
@@ -10,36 +11,12 @@ import { TraceNavigation } from '@/trace/TraceNavigation'
 import { CodeBlock } from '@/trace/ToolDetails'
 import { Transcript } from '@/trace/Transcript'
 import { MappingComparison } from './MappingComparison'
-import { ConflictDecision } from './ConflictDecision'
-import { inputSummary, selectedVersion } from './inputs'
+import { BatchComparison } from './BatchComparison'
 import { Outcome } from './Outcome'
 import { SpanTree } from './SpanTree'
 import type { ItemsState } from './useItems'
 
 type Props = { item: Item; evidence?: Evidence; step?: Span; state: ItemsState }
-
-function ConflictingAnswers({ item, resolve }: { item: Item; resolve: ItemsState['resolve'] }) {
-  const { conflict } = item
-  if (!conflict) return null
-  return (
-    <div className="space-y-2 rounded-md border p-3 text-[13px]">
-      {item.resolution ? (
-        <h3 className="text-success">Conflicting answers · resolved</h3>
-      ) : (
-        <h3 className="text-warning">Conflicting answers · unresolved</h3>
-      )}
-      {[...item.batches].sort().map((batch) => (
-        <div key={batch} className="flex flex-wrap items-center gap-2">
-          <p>
-            {batch} · {conflict.batches.includes(batch) ? conflict.answer : item.trace.answer}
-          </p>
-          {item.resolution?.choice === batch && <span className="badge good">Selected</span>}
-        </div>
-      ))}
-      <ConflictDecision item={item} resolve={resolve} />
-    </div>
-  )
-}
 
 export function TraceExplorer({
   item: execution,
@@ -79,14 +56,16 @@ export function TraceExplorer({
         <MappingComparison item={execution} resolve={resolve} />
       ) : (
         <>
-          {item.revisions && (
+          {(item.revisions || evidence.batch) && (
             <div className="flex flex-wrap items-center gap-3 border-b bg-muted px-5 py-2 text-[13px] lg:px-7">
               <span className="font-medium">
-                Mapping v{item.projection?.version} ·{' '}
-                {chosen ? (chosen === evidence ? 'selected' : 'other version') : 'unresolved'}
+                {evidence.batch
+                  ? 'OTLP · ' + evidence.batch
+                  : 'Mapping v' + item.projection?.version}{' '}
+                · {chosen ? (chosen === evidence ? 'selected' : 'other version') : 'unresolved'}
               </span>
               <a className="font-medium text-link hover:underline" href={itemLink(trace.id)}>
-                Compare mappings
+                {evidence.batch ? 'Compare answers' : 'Compare mappings'}
               </a>
             </div>
           )}
@@ -118,7 +97,11 @@ export function TraceExplorer({
                 trace={trace}
                 controls={calls}
                 locate={locate}
-                answer={item.conflict && <ConflictingAnswers item={item} resolve={resolve} />}
+                answer={
+                  item.conflict && !evidence.batch ? (
+                    <BatchComparison item={execution} resolve={resolve} />
+                  ) : undefined
+                }
               />
               {item.error && <CodeBlock title="Execution error" text={item.error} />}
               {item.reference && (
@@ -139,9 +122,10 @@ export function TraceExplorer({
                 item={item}
                 group={
                   inputSummary(execution).group === item.inputGroupId
-                    ? groups.get(item.inputGroupId)
+                    ? groups.forItem(execution)
                     : undefined
                 }
+                review={groups.reviews.get(execution.trace.id)}
               />
               <SpanTree item={item} active={step} inspect={open} />
             </div>
