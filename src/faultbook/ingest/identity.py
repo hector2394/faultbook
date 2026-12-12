@@ -89,9 +89,13 @@ def _merge(db: sqlite3.Connection, target: int, other: int) -> None:
     record_event(db, target, "link", str(other))
 
 
-def flag_anonymous_matches(db: sqlite3.Connection, batch: int) -> None:
+def flag_anonymous_matches(db: sqlite3.Connection, batch: int, *, replay: bool) -> None:
+    # Only cross-file matches can suppress a new run. Other ambiguities still need review.
+    db.execute("CREATE TEMP TABLE anonymous_matches (group_id INTEGER PRIMARY KEY)")
+    if replay:
+        return
     db.execute(
-        """UPDATE input_groups SET ambiguous = 1 WHERE id IN (
+        """INSERT INTO anonymous_matches SELECT id FROM input_groups WHERE id IN (
              SELECT i.group_id FROM items i JOIN fragments f ON f.item_id = i.id
              WHERE f.batch_id = ?
         ) AND EXISTS (
@@ -102,4 +106,8 @@ def flag_anonymous_matches(db: sqlite3.Connection, batch: int) -> None:
              GROUP BY b.source, b.file_fingerprint LIMIT 1 OFFSET 1
         )""",
         (batch,),
+    )
+    db.execute(
+        """UPDATE input_groups SET ambiguous = 1
+           WHERE id IN (SELECT group_id FROM anonymous_matches)"""
     )
