@@ -1,18 +1,5 @@
-import type { Page } from '@playwright/test'
 import { checkLayout, expect, test } from './checks'
-
-async function openPicker(page: Page, file: string) {
-  await page.getByRole('link', { name: 'Import examples' }).click()
-  await page.getByText(file, { exact: true }).click()
-  await page.getByRole('button', { name: 'Map fields' }).click()
-  await expect(page.getByRole('heading', { name: 'Map fields' })).toBeFocused()
-}
-
-async function finish(page: Page) {
-  await page.getByRole('button', { name: 'Simulate import' }).click()
-  await expect(page.getByRole('heading', { name: 'Import summary' })).toBeFocused()
-  await page.getByRole('link', { name: 'View items' }).click()
-}
+import { openPicker, validateFile, confirmImport, viewItems, importAndView } from './importFlow'
 
 test('map the system answer from nested JSONL, keep references separate and reuse safe paths', async ({
   page,
@@ -38,7 +25,8 @@ test('map the system answer from nested JSONL, keep references separate and reus
   await confirm.check()
   await checkLayout(page)
   await submit.click()
-  await finish(page)
+  await confirmImport(page)
+  await viewItems(page)
   await expect(page.getByRole('row')).toHaveCount(4)
   await page.getByText('grid/90071992547409931234', { exact: true }).click()
   await expect(page.getByText('North Pier reported 12 MW.')).toBeVisible()
@@ -57,7 +45,8 @@ test('map the system answer from nested JSONL, keep references separate and reus
   await expect(submit).toBeDisabled()
   await page.getByRole('checkbox', { name: /I reviewed/ }).check()
   await submit.click()
-  await finish(page)
+  await confirmImport(page)
+  await viewItems(page)
   await expect(page.getByText('3 of 3 executions')).toBeVisible()
   await expect(page.getByRole('table')).not.toContainText('/meta/region')
 })
@@ -66,13 +55,12 @@ test('cancel validation or fail on the last line without changing the existing l
   page,
 }) => {
   await page.goto('/#/import')
-  await page.getByText('Validate full file').click()
-  await finish(page)
+  await importAndView(page)
   const before = await page.getByRole('table').innerText()
   await openPicker(page, 'late-error.jsonl')
   await page.getByRole('combobox', { name: 'Actual response' }).selectOption('/result/text')
   await page.getByRole('checkbox').check()
-  await page.getByText('Validate full file').click()
+  await validateFile(page)
   await expect(page.getByRole('alert')).toContainText('Line 403')
   await page.getByText('Retry corrected example').click()
   await expect(page.getByRole('progressbar')).toBeVisible()
@@ -83,9 +71,10 @@ test('cancel validation or fail on the last line without changing the existing l
   await expect(page.getByRole('combobox', { name: 'Actual response' })).toHaveValue('')
   await page.getByRole('combobox', { name: 'Actual response' }).selectOption('/result/text')
   await page.getByRole('checkbox').check()
-  await page.getByText('Validate full file').click()
+  await validateFile(page)
   await page.getByText('Retry corrected example').click()
-  await finish(page)
+  await confirmImport(page)
+  await viewItems(page)
   await expect(page.getByText('409 of 409 executions')).toBeVisible()
   await page.getByText('Next page').click()
   await expect(page.getByText('26–50 of 409')).toBeVisible()
@@ -103,7 +92,7 @@ test('reserved batches show only counts and safe errors, including on a narrow d
   await expect(main).toContainText('Reserved batch')
   await expect(main).not.toContainText('Map fields')
   await checkLayout(page)
-  await page.getByText('Validate full file').click()
+  await validateFile(page)
   await expect(page.getByRole('alert')).toContainText('1 missing field')
   await expect(main).not.toContainText(/Line 403|\/result|North Pier|9007199|response path/)
   await checkLayout(page)
@@ -133,20 +122,20 @@ test('correct a mapping and compare prior evidence without changing the executio
     await menu.selectOption(path)
   }
   await page.getByRole('checkbox', { name: /I confirm/ }).check()
-  await page.getByText('Validate full file').click()
-  await finish(page)
+  await importAndView(page)
   const id = 'grid/90071992547409931234'
   const original = await page.getByRole('link', { name: new RegExp(id + '$') }).getAttribute('href')
   await openPicker(page, 'meters.jsonl')
   await page.getByRole('combobox', { name: 'Input ID' }).selectOption('/input/id')
   await page.getByRole('combobox', { name: 'Ordered evidence' }).selectOption('')
   await page.getByRole('checkbox', { name: /I confirm/ }).check()
-  await page.getByText('Validate full file').click()
+  await validateFile(page)
   await expect(page.locator('dl div').filter({ hasText: 'conflicting' }).locator('dd')).toHaveText(
     '3',
   )
   await expect(page.getByText(/Conflicts remain unresolved/)).toBeVisible()
-  await finish(page)
+  await confirmImport(page)
+  await viewItems(page)
   await page.getByRole('combobox', { name: 'Filter by signal' }).selectOption('Conflict')
   await expect(page.getByText('3 of 3 executions')).toBeVisible()
   await expect(page.getByRole('link', { name: new RegExp(id + '$') })).toHaveAttribute(
@@ -175,8 +164,7 @@ test('check new nested fields and decide anonymous matches individually before u
   await page.getByRole('combobox', { name: 'Execution ID' }).selectOption('')
   await page.getByRole('combobox', { name: 'Actual response' }).selectOption('/result/text')
   await page.getByRole('checkbox', { name: /I confirm/ }).check()
-  await page.getByText('Validate full file').click()
-  await finish(page)
+  await importAndView(page)
   const original = await page.getByRole('table').innerText()
   async function review() {
     await openPicker(page, 'extended.jsonl')
@@ -188,7 +176,7 @@ test('check new nested fields and decide anonymous matches individually before u
     }
     await page.getByRole('checkbox', { name: /I reviewed/ }).check()
     await page.getByRole('checkbox', { name: /I confirm/ }).check()
-    await page.getByText('Validate full file').click()
+    await validateFile(page)
     await expect(page.getByRole('heading', { name: 'Review possible matches' })).toBeFocused()
   }
   await review()
@@ -209,7 +197,8 @@ test('check new nested fields and decide anonymous matches individually before u
   await matches.last().selectOption('grid/rows-row-3')
   await checkLayout(page)
   await page.getByText('Review import').click()
-  await finish(page)
+  await confirmImport(page)
+  await viewItems(page)
   await expect(page.getByText('4 of 4 executions')).toBeVisible()
   await expect(page.getByText('grid/changed-row-2')).toBeVisible()
   await expect(page.getByRole('table')).not.toContainText(/channel|region|90071992547409931234/)
@@ -223,13 +212,12 @@ test('show complete candidate IDs outside narrow menus and reset decisions when 
   await openPicker(page, 'meters.jsonl')
   await page.getByRole('combobox', { name: 'Actual response' }).selectOption('/result/text')
   await page.getByRole('checkbox', { name: /I confirm/ }).check()
-  await page.getByText('Validate full file').click()
-  await finish(page)
+  await importAndView(page)
   await openPicker(page, 'extended.jsonl')
   await page.getByRole('combobox', { name: 'Execution ID' }).selectOption('')
   await page.getByRole('checkbox', { name: /I reviewed/ }).check()
   await page.getByRole('checkbox', { name: /I confirm/ }).check()
-  await page.getByText('Validate full file').click()
+  await validateFile(page)
   const first = page.getByRole('combobox', { name: /Match for/ }).first()
   const id = 'grid/90071992547409931234'
   await first.selectOption(id)
@@ -237,7 +225,7 @@ test('show complete candidate IDs outside narrow menus and reset decisions when 
   await checkLayout(page)
   await page.getByRole('button', { name: 'Back' }).click()
   await expect(page.getByRole('combobox', { name: 'Execution ID' })).toHaveValue('')
-  await page.getByText('Validate full file').click()
+  await validateFile(page)
   await expect(first).toHaveValue('')
   await expect(page.getByText('Review import')).toBeDisabled()
 })

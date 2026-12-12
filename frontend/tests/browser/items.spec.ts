@@ -1,14 +1,13 @@
 import type { Page } from '@playwright/test'
 import { checkLayout, expect, test } from './checks'
+import { chooseExample, openPicker, validateFile, confirmImport, viewItems } from './importFlow'
 
 async function direct(page: Page, file = 'spans.jsonl') {
-  await page.getByRole('link', { name: 'Import examples' }).click()
-  await page.getByText(file, { exact: true }).click()
+  await chooseExample(page, file)
   await expect(page.getByText('OTLP structure recognized')).toBeVisible()
   await expect(page.getByText('Map fields')).toHaveCount(0)
-  await page.getByText('Validate full file').click()
-  await page.getByText('Simulate import').click()
-  await expect(page.getByRole('heading', { name: 'Import summary' })).toBeVisible()
+  await validateFile(page)
+  await confirmImport(page)
   if (file === 'logs.jsonl') {
     for (const category of ['new', 'unchanged', 'enriched', 'conflicting']) {
       await expect(page.locator('dl div').filter({ hasText: category }).locator('dd')).toHaveText(
@@ -16,8 +15,7 @@ async function direct(page: Page, file = 'spans.jsonl') {
       )
     }
   }
-  await page.getByText('View items').click()
-  await expect(page.getByRole('table')).toBeVisible()
+  await viewItems(page)
 }
 
 test('spans and logs work offline and leave Practice and study totals untouched', async ({
@@ -197,9 +195,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('No tool response recorded.')).toBeVisible()
       await checkLayout(page)
       await page.getByText('Back to items').click()
-      await page.getByText('Import examples').click()
-      await page.getByText('meters.jsonl').click()
-      await page.getByText('Map fields').click()
+      await openPicker(page, 'meters.jsonl')
       await page.getByRole('combobox', { name: 'Actual response' }).selectOption('/result/text')
       await checkLayout(page)
     },

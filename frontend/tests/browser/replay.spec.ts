@@ -1,25 +1,25 @@
 import type { Page } from '@playwright/test'
 import { checkLayout, expect, test } from './checks'
+import {
+  chooseExample,
+  openPicker,
+  importMeters,
+  importAndView,
+  validateFile,
+  confirmImport,
+  viewItems,
+} from './importFlow'
 
 const id = 'grid/90071992547409931234'
 async function loadMeters(page: Page, withEvidence: boolean) {
-  await page.getByRole('link', { name: 'Import examples' }).click()
-  await page.getByText('meters.jsonl', { exact: true }).click()
-  await page.getByRole('button', { name: 'Map fields' }).click()
-  await page.getByRole('combobox', { name: 'Actual response' }).selectOption('/result/text')
-  await page
-    .getByRole('combobox', { name: 'Ordered evidence' })
-    .selectOption(withEvidence ? '/calls' : '')
-  await page
-    .getByRole('combobox', { name: 'Input ID' })
-    .selectOption(withEvidence ? '/input.id' : '/input/id')
-  await page.getByRole('checkbox', { name: /I confirm/ }).check()
-  await page.getByText('Validate full file').click()
-  await page.getByText('Simulate import').click()
+  await importMeters(page, {
+    'Ordered evidence': withEvidence ? '/calls' : '',
+    'Input ID': withEvidence ? '/input.id' : '/input/id',
+  })
 }
 
 async function viewTrace(page: Page) {
-  await page.getByText('View items').click()
+  await viewItems(page)
   await page.getByText(id, { exact: true }).click()
 }
 
@@ -35,7 +35,7 @@ test('replay keeps earlier links and lets the reader inspect either version with
   const oldURL = page.url()
   await page.getByText('Back to items').click()
   await loadMeters(page, false)
-  await page.getByText('View items').click()
+  await viewItems(page)
   const search = page.getByRole('searchbox', { name: 'Search items' })
   for (const input of ['grid/90071992547409931233', 'grid/pier']) {
     await search.fill(input)
@@ -68,7 +68,7 @@ test('replay keeps earlier links and lets the reader inspect either version with
   await expect(page.locator('dl div').filter({ hasText: 'conflicting' }).locator('dd')).toHaveText(
     '0',
   )
-  await page.getByText('View items').click()
+  await viewItems(page)
   await page.goto(oldURL)
   await expect(page.getByRole('button', { name: /01 read_meter/ })).toBeFocused()
   await expect(page.getByRole('group', { name: 'Tool result' })).toContainText('MW')
@@ -93,9 +93,10 @@ test('reimporting under another role preserves both roles and keeps reserved imp
   for (const role of ['development', 'challenge', 'audit']) {
     await page.getByRole('link', { name: 'Import examples' }).click()
     await page.getByRole('combobox', { name: 'Sampling role' }).selectOption(role)
-    await page.getByText('Validate full file').click()
-    await page.getByText(role === 'audit' ? 'Finish simulation' : 'Simulate import').click()
-    await page.getByText('View items').click()
+    await validateFile(page)
+    if (role === 'audit') await page.getByText('Finish simulation').click()
+    else await confirmImport(page)
+    await viewItems(page)
   }
   await expect(page.getByText('6 of 6 executions')).toBeVisible()
   await page.getByText('grid/run-001').click()
@@ -111,19 +112,15 @@ test('shows disputed inputs and signals without preferring the latest mapping', 
 }) => {
   await page.goto('/#/items')
   await loadMeters(page, true)
-  await page.getByText('View items').click()
+  await viewItems(page)
   for (const input of ['', '/input/id']) {
-    await page.getByRole('link', { name: 'Import examples' }).click()
-    await page.getByText('meters.jsonl', { exact: true }).click()
-    await page.getByText('Map fields').click()
+    await openPicker(page, 'meters.jsonl')
     await page.getByRole('combobox', { name: 'Input ID' }).selectOption(input)
     await page
       .getByRole('combobox', { name: 'Input', exact: true })
       .selectOption('/messages/1/content')
     await page.getByRole('checkbox', { name: /I confirm/ }).check()
-    await page.getByText('Validate full file').click()
-    await page.getByText('Simulate import').click()
-    await page.getByText('View items').click()
+    await importAndView(page)
   }
   await expect(page.getByText('Conflicting inputs', { exact: true })).toHaveCount(3)
   await page.getByRole('combobox', { name: 'Filter by signal' }).selectOption('Provisional input')
@@ -135,11 +132,8 @@ test('shows disputed inputs and signals without preferring the latest mapping', 
 test('keeps OTLP answers next to their sources when logs arrive before spans', async ({ page }) => {
   await page.goto('/#/items')
   for (const file of ['logs.jsonl', 'spans.jsonl', 'fleet.json']) {
-    await page.getByRole('link', { name: 'Import examples' }).click()
-    await page.getByText(file, { exact: true }).click()
-    await page.getByText('Validate full file').click()
-    await page.getByText('Simulate import').click()
-    await page.getByText('View items').click()
+    await chooseExample(page, file)
+    await importAndView(page)
   }
   await page.getByText('grid/run-003').click()
   const transcript = page.getByRole('region', { name: 'Transcript' })

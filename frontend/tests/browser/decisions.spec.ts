@@ -1,26 +1,18 @@
 import type { Page } from '@playwright/test'
 import { checkLayout, expect, test } from './checks'
-
-async function open(page: Page, file = 'spans.jsonl') {
-  await page.getByRole('link', { name: 'Import examples' }).click()
-  await page.getByText(file, { exact: true }).click()
-}
-async function finish(page: Page) {
-  await page.getByText('Validate full file').click()
-  await page.getByText('Simulate import').click()
-  await page.getByText('View items').click()
-  await expect(page.getByRole('table')).toBeVisible()
-}
+import {
+  chooseExample,
+  openPicker,
+  importAndView,
+  importMeters,
+  validateFile,
+  confirmImport,
+  viewItems,
+} from './importFlow'
 
 async function meters(page: Page, changes: Record<string, string> = {}) {
-  await open(page, 'meters.jsonl')
-  await page.getByText('Map fields').click()
-  await page.getByRole('combobox', { name: 'Actual response' }).selectOption('/result/text')
-  for (const [name, path] of Object.entries(changes)) {
-    await page.getByRole('combobox', { name, exact: true }).selectOption(path)
-  }
-  await page.getByRole('checkbox', { name: /I confirm/ }).check()
-  await finish(page)
+  await importMeters(page, changes)
+  await viewItems(page)
 }
 
 test('remapping the same file keeps all executions without a false match prompt', async ({
@@ -45,9 +37,9 @@ test('only a confirmed reserved import affects aggregate replay counts', async (
     ['test', 'Finish simulation', 6],
     ['audit', 'Finish simulation', 6],
   ] as const) {
-    await open(page)
+    await chooseExample(page)
     await page.getByRole('combobox', { name: 'Sampling role' }).selectOption(role)
-    await page.getByText('Validate full file').click()
+    await validateFile(page)
     await expect(page.getByText('Validation complete')).toBeVisible()
     await expect(page.locator('dl dd')).toHaveText([
       String(6 - unchanged),
@@ -61,19 +53,19 @@ test('only a confirmed reserved import affects aggregate replay counts', async (
     await expect(page.getByRole('table')).toHaveCount(0)
   }
   await page.reload()
-  await open(page)
+  await chooseExample(page)
   await page.getByRole('combobox', { name: 'Sampling role' }).selectOption('test')
-  await page.getByText('Validate full file').click()
+  await validateFile(page)
   await expect(page.locator('dl dd')).toHaveText(['6', '0', '0', '0'])
 })
 
 test('shared inputs group across sources while each execution keeps its ID', async ({ page }) => {
   await page.goto('/#/items')
-  await open(page)
-  await finish(page)
-  await open(page)
+  await chooseExample(page)
+  await importAndView(page)
+  await chooseExample(page)
   await page.getByRole('combobox', { name: 'Source' }).selectOption('harbor')
-  await finish(page)
+  await importAndView(page)
   await page.getByRole('searchbox').fill('Delta')
   await expect(page.getByRole('table').getByText('4 runs')).toHaveCount(4)
   await page.getByRole('combobox', { name: 'Filter by signal' }).selectOption('Shared input')
@@ -142,8 +134,8 @@ test('OTLP decision survives navigation, can be edited and keeps both answers', 
 }) => {
   await page.goto('/#/items')
   for (const file of ['logs.jsonl', 'spans.jsonl']) {
-    await open(page, file)
-    await finish(page)
+    await chooseExample(page, file)
+    await importAndView(page)
   }
   await page.getByText('grid/run-003').click()
   await page.setViewportSize({ width: 320, height: 680 })
@@ -164,4 +156,86 @@ test('OTLP decision survives navigation, can be edited and keeps both answers', 
   await expect(page.getByText('Confirmed span.')).toBeVisible()
   await expect(page.getByText(/Ridge 3 produced/)).toHaveCount(2)
   await checkLayout(page)
+})
+
+test('different inputs under the same ID require review even for separate runs', async ({
+  page,
+}) => {
+  await page.goto('/#/items')
+  await meters(page)
+  await openPicker(page, 'extended.jsonl')
+  await page
+    .getByRole('combobox', { name: 'Input', exact: true })
+    .selectOption('/messages/1/content')
+  await page.getByRole('combobox', { name: 'Execution ID' }).selectOption('')
+  await page.getByRole('checkbox', { name: /I reviewed/ }).check()
+  await page.getByRole('checkbox', { name: /I confirm/ }).check()
+  await validateFile(page)
+  const choices = page.getByRole('combobox', { name: /Match for/ })
+  await expect(choices).toHaveCount(3)
+  for (const choice of await choices.all()) await choice.selectOption('separate')
+  await page.getByText('Review import').click()
+  await expect(page.getByText(/6 executions need input ID review/)).toBeVisible()
+  await expect(page.locator('dl dd')).toHaveText(['3', '0', '0', '0'])
+  await checkLayout(page)
+  await confirmImport(page)
+  await viewItems(page)
+  await page.getByRole('combobox', { name: 'Filter by signal' }).selectOption('Input ID conflict')
+  await page.getByRole('searchbox').fill('North Pier')
+  await expect(page.getByText('2 of 6 executions')).toBeVisible()
+  const table = page.getByRole('table')
+  await expect(table.getByText('Input ID conflict')).toHaveCount(2)
+  await expect(table.getByText(/\d+ runs/)).toHaveCount(0)
+  await page.setViewportSize({ width: 320, height: 680 })
+  await checkLayout(page)
+  await page.getByText('grid/changed-row-1').click()
+  await expect(page.getByText(/Different inputs share this ID/)).toBeVisible()
+  await checkLayout(page)
+  await page.getByRole('link', { name: /Compare with grid\/90071992547409931234/ }).click()
+  await expect(page.getByRole('heading', { name: 'grid/90071992547409931234' })).toBeVisible()
+  await expect(page.getByText('grid/90071992547409931233')).toBeVisible()
+  await page.getByText('Back to items').click()
+  await expect(page.getByText('2 of 6 executions')).toBeVisible()
+  await expect(page.getByRole('link', { name: /grid\/90071992547409931234/ })).toBeFocused()
+})
+
+test('OTLP answer links pin the batch through step inspection, decisions and browser history', async ({
+  page,
+}) => {
+  await page.goto('/#/items')
+  for (const file of ['spans.jsonl', 'logs.jsonl']) {
+    await chooseExample(page, file)
+    await importAndView(page)
+  }
+  await page.getByText('grid/run-003').click()
+  await resolve(page, 'spans', 'Use the span.')
+  const toolSpan = page.getByRole('link', { name: /01 read_meter/ })
+  await page.getByRole('button', { name: /01 read_meter/ }).click()
+  await page.getByText('Locate span 1').click()
+  await expect(toolSpan).toBeFocused()
+  await expect(page.getByText('Selected evidence · spans')).toBeVisible()
+  const logs = page.getByRole('link', { name: 'Inspect logs' })
+  await expect(logs).toHaveAttribute('href', '#/items/grid%2Frun-003/batches/logs')
+  await logs.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Ridge 3 produced 17 MWh.', { exact: true })).toBeVisible()
+  await expect(page.getByText(/13 MWh/)).toHaveCount(0)
+  await page.getByRole('link', { name: /01 read_meter/ }).click()
+  await expect(page).toHaveURL(/batches\/logs\/steps\/span-read-1$/)
+  await expect(page.getByRole('group', { name: 'Tool result' })).toContainText('Partial reading')
+  const linked = page.url()
+  await page.getByRole('link', { name: 'Compare answers' }).click()
+  await page.getByRole('link', { name: 'Inspect spans' }).click()
+  await expect(page.getByText('Ridge 3 produced 13 MWh.', { exact: true })).toBeVisible()
+  await page.goBack()
+  await page.goBack()
+  await expect(page).toHaveURL(linked)
+  await expect(page.getByRole('group', { name: 'Tool result' })).toBeVisible()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 320, height: 680 })
+  await checkLayout(page)
+  const invalid = linked.replace('/logs/', '/missing/')
+  await page.goto(invalid)
+  await expect(page.getByRole('heading', { name: 'Example unavailable' })).toBeVisible()
+  await expect(page).toHaveURL(invalid)
 })
