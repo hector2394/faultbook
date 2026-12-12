@@ -369,3 +369,12 @@ def test_envelope_limit_combines_all_resources_scopes_and_signals_before_emissio
         next(stream)
     assert error.value.line == 2
     assert error.value.pointer == "/resourceLogs/0/scopeLogs/1/logRecords"
+
+
+@pytest.mark.parametrize("key", ["resourceSpans", "resourceLogs"])
+def test_nested_resource_array_survives_line_breaks(key: str) -> None:
+    compact = _spans({"custom": {key: [{"other": True}]}})
+    lines = compact.replace('[{"other": true}]', '[\n{"other": true}\n]').splitlines()
+    (formatted,) = read_fragments(lines, source="api")
+    (original,) = read_fragments([compact], source="api")
+    assert formatted.raw == original.raw

@@ -32,13 +32,17 @@ def _depth(text: str) -> int:
     return structure.count("{") - structure.count("}")
 
 
-def _check_continuation(previous: str, text: str, start: int) -> None:
+def _check_continuation(previous: str, text: str, start: int, depth: int) -> None:
     if not text.lstrip().startswith("{"):
         return
     if previous.endswith(("{", "}")):
         raise OtlpError(start)
     # Check a complete row after a broken array opener before reading any further.
-    if text.rstrip().endswith("}") and re.search(r'"resource(?:Spans|Logs)"\s*:\s*\[$', previous):
+    if (
+        depth == 1
+        and text.rstrip().endswith("}")
+        and re.search(r'"resource(?:Spans|Logs)"\s*:\s*\[$', previous)
+    ):
         group = load_json(text)
         if not isinstance(group, dict) or not ("scopeSpans" in group or "scopeLogs" in group):
             raise OtlpError(start)
@@ -90,7 +94,7 @@ def _multiline(start: int, text: str, size: int, lines: Lines) -> Document:
             _check_size(start, size)
             if not line.strip():
                 continue
-            _check_continuation(previous, line, start)
+            _check_continuation(previous, line, start, depth)
             previous = line.rstrip()
             depth += _depth(line)
             pending.write(previous + "\n")
