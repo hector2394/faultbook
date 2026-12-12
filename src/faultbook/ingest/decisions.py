@@ -22,6 +22,7 @@ class Exposure:
     uncertain: bool
     decisions: tuple[tuple[int, str], ...]
     matches: tuple[int, ...]
+    input_review: int | None = None
 
 
 def development_revision(db: sqlite3.Connection, item: int) -> tuple[int, int]:
@@ -66,7 +67,7 @@ def history(db: sqlite3.Connection, item: int, facts: tuple[Fact, ...]) -> tuple
 def exposures(db: sqlite3.Connection, item: int) -> tuple[Exposure, ...]:
     development_revision(db, item)
     rows = db.execute(
-        """SELECT c.event_id,e.batch_id,c.revision,c.legacy,c.uncertain
+        """SELECT c.event_id,e.batch_id,c.revision,c.legacy,c.uncertain,c.input_review
            FROM exposure_context c JOIN group_events e ON e.id=c.event_id
            WHERE e.item_id=? ORDER BY e.id""",
         (item,),
@@ -75,7 +76,13 @@ def exposures(db: sqlite3.Connection, item: int) -> tuple[Exposure, ...]:
 
 
 def _exposure(
-    db: sqlite3.Connection, event: int, recorded: int, revision: int, legacy: bool, uncertain: bool
+    db: sqlite3.Connection,
+    event: int,
+    recorded: int,
+    revision: int,
+    legacy: bool,
+    uncertain: bool,
+    input_review: int | None,
 ) -> Exposure:
     choices = db.execute(
         "SELECT revision,field FROM shown_resolutions WHERE event_id=? ORDER BY field", (event,)
@@ -90,4 +97,5 @@ def _exposure(
         bool(uncertain),
         tuple(choices),
         tuple(m[0] for m in matches),
+        input_review,
     )

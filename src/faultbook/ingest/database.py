@@ -18,6 +18,7 @@ MIGRATIONS = (
     "006_resolutions.sql",
     "007_review_history.sql",
     "008_review_scope.sql",
+    "009_input_review.sql",
 )
 
 
