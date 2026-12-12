@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Awaitable
 from pathlib import Path
 
 from google.adk.agents import RunConfig
@@ -46,57 +47,38 @@ class QuestionRunner:
 
     async def _run_one(self, question: Question) -> QuestionOutcome:
         session_id = f"{self._run_id}-{question.id}"
+        failures: list[str] = []
         with self._tracer.start_as_current_span(
             QUESTION_SPAN, attributes=_question_attributes(question)
         ) as span:
-            trace_id = format(span.get_span_context().trace_id, "032x")
-            error = await self._run_session(question, session_id)
-            if error:
-                logger.error("Question failed with %s", error)
-                span.set_attribute("error.type", error)
-                span.set_status(trace.StatusCode.ERROR)
-        return QuestionOutcome(
-            question_id=question.id,
-            session_id=session_id,
-            trace_id=trace_id,
-            status="failed" if error else "completed",
-            error=error,
-        )
-
-    async def _run_session(self, question: Question, session_id: str) -> str | None:
-        app_name = self._runner.app_name
-        error = None
-        created = False
-        try:
-            await self._session_service.create_session(
-                app_name=app_name, user_id=USER_ID, session_id=session_id
+            create = self._session_service.create_session(
+                app_name=self._runner.app_name, user_id=USER_ID, session_id=session_id
             )
-            created = True
-            message = types.Content(role="user", parts=[types.Part(text=question.question)])
-            async for event in self._runner.run_async(
-                user_id=USER_ID,
-                session_id=session_id,
-                new_message=message,
-                run_config=self._run_config,
-            ):
-                if event.error_code:
-                    error = "ModelResponseError"
-        except Exception as exception:
-            # Continue the batch with the specific exception type if ADK also sent an error event.
-            error = type(exception).__name__
-        finally:
-            if created:
+            if await _attempt(create, failures) is not None:
                 try:
-                    await self._save_session(app_name, session_id, question.id)
-                except Exception as exception:
-                    # Keep both failure types and continue the batch without logging details.
-                    save_error = type(exception).__name__
-                    error = f"{error}, {save_error}" if error else save_error
-        return error
+                    stream = self._stream_has_error(question, session_id)
+                    if await _attempt(stream, failures):
+                        failures.append("ModelResponseError")
+                finally:
+                    await _attempt(self._save_session(session_id, question.id), failures)
+            return _record_outcome(span, question.id, session_id, failures)
 
-    async def _save_session(self, app_name: str, session_id: str, question_id: str) -> None:
+    async def _stream_has_error(self, question: Question, session_id: str) -> bool:
+        message = types.Content(role="user", parts=[types.Part(text=question.question)])
+        has_error = False
+        async for event in self._runner.run_async(
+            user_id=USER_ID,
+            session_id=session_id,
+            new_message=message,
+            run_config=self._run_config,
+        ):
+            if event.error_code:
+                has_error = True
+        return has_error
+
+    async def _save_session(self, session_id: str, question_id: str) -> None:
         session = await self._session_service.get_session(
-            app_name=app_name, user_id=USER_ID, session_id=session_id
+            app_name=self._runner.app_name, user_id=USER_ID, session_id=session_id
         )
         if session is None:
             raise RuntimeError("Session unavailable")
@@ -108,6 +90,32 @@ class QuestionRunner:
             ),
             encoding="utf-8",
         )
+
+
+async def _attempt[T](step: Awaitable[T], failures: list[str]) -> T | None:
+    try:
+        return await step
+    except Exception as error:
+        # Report only the type so the batch can continue without exposing private details.
+        failures.append(type(error).__name__)
+        return None
+
+
+def _record_outcome(
+    span: trace.Span, question_id: str, session_id: str, failures: list[str]
+) -> QuestionOutcome:
+    error = ", ".join(failures) or None
+    if error:
+        logger.error("Question failed with %s", error)
+        span.set_attribute("error.type", error)
+        span.set_status(trace.StatusCode.ERROR)
+    return QuestionOutcome(
+        question_id=question_id,
+        session_id=session_id,
+        trace_id=format(span.get_span_context().trace_id, "032x"),
+        status="failed" if error else "completed",
+        error=error,
+    )
 
 
 def _question_attributes(question: Question) -> dict[str, str]:
