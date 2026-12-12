@@ -91,6 +91,18 @@ def retire(db: sqlite3.Connection, group: int, reason: str) -> None:
 def expose(db: sqlite3.Connection, group: int, item: int, revision: int) -> None:
     db.execute("UPDATE input_groups SET exposed = 1 WHERE policy_id = ?", (_policy_id(db, group),))
     record_event(db, group, "exposure", "development", revision, item)
+    event = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+    db.execute("INSERT INTO exposure_context VALUES (?,?,0,0)", (event, revision))
+    db.execute(
+        """INSERT INTO shown_matches SELECT ?,id FROM current_matches
+           WHERE left_id=? OR right_id=?""",
+        (event, item, item),
+    )
+    db.execute(
+        """INSERT INTO shown_resolutions SELECT ?,item_id,revision,field
+           FROM current_resolutions WHERE item_id=?""",
+        (event, item),
+    )
 
 
 def record_event(

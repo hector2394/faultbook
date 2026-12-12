@@ -307,3 +307,156 @@ def test_same_row_remapped_id_needs_confirmation(
     )
     assert (summary.new, summary.unresolved) == (0, 1)
     assert [item.execution_id for item in _items(project)] == [before, after]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("decision", ["replay", "separate"])
+def test_mixed_id_matches_need_confirmation_in_both_orders(
+    project: Project, source: Path, reverse: bool, decision: str
+) -> None:
+    rows = [ROW, replace(ROW, execution_id=None)]
+    if reverse:
+        rows.reverse()
+    first, second = rows
+    project.import_file(BATCH, source, lambda _: [first])
+    source.write_bytes(b"second export")
+    report = project.import_file(BATCH, source, lambda _: [second])
+    assert (report.new, report.unresolved) == (0, 1)
+    left, right = _items(project)
+    assert left.ambiguous and right.ambiguous
+    with pytest.raises(ValueError):
+        project.confirm_match(left, right, decision, " ")
+    project.confirm_match(left, right, decision, "reviewed original")
+    reopened = Project("sample", home=source.parent)
+    a, b = _items(reopened)
+    assert not a.ambiguous and not b.ambiguous
+    assert a.facts == left.facts and b.facts == right.facts
+    assert a.matches[0].reason == "reviewed original" and a.matches == b.matches
+    assert a.matches[0].decision == decision
+    assert reopened.execution_groups() == (((1, 2),) if decision == "replay" else ((1,), (2,)))
+    with pytest.raises(ValueError):
+        reopened.confirm_match(right, left, decision, "duplicate")
+    reopened.reserve(a.id, "audit", "restricted")
+    assert reopened.execution_groups() == ()
+    with pytest.raises(LookupError):
+        reopened.confirm_match(left, right, decision, "restricted")
+
+
+def test_match_rejects_unrelated_or_stale_observations(project: Project, source: Path) -> None:
+    project.import_file(BATCH, source, lambda _: [ROW])
+    source.write_bytes(b"next export")
+    other = replace(ROW, location=Location(2), input_id="other", input="other", execution_id="x")
+    project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id=None), other])
+    first, second, unrelated = _items(project)
+    with pytest.raises(ValueError):
+        project.confirm_match(first, unrelated, "separate", "unrelated")
+    source.write_bytes(b"new observation")
+    project.import_file(BATCH, source, lambda _: [replace(ROW, reference="changed")])
+    with pytest.raises(ValueError):
+        project.confirm_match(first, second, "replay", "old versions")
+
+
+def test_anonymous_matches_do_not_cross_sources(project: Project, source: Path) -> None:
+    project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id=None)])
+    source.write_bytes(b"other system")
+    report = project.import_file(replace(BATCH, source="another"), source, lambda _: [ROW])
+    assert report.new == 1 and not report.unresolved
+    assert project.execution_groups() == ((1,), (2,))
+    a, b = _items(project)
+    with pytest.raises(ValueError):
+        project.confirm_match(a, b, "replay", "different source")
+    project.reserve(a.id, "test", "same input")
+    assert project.development_ids() == ()
+
+
+def test_confirmed_replay_does_not_hide_a_distinct_identified_rerun(
+    project: Project, source: Path
+) -> None:
+    project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id=None)])
+    source.write_bytes(b"known")
+    project.import_file(BATCH, source, lambda _: [ROW])
+    a, b = _items(project)
+    project.confirm_match(a, b, "replay", "same run")
+    source.write_bytes(b"rerun")
+    result = project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id="again")])
+    assert result.new == 1 and not result.unresolved
+    assert project.execution_groups() == ((1, 2), (3,))
+
+
+def test_contradictory_matches_roll_back_with_all_observations_intact(
+    project: Project, source: Path
+) -> None:
+    for n in range(3):
+        source.write_text(str(n))
+        project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id=None)])
+    a, b, c = _items(project)
+    project.confirm_match(a, b, "replay", "same")
+    project.confirm_match(b, c, "separate", "different")
+    with pytest.raises(ValueError, match="Contradictory"):
+        project.confirm_match(c, a, "replay", "wrong")
+    project.confirm_match(a, c, "separate", "different")
+    assert project.execution_groups() == ((1, 2), (3,))
+    assert len(_items(project)) == 3
+
+
+def test_third_source_cannot_confirm_or_inherit_another_sources_match(
+    project: Project, source: Path
+) -> None:
+    project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id=None)])
+    source.write_bytes(b"known")
+    project.import_file(BATCH, source, lambda _: [ROW])
+    report = project.import_file(replace(BATCH, source="other"), source, lambda _: [ROW])
+    assert report.new == 1 and report.unresolved == 0
+    a, b, independent = _items(project)
+    assert a.ambiguous and b.ambiguous and not independent.ambiguous
+    project.confirm_match(a, b, "replay", "same")
+    assert project.execution_groups() == ((1, 2), (3,))
+
+
+def test_confirmed_identity_is_consistent_across_three_records(
+    project: Project, source: Path
+) -> None:
+    project.import_file(BATCH, source, lambda _: [ROW])
+    source.write_bytes(b"anonymous")
+    project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id=None)])
+    source.write_bytes(b"distinct")
+    project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id="again")])
+    a, b, c = _items(project)
+    project.confirm_match(a, b, "replay", "same")
+    with pytest.raises(ValueError):
+        project.confirm_match(b, c, "replay", "cannot join distinct known runs")
+    assert project.execution_groups() == ((1, 2), (3,))
+
+
+def test_replay_chain_keeps_two_known_executions_distinct(project: Project, source: Path) -> None:
+    for n, key in enumerate([None, None, "first", "second"]):
+        source.write_text(str(n))
+        row = replace(ROW, execution_id=key)
+        project.import_file(BATCH, source, lambda _, row=row: [row])
+    a, b, first, second = _items(project)
+    project.confirm_match(a, b, "replay", "same")
+    project.confirm_match(a, first, "replay", "identified")
+    with pytest.raises(ValueError):
+        project.confirm_match(b, second, "replay", "would join two known executions")
+    assert project.execution_groups() == ((1, 2, 3), (4,))
+
+
+def test_match_history_remains_inspectable_across_metadata_and_reassessment(
+    project: Project, source: Path
+) -> None:
+    project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id=None)])
+    source.write_text("identified")
+    project.import_file(BATCH, source, lambda _: [ROW])
+    first, second = _items(project)
+    project.confirm_match(first, second, "replay", "compared original")
+    source.write_text("metadata")
+    project.import_file(BATCH, source, lambda _: [replace(ROW, metadata={"extra": True})])
+    assert project.execution_groups() == ((1, 2),)
+    source.write_text("change")
+    project.import_file(BATCH, source, lambda _: [replace(ROW, reference="changed")])
+    assert not project.execution_groups()
+    current = _items(project)[1]
+    assert not current.matches
+    assert current.match_history[0].reason == "compared original"
+    history = project.exposures(second.id)
+    assert not history[0].matches and history[1].matches == (current.match_history[0].id,)

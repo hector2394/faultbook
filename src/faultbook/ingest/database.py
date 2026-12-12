@@ -16,6 +16,7 @@ MIGRATIONS = (
     "004_line_scope.sql",
     "005_partial_errors.sql",
     "006_resolutions.sql",
+    "007_review_history.sql",
 )
 
 
