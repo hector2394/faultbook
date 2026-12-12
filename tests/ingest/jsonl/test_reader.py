@@ -452,3 +452,31 @@ def test_oversized_line_preserves_later_errors_and_verified_line_numbers() -> No
         BytesIO(data), replace(batch, split="audit"), expose=lambda _, _loc: True
     )
     assert "issues" not in reserved and reserved["errors"] == report["errors"]
+
+
+def test_closed_source_cannot_be_routed_as_a_partial_file() -> None:
+    def interrupted() -> Iterator[bytes]:
+        yield b"\n"
+        raise ValueError("private-path")
+
+    with pytest.raises(JsonlError) as caught:
+        inspect_stream(interrupted())
+    assert caught.value.report["errors"] == {"read_error": 1}
+    assert "private-path" not in repr(format_exception(caught.value))
+
+
+@pytest.mark.parametrize("seekable", [False, True])
+def test_routed_oversized_row_counts_as_one_physical_line(seekable: bool) -> None:
+    from io import BytesIO
+
+    class Source(BytesIO):
+        def seekable(self) -> bool:
+            return seekable
+
+    data = b'{"q":"first","actual":0}\n' + b"x" * (17 * 1024**2) + b"\n{}\n"
+    otlp, stream = inspect_stream(Source(data))
+    assert not otlp
+    with pytest.raises(JsonlError) as caught:
+        list(read_jsonl(stream, BATCH))
+    assert caught.value.report["rows"] == 3
+    assert caught.value.report["errors"] == {"row_too_large": 1, "missing_input": 1}

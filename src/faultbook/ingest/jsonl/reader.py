@@ -91,14 +91,20 @@ def _decode(raw: bytes) -> dict[str, Json]:
     return row
 
 
+class _PartialLine(bytes):
+    """A bounded file read that ended before the newline."""
+
+
 def _readable(lines: Iterable[bytes], limit: int = MAX_ROW_BYTES) -> Iterator[bytes]:
     try:
         if isinstance(lines, BufferedIOBase | RawIOBase):
             while raw := lines.readline(limit + 1):
-                yield raw
+                yield _PartialLine(raw) if len(raw) > limit and not raw.endswith(b"\n") else raw
         else:
             yield from lines
-    except OSError:
+    except JsonlError:
+        raise
+    except (OSError, ValueError):
         report = Report()
         report.errors["read_error"] += 1
     else:
@@ -200,9 +206,7 @@ def _file_lines(
         if len(raw) > MAX_ROW_BYTES:
             report.reject(Problem("row_too_large"), details=details)
             # A bounded readline can split one physical row across multiple chunks.
-            draining = not at_start and (
-                expected is not None or isinstance(lines, BufferedIOBase | RawIOBase)
-            )
+            draining = not at_start and (expected is not None or isinstance(raw, _PartialLine))
             continue
         yield raw
     if not report.rows:

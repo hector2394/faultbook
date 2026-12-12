@@ -281,14 +281,20 @@ def test_an_audit_row_protects_the_matching_trace_even_if_only_a_log_has_input(
 
 @pytest.mark.parametrize("audit_first", [False, True])
 @pytest.mark.parametrize("instruction", ["North", "South"])
-def test_system_text_across_formats(tmp_path: Path, audit_first: bool, instruction: str) -> None:
+@pytest.mark.parametrize("history", [False, True])
+def test_system_text_across_formats(
+    tmp_path: Path, audit_first: bool, instruction: str, history: bool
+) -> None:
     from faultbook.ingest.otlp.adapter import reader
 
     workspace = project.Project("combined", home=tmp_path)
     source = tmp_path / "synthetic.jsonl"
     user: records.Json = {"role": "user", "content": "Which meter?"}
     system: records.Json = {"role": "system", "parts": [{"type": "text", "content": "North"}]}
-    row: dict[str, records.Json] = {"q": [system, user], "a": "South"}
+    messages: list[records.Json] = [system, user]
+    if history:
+        messages.append({"role": "assistant", "content": "Looking."})
+    row: dict[str, records.Json] = {"q": messages, "a": "South"}
     mapping = confirm_mapping(row, {"input": "/q", "response": "/a", "response_confirmed": True})
     batch = records.Batch("sample", ADAPTER, mapping.to_dict(), split="audit")
     log = {

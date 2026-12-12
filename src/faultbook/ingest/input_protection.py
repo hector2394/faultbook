@@ -33,12 +33,12 @@ def _request_keys(value: Json) -> Iterator[str]:
 
 def _digests(field: str, content: str) -> Iterator[str]:
     if field == '["input"]':
-        yield from _request_keys(json.loads(content))
-        return
-    part = json.loads(content)
-    if part["kind"] != "messages":
-        return
-    messages: Json = part["value"]
+        messages: Json = json.loads(content)
+    else:
+        part = json.loads(content)
+        if part["kind"] != "messages":
+            return
+        messages = part["value"]
     yield from _request_keys(messages)
     if not isinstance(messages, list):
         return
