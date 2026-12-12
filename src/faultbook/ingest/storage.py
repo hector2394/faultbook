@@ -4,7 +4,6 @@ import sqlite3
 import stat
 from collections.abc import Callable, Generator, Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from io import BufferedReader
 from pathlib import Path
 from typing import IO
@@ -13,23 +12,13 @@ from faultbook.ingest import evidence, identity, policy
 from faultbook.ingest.database import transaction
 from faultbook.ingest.records import SPLITS, Batch, Record, canonical
 from faultbook.ingest.remapping import remap_groups
+from faultbook.ingest.summary import Summary, summarize
 
 type Reader = Callable[[Path], Iterable[Record]]
 
 
 class ImportRejected(ValueError):
     """Only structural diagnostics may cross the private import boundary."""
-
-
-@dataclass(frozen=True)
-class Summary:
-    new: int
-    unchanged: int
-    enriched: int
-    conflicting: int
-    unresolved: int
-    restricted: int
-    replay: bool
 
 
 def import_file(directory: Path, batch: Batch, path: Path, read: Reader) -> Summary:
@@ -47,9 +36,9 @@ def import_file(directory: Path, batch: Batch, path: Path, read: Reader) -> Summ
                     _stage(db, batch_id, batch.source, digest, _records(read, snapshot))
                     for groups in remap_groups(db, batch_id, line_delimited=batch.line_delimited):
                         policy.protect_matches(db, groups)
-                identity.flag_anonymous_matches(db, batch_id, replay=replay)
+                    identity.flag_anonymous_matches(db, batch_id)
                 policy.record_import(db, batch_id, batch)
-                summary = _summary(db, batch_id, replay)
+                summary = summarize(db, batch_id, replay=replay)
                 _publish(snapshot, raw / digest)
             _sync_directory(raw)
         return summary
@@ -189,27 +178,3 @@ def _stage(
     if not count:
         raise ImportRejected("Empty batch")
     evidence.validate_batch(db, batch)
-
-
-def _summary(db: sqlite3.Connection, batch: int, replay: bool) -> Summary:
-    counts = db.execute(
-        """WITH affected AS (
-            SELECT CASE WHEN split != 'development' THEN 'restricted'
-                        WHEN ? OR revision < ? THEN 'unchanged'
-                        WHEN conflicting THEN 'conflicting'
-                        WHEN created < ? THEN 'enriched'
-                        WHEN execution_id IS NULL
-                             AND group_id IN (SELECT group_id FROM anonymous_matches) THEN 'pending'
-                        ELSE 'new' END AS status,
-                   CASE WHEN split = 'development'
-                        THEN provisional OR ambiguous OR conflicting END AS unresolved
-            FROM item_state WHERE id IN (SELECT item_id FROM fragments WHERE batch_id = ?)
-        )
-        SELECT count(*) FILTER (WHERE status = 'new'), count(*) FILTER (WHERE status = 'unchanged'),
-               count(*) FILTER (WHERE status = 'enriched'),
-               count(*) FILTER (WHERE status = 'conflicting'),
-               count(*) FILTER (WHERE unresolved),
-               count(*) FILTER (WHERE status = 'restricted') FROM affected""",
-        (replay, batch, batch, batch),
-    ).fetchone()
-    return Summary(*counts, replay=replay)

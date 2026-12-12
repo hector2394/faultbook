@@ -26,7 +26,7 @@ If a reader fails or you interrupt an import, retry the whole file. Faultbook va
 
 A rerun gets its own evidence and shares its input group's reservation. Without an input ID, faultbook compares the full input, including context. Without an execution ID, it stores each row separately.
 
-If two anonymous rows in the first file have identical input but different input IDs, both count as `new` and `unresolved`. If an anonymous row could match an execution from another file, it counts as `unresolved` and stays out of `new` pending confirmation. A distinct execution ID still counts as a new run.
+If two anonymous rows in the first file have identical input but different input IDs, both count as `new` and `unresolved`. A possible match from another file or an earlier mapping stays out of `new` pending confirmation. Moving the same row to another JSON Pointer keeps both observations for review. A newly included independent line can still count as new. A distinct execution ID still counts as a new run.
 
 The summary reports new, unchanged, enriched, conflicting and unresolved counts for development items only. These counts can overlap. For example, a new run without an input ID still needs review. Reserved items contribute only to the restricted count. The replay flag describes the file and mapping.
 
