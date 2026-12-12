@@ -1,39 +1,16 @@
-import hashlib
-import os
 import sqlite3
-import stat
-from collections.abc import Callable, Generator, Iterable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Iterator
 from io import BufferedReader
 from pathlib import Path
-from typing import IO
 
-from faultbook._workspace import NON_OWNER_ACCESS, check_access_list, ensure_workspace
 from faultbook.ingest import evidence, identity, policy
+from faultbook.ingest.errors import ImportRejected as ImportRejected
+from faultbook.ingest.raw import publish, snapshot_file, sync_directory
 from faultbook.ingest.records import SPLITS, Batch, Record, canonical
 from faultbook.ingest.remapping import remap_groups
 from faultbook.ingest.summary import Summary, summarize
 
-COPY_BUFFER_BYTES = 1024 * 1024
-
 type Reader = Callable[[Path], Iterable[Record]]
-
-
-class ImportRejected(ValueError):
-    """Only structural diagnostics may cross the private import boundary."""
-
-
-@contextmanager
-def import_source(path: Path) -> Generator[BufferedReader]:
-    try:
-        with _regular_file(ensure_workspace(path.parent) / path.name) as source:
-            yield source
-    except ImportRejected:
-        raise
-    except (TypeError, ValueError, OverflowError, RecursionError, sqlite3.IntegrityError):
-        raise ImportRejected("Invalid batch or record") from None
-    except OSError:
-        raise ImportRejected("Could not read or store the import") from None
 
 
 def import_batch(
@@ -44,7 +21,7 @@ def import_batch(
     batch: Batch,
     read: Reader,
 ) -> Summary:
-    with _snapshot(source, raw) as (snapshot, digest):
+    with snapshot_file(source, raw) as (snapshot, digest):
         if batch.file_fingerprint is not None and batch.file_fingerprint != digest:
             raise ImportRejected("Unexpected file fingerprint")
         batch_id, replay = _batch(db, batch, filename, digest)
@@ -52,8 +29,8 @@ def import_batch(
             _ingest(db, batch_id, batch, digest, _records(read, snapshot))
         policy.record_import(db, batch_id, batch)
         summary = summarize(db, batch_id, replay=replay)
-        _publish(snapshot, raw / digest)
-    _sync_directory(raw)
+        publish(snapshot, raw / digest)
+    sync_directory(raw)
     return summary
 
 
@@ -64,79 +41,6 @@ def _ingest(
     for groups in remap_groups(db, batch_id, line_delimited=batch.line_delimited):
         policy.protect_matches(db, groups)
     identity.flag_anonymous_matches(db, batch_id)
-
-
-@contextmanager
-def _regular_file(path: Path) -> Generator[BufferedReader]:
-    if not stat.S_ISREG(path.lstat().st_mode):
-        raise ImportRejected("Expected a regular file")
-    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
-    with open(os.open(path, flags), "rb") as source:
-        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-            raise ImportRejected("Expected a regular file")
-        yield source
-
-
-@contextmanager
-def _snapshot(source: IO[bytes], raw: Path) -> Generator[tuple[Path, str]]:
-    # Only the writer owns this scratch name, including after a process exit.
-    pending = raw / ".faultbook-pending"
-    if pending.is_symlink() or (
-        pending.exists() and os.path.samestat(pending.stat(), os.fstat(source.fileno()))
-    ):
-        raise ImportRejected("Invalid staging path")
-    pending.unlink(missing_ok=True)
-    descriptor = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(descriptor, "wb") as stream:
-            digest = _copy(source, stream)
-            os.fchmod(descriptor, 0o400)
-        yield pending, digest
-    finally:
-        pending.unlink(missing_ok=True)
-
-
-def _copy(source: IO[bytes], stream: IO[bytes]) -> str:
-    digest = hashlib.sha256()
-    while chunk := source.read(COPY_BUFFER_BYTES):
-        stream.write(chunk)
-        digest.update(chunk)
-    stream.flush()
-    os.fsync(stream.fileno())
-    return digest.hexdigest()
-
-
-def _publish(snapshot: Path, target: Path) -> None:
-    # Publish only complete bytes. A retry can reuse a link left before SQLite committed.
-    _verify(snapshot, target.name)
-    try:
-        target.hardlink_to(snapshot)
-    except FileExistsError:
-        _verify(target, target.name)
-
-
-def _sync_directory(directory: Path) -> None:
-    # Persist the published name before committing rows that rely on it.
-    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
-def _verify(path: Path, digest: str) -> None:
-    if path.is_symlink():
-        raise ImportRejected("Invalid raw storage entry")
-    check_access_list(path)
-    with _regular_file(path) as stream:
-        info = os.fstat(stream.fileno())
-        if (
-            info.st_nlink != 1
-            or info.st_uid != os.getuid()
-            or info.st_mode & NON_OWNER_ACCESS
-            or hashlib.file_digest(stream, "sha256").hexdigest() != digest
-        ):
-            raise ImportRejected("Stored copy failed verification")
 
 
 def _validate_batch(batch: Batch) -> None:

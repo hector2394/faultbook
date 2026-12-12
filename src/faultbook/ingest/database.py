@@ -7,7 +7,6 @@ from importlib.resources import files
 from pathlib import Path
 
 from faultbook._workspace import NON_OWNER_ACCESS, check_access_list, ensure_workspace
-from faultbook.ingest.config import resolve_default_home
 from faultbook.ingest.remapping import remap_groups_v3
 
 MIGRATIONS = (
@@ -20,9 +19,7 @@ MIGRATIONS = (
 )
 
 
-def prepare_project(name: str, home: Path | None) -> Path:
-    if home is None:
-        home = resolve_default_home()
+def prepare_project(name: str, home: Path) -> Path:
     if name in ("", ".", "..") or "/" in name or "\\" in name:
         raise ValueError("Expected a single project name")
     home = ensure_workspace(home, create=True)
