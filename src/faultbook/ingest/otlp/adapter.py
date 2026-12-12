@@ -1,4 +1,5 @@
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from typing import Protocol
@@ -123,7 +124,27 @@ def _step(row: Fragment, records: RecordTypes[object]) -> object:
     )
 
 
+def _with_system_context(row: Fragment) -> Fragment:
+    messages = row.attributes.get(INPUT)
+    instructions = row.attributes.get("gen_ai.system_instructions")
+    if not isinstance(messages, list) or not messages or instructions in (None, "", []):
+        return row
+    prefix: list[Value]
+    if isinstance(instructions, dict) and instructions.get("role") == "system":
+        prefix = [instructions]
+    elif isinstance(instructions, list) and all(
+        isinstance(item, dict) and item.get("role") == "system" for item in instructions
+    ):
+        prefix = instructions
+    else:
+        field = "parts" if isinstance(instructions, list) else "content"
+        prefix = [{"role": "system", field: instructions}]
+    # Match the complete request in both spans and logs without changing the raw observation.
+    return replace(row, attributes={**row.attributes, INPUT: [*prefix, *messages]})
+
+
 def _record[T](row: Fragment, records: RecordTypes[T]) -> T:
+    row = _with_system_context(row)
     # Only a span can establish input identity. A log may arrive before its span.
     fields = {} if row.is_log else row.attributes
     request = initial_input(fields)

@@ -87,7 +87,7 @@ The internal [OTLP reader](src/faultbook/ingest/otlp/reader.py) reads span and l
 
 If both a span header and a custom attribute named `status` disagree, the summary lists their values under `status` and `attributes.status`. The same rule applies to other headers and tool outcomes. The summary repeats the `attributes.` prefix until the key is unused.
 
-The adapter keeps original messages, tool arguments, results and metadata for local storage. Exports can contain personal data or secrets. Check the contents before importing or sharing them.
+The adapter keeps original messages, tool arguments, results and metadata for local storage. For new imports, the adapter treats separate `gen_ai.system_instructions` as leading system messages when matching reserved requests. It keeps the original export intact. Exports can contain personal data or secrets. Check the contents before importing or sharing them.
 
 The reader checks [envelope size](src/faultbook/ingest/otlp/stream.py#L9) and [record count](src/faultbook/ingest/otlp/reader.py#L20) before emitting a record. Every span and log counts, including empty entries. It also limits [repeated metadata](src/faultbook/ingest/otlp/reader.py#L19) across scopes. Split large batches into smaller envelopes if a limit is exceeded. [Trace limits](src/faultbook/ingest/otlp/summary.py#L25-L26) apply across files when building a summary.
 
