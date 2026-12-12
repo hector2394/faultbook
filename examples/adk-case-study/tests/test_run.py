@@ -218,7 +218,7 @@ def test_same_second_cli_run_preserves_previous_files(
     batch: BatchRequest, model: ScriptedLlm
 ) -> None:
     instant = datetime.fromtimestamp(0, UTC)
-    first = batch.runs_dir / f"{instant:%Y%m%dT%H%M%SZ}-input"
+    first = batch.runs_dir / f"{instant:%Y%m%dT%H%M%SZ}-run"
     assert _run_cli(batch, model, "--limit", "1", clock=lambda: instant) == 0
     original = {path: path.read_bytes() for path in first.rglob("*") if path.is_file()}
     assert first / "manifest.json" in original
@@ -555,7 +555,9 @@ def test_session_creation_failure_skips_model_and_save(
         async def create_session(self, **kwargs: object) -> Never:
             raise ConnectionError("private-session-detail")
 
-    monkeypatch.setattr(main, "InMemorySessionService", UnavailableSessions)
+    from batch import workflow
+
+    monkeypatch.setattr(workflow, "InMemorySessionService", UnavailableSessions)
     manifest = asyncio.run(run_batch(model, batch))
     assert manifest.failed_count() == 2
     assert [row.error for row in manifest.outcomes] == ["ConnectionError", "ConnectionError"]
@@ -680,3 +682,15 @@ def test_blocked_model_reply_fails_cli_without_echoing_details(
     for path in folder.rglob("*"):
         if path.is_file():
             assert b"private-block-reason" not in path.read_bytes(), path.name
+
+
+def test_cli_keeps_input_name_and_paths_private(
+    batch: BatchRequest, model: ScriptedLlm, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = batch.questions_path.rename(batch.questions_path.with_name("private\nmarker.jsonl"))
+    assert _run_cli(replace(batch, questions_path=path), model) == 0
+    captured = capsys.readouterr()
+    assert "private" not in captured.out + captured.err
+    assert str(batch.runs_dir) not in captured.out
+    [folder] = batch.runs_dir.iterdir()
+    assert "private" not in folder.name and folder.name in captured.out
