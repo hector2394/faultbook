@@ -127,6 +127,8 @@ class Project:
             raise ValueError("Expected reviewed runs")
         with transaction(self._database) as db:
             group, _ = decisions.development_revision(db, items[0].id)
+            for item in items:
+                _check_review(db, group, item)
             observed = tuple(sorted(item.observation for item in items))
             input_review.choose(db, group, observed, selected, reason)
             for item in observed:
@@ -139,6 +141,24 @@ class Project:
     def retire(self, item: int, reason: str) -> None:
         with transaction(self._database) as db:
             policy.retire(db, _group(db, item), reason)
+
+
+def _check_review(db: sqlite3.Connection, group: int, item: Item) -> None:
+    if item.group_id != group or decisions.development_revision(db, item.id) != (
+        group,
+        item.revision,
+    ):
+        raise ValueError("Reviewed evidence has changed")
+    # A decision can change the active evidence without a new import revision.
+    rows = db.execute(
+        """SELECT r.field,f.value FROM current_resolutions r
+           JOIN facts f ON f.id=r.fact_id WHERE r.item_id=?""",
+        (item.id,),
+    )
+    if set(rows) != {fact.key for fact, _ in item.resolutions}:
+        raise ValueError("Reviewed choices have changed")
+    if identity_matches.history(db, item.id) != item.match_history:
+        raise ValueError("Reviewed matches have changed")
 
 
 def _group(db: sqlite3.Connection, item: int) -> int:

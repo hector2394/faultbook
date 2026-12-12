@@ -579,3 +579,39 @@ def test_input_choice_does_not_detach_rejected_value_from_reservations(
         BATCH, source, lambda _: [replace(ROW, input_id=None, input="changed", execution_id="new")]
     )
     assert report.restricted == 1 and not project.development_ids()
+
+
+def test_intervening_resolution_requires_fresh_group_review(project: Project, source: Path) -> None:
+    for key, value in (("A", "x"), ("B", "y"), ("B", "z")):
+        source.write_text(value)
+        row = replace(ROW, execution_id=key, input=value)
+        project.import_file(BATCH, source, lambda _, row=row: [row])
+    first, second = _items(project)
+    chosen = next(f for f in first.facts if f.field == ("input",))
+    other = next(f for f in second.facts if f.value == "y")
+    project.resolve(second.id, second.revision, other, "individual")
+    history = project.exposures(second.id)
+    with pytest.raises(ValueError, match="changed"):
+        project.resolve_input((first, second), chosen, "stale")
+    assert project.exposures(second.id) == history
+    assert project.execution_groups() == ()
+    fresh = tuple(_items(project))
+    assert not fresh[1].input_history
+    assert fresh[1].revision == second.revision
+    project.resolve_input(fresh, chosen, "verified")
+    assert project.execution_groups() == ((1,), (2,))
+    assert _items(project)[1].input_history[-1].reason == "verified"
+
+
+def test_intervening_match_requires_fresh_group_review(project: Project, source: Path) -> None:
+    project.import_file(BATCH, source, lambda _: [ROW])
+    source.write_text("second")
+    project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id=None, input="changed")])
+    first, second = _items(project)
+    chosen = next(f for f in first.facts if f.field == ("input",))
+    project.confirm_match(first, second, "separate", "distinct runs")
+    with pytest.raises(ValueError, match="changed"):
+        project.resolve_input((first, second), chosen, "stale")
+    assert project.execution_groups() == ()
+    project.resolve_input(tuple(_items(project)), chosen, "reviewed")
+    assert project.execution_groups() == ((1,), (2,))
