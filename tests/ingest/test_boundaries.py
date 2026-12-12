@@ -335,3 +335,23 @@ def test_system_alias_is_pinned_before_database_and_raw_access(
     alias.symlink_to(tmp_path / "elsewhere", target_is_directory=True)
     project.import_file(BATCH, source, lambda _: [ROW])
     assert Project("sample", home=target).development_ids() == (1,)
+
+
+def test_replay_revalidates_nested_batch_metadata(project: Project, source: Path) -> None:
+    project.import_file(BATCH, source, lambda _: [ROW])
+    invalid: Any = {1: "not a JSON key"}
+    with pytest.raises(ImportRejected):
+        project.import_file(replace(BATCH, versions=invalid), source, lambda _: [ROW])
+
+
+@pytest.mark.parametrize("value", [(1,), float("nan"), {1: "not a string"}])
+def test_bad_provenance_rejected_before_reader(project: Project, source: Path, value: Any) -> None:
+    calls: list[Path] = []
+
+    def read(path: Path) -> list[Record]:
+        calls.append(path)
+        return [ROW]
+
+    with pytest.raises(ImportRejected):
+        project.import_file(replace(BATCH, selection={"nested": value}), source, read)
+    assert not calls and not project.development_ids()

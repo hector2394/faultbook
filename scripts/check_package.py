@@ -90,6 +90,22 @@ def install_and_test(wheel: Path, directory: Path) -> None:
         check_members(archive.namelist(), source=False, read=archive.read)
     venv.create(directory, with_pip=False)
     python = directory / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    # Install only locked runtime dependencies before testing the wheel offline.
+    subprocess.run(
+        [
+            "uv",
+            "sync",
+            "--offline",
+            "--locked",
+            "--no-install-project",
+            "--no-dev",
+            "--python",
+            sys.executable,
+        ],
+        cwd=ROOT,
+        env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(directory), "VIRTUAL_ENV": ""},
+        check=True,
+    )
     subprocess.run(
         ["uv", "pip", "install", "--offline", "--no-index", "--python", str(python), str(wheel)],
         cwd=directory,
