@@ -1,10 +1,11 @@
 import { useEffect } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { selectedVersion, type Evidence, type Item, type Span } from '@/ingest/display'
+import type { Evidence, Item, Span } from '@/ingest/display'
 import { useTraceKeys } from '@/trace/useTraceKeys'
 import { useEvidence } from './useEvidence'
 import { ExecutionDetails } from './ExecutionDetails'
+import { EvidenceNavigation } from './EvidenceNavigation'
 import { itemLink, itemsPath } from '@/layout/navigation'
 import { TraceNavigation } from '@/trace/TraceNavigation'
 import { CodeBlock } from '@/trace/ToolDetails'
@@ -25,7 +26,6 @@ export function TraceExplorer({
 }: Props) {
   const item = evidence ? { ...execution, ...evidence } : execution
   const { trace } = item
-  const chosen = selectedVersion(execution)
   const index = filtered.indexOf(execution)
   const inList = index >= 0
   const queue = inList ? filtered : [execution]
@@ -60,19 +60,7 @@ export function TraceExplorer({
         <MappingComparison item={execution} resolve={resolve} review={review} />
       ) : (
         <>
-          {(item.revisions || evidence.batch) && (
-            <div className="flex flex-wrap items-center gap-3 border-b bg-muted px-5 py-2 text-[13px] lg:px-7">
-              <span className="font-medium">
-                {evidence.batch
-                  ? 'OTLP · ' + evidence.batch
-                  : 'Mapping v' + item.projection?.version}{' '}
-                · {chosen ? (chosen === evidence ? 'selected' : 'other version') : 'unresolved'}
-              </span>
-              <a className="font-medium text-link hover:underline" href={itemLink(trace.id)}>
-                {evidence.batch ? 'Compare answers' : 'Compare mappings'}
-              </a>
-            </div>
-          )}
+          <EvidenceNavigation item={execution} evidence={evidence} />
           <p className="border-b bg-muted px-5 py-2 text-xs lg:hidden">
             Use a desktop for side-by-side inspection.{' '}
             <a
@@ -102,7 +90,7 @@ export function TraceExplorer({
                 controls={calls}
                 locate={locate}
                 answer={
-                  item.conflict && !evidence.batch ? (
+                  item.batchHistory?.conflicting && !evidence.batch ? (
                     <BatchComparison item={execution} resolve={resolve} />
                   ) : undefined
                 }

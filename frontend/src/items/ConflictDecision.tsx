@@ -20,8 +20,9 @@ type Option = { value: string; label: string; choice: EvidenceChoice }
 type Props = { item: Item; resolve: (id: string, decision: Resolution) => void }
 
 function optionsFor(item: Item): Option[] {
-  if (item.conflict)
-    return [...item.batches]
+  if (item.batchHistory)
+    return item.batchHistory.versions
+      .map(({ batch }) => batch)
       .sort()
       .map((batch) => ({ value: batch, label: batch, choice: { kind: 'batch', batch } }))
   return evidenceVersions(item).flatMap(({ projection }) =>

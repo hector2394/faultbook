@@ -66,10 +66,11 @@ function compareProjection(previous: Item, incoming: Item) {
         ? { ...previous.resolution, needsReview: true }
         : previous.resolution,
   }
-  if (changed && (conflicting || previous.revisions)) {
+  if (changed) {
     const revision = {
       batch: prior.batch,
       version: prior.version,
+      conflicting,
       values,
       evidence: captureEvidence(previous),
     }
@@ -90,36 +91,29 @@ function sameResult(a: Evidence, b: Evidence) {
   )
 }
 
-function compareBatches(previous: Item, incoming: Item) {
-  const batch = incoming.batches[0]!
-  const existing = previous.conflict
-  const versions =
-    existing?.versions ??
-    previous.batches
-      .filter((name) => name !== batch)
-      .map((name) => ({ ...captureEvidence(previous), batch: name }))
-  const changed = !existing || !versions.some((version) => sameResult(version, incoming))
-  const conflict = {
-    batch: existing?.batch ?? batch,
-    answer: existing?.answer ?? incoming.trace.answer ?? 'No response',
-    versions: [...versions, { ...captureEvidence(incoming), batch }],
-  }
-  const item: Item = { ...previous, conflict }
-  if (changed && previous.resolution)
-    item.resolution = { ...previous.resolution, needsReview: true }
-  return { item, outcome: changed ? ('conflicting' as const) : ('unchanged' as const) }
+function captureBatch(item: Item) {
+  return { ...captureEvidence(item), batch: item.batches[0]! }
 }
 
 export function compareItems(previous: Item, incoming: Item) {
   if (incoming.projection) return compareProjection(previous, incoming)
-  if (previous.conflict || !sameResult(previous, incoming))
-    return compareBatches(previous, incoming)
-  const item = { ...previous }
-  if (!previous.trace.cost && incoming.trace.cost) {
-    item.trace = { ...previous.trace, cost: incoming.trace.cost }
-    return { item, outcome: 'enriched' as const }
+  const prior = previous.batchHistory
+  const versions = prior?.versions ?? [captureBatch(previous)]
+  const next = captureBatch(incoming)
+  const changed = !versions.some((version) => sameResult(version, next))
+  const conflicting = changed || !!prior?.conflicting
+  const batchHistory = { conflicting, versions: [...versions, next] }
+  if (conflicting) {
+    // The original unversioned tree stays attached to the first batch.
+    const item: Item = { ...previous, ...versions[0], batch: undefined, batchHistory }
+    if (changed && previous.resolution)
+      item.resolution = { ...previous.resolution, needsReview: true }
+    return { item, outcome: changed ? ('conflicting' as const) : ('unchanged' as const) }
   }
-  return { item, outcome: 'unchanged' as const }
+  const enriched = !previous.trace.cost && !!next.trace.cost
+  const evidence = enriched ? next : { batch: previous.batch ?? versions[0]!.batch }
+  const item = { ...previous, ...evidence, batchHistory }
+  return { item, outcome: enriched ? ('enriched' as const) : ('unchanged' as const) }
 }
 
 export function possibleMatches(rows: Item[], workspace: Workspace, known: Map<string, Item>) {

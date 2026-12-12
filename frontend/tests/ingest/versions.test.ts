@@ -5,7 +5,7 @@ import { selectedVersion, type Item, type Workspace } from '@/ingest/display'
 import { createMeterRun } from '@/ingest/traces'
 import { fixture } from '@/ingest/fixture'
 import { stage } from '@/ingest/staging'
-import { getRoute } from '@/layout/navigation'
+import { evidenceLink, getRoute, itemLink } from '@/layout/navigation'
 
 const empty: Workspace = { items: [], mappings: new Map() }
 const selected = { source: 'grid', role: 'development' } as const
@@ -84,18 +84,60 @@ it.each([
 })
 
 it('applies reserved replay state through the adapter only when confirmed', async () => {
+  const rows = { ...selected, example: 'rows' }
+  const preview = fixture.preview(rows, empty)
+  if (preview.kind !== 'map') throw new Error('Missing picker')
+  const mapping = { ...preview.mapping, response: '/result/text', input: '/messages/1/content' }
+  const saved = stage(rows, empty, preview.count, { mapping, confirmed: true })
+  if (saved.kind !== 'ready') throw new Error('Missing saved mapping')
+  const workspace = fixture.confirm(rows, empty, saved)
   const selection = { ...selected, example: 'spans', role: 'test' } as const
-  const validate = (workspace: Workspace) =>
-    fixture.validate(selection, workspace, {}, new AbortController().signal)
-  const result = await validate(empty)
+  const validate = (current: Workspace) =>
+    fixture.validate(selection, current, {}, new AbortController().signal)
+  const result = await validate(workspace)
   if (result.kind !== 'aggregate') throw new Error('Expected counts only')
-  const next = fixture.confirm(selection, empty, result)
-  expect(next.items).toBe(empty.items)
-  expect(next.mappings).toBe(empty.mappings)
-  const [unconfirmed, confirmed] = await Promise.all([validate(empty), validate(next)])
+  const next = fixture.confirm(selection, workspace, result)
+  expect(next.items).toBe(workspace.items)
+  expect(fixture.preview(rows, next)).toMatchObject({ kind: 'map', version: 1, mapping })
+  const [unconfirmed, confirmed] = await Promise.all([validate(workspace), validate(next)])
   expect(unconfirmed).toMatchObject({ kind: 'aggregate', summary: { new: 6, unchanged: 0 } })
   expect(confirmed).toEqual({
     kind: 'aggregate',
     summary: { new: 0, unchanged: 6, enriched: 0, conflicting: 0 },
+  })
+})
+
+it('keeps each original cost when a later batch contradicts an enriched execution', () => {
+  const enriched = importBatch(importBatch(empty, 'spans'), 'logs').items[1]!
+  const other = createMeterRun({ ...selected, example: 'scale' }, 2)
+  other.trace.answer = 'A different reading.'
+  const { item } = compareItems({ ...enriched, batches: [...enriched.batches, 'scale'] }, other)
+  for (const [batch, cost] of [
+    ['spans', null],
+    ['logs', '$0.0032 reported'],
+    ['scale', null],
+  ]) {
+    const link = '#/items/grid%2Frun-002/batches/' + batch + '/steps/span-read-2'
+    const route = getRoute(sample, link, [item])
+    if (route.page !== 'trace') throw new Error('Missing original batch')
+    expect(route.evidence?.trace.cost).toBe(cost)
+  }
+})
+
+it('keeps an original step cost separate from a later reported cost', () => {
+  const first = importBatch(empty, 'spans')
+  const run = first.items[1]!
+  const link = evidenceLink(run, 'span-read-2')
+  const { items } = importBatch(first, 'logs')
+  const earlier = getRoute(sample, link, items)
+  const current = getRoute(sample, itemLink(run.trace.id), items)
+  if (earlier.page !== 'trace' || current.page !== 'trace' || !current.evidence)
+    throw new Error('Missing execution')
+  expect(earlier.evidence?.trace.cost).toBeNull()
+  expect(current.evidence.trace.cost).toBe('$0.0032 reported')
+  const latest = evidenceLink({ ...current.item, ...current.evidence }, 'span-read-2')
+  expect(getRoute(sample, latest, items)).toMatchObject({
+    page: 'trace',
+    evidence: { trace: { cost: '$0.0032 reported' } },
   })
 })

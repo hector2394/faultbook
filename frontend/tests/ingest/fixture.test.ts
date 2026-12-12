@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Selection, Workspace } from '@/ingest/display'
+import { hasConflict, type Selection, type Workspace } from '@/ingest/display'
 import { fixture } from '@/ingest/fixture'
 import { getRoute, itemLink } from '@/layout/navigation'
 import { sample } from '@/fixtures/sample'
@@ -65,7 +65,11 @@ describe('simulation boundary', () => {
     expect(logs.summary).toEqual({ new: 1, enriched: 1, unchanged: 1, conflicting: 1 })
     expect(first.workspace.items[1]?.trace.cost).toBeNull()
     expect(logs.workspace.items[1]?.trace.cost).toContain('reported')
-    expect(logs.workspace.items[2]?.conflict?.answer).toContain('17 MWh')
+    const disputed = logs.workspace.items[2]!
+    expect(hasConflict(disputed)).toBe(true)
+    expect(
+      disputed.batchHistory?.versions.find(({ batch }) => batch === 'logs')?.trace.answer,
+    ).toContain('17 MWh')
     const replay = await imported(choice, logs.workspace)
     expect(replay.summary.unchanged).toBe(6)
     expect(replay.workspace.items).toHaveLength(7)
@@ -179,11 +183,14 @@ it('preserves the source of each conflicting answer in either import order', asy
     const first = await imported(a)
     const second = await imported(b, first.workspace)
     const last = await imported(c, second.workspace)
-    const conflict = last.workspace.items.find((item) => item.conflict)
-    expect(conflict?.conflict).toMatchObject(
-      a === logs
-        ? { batch: 'spans', answer: 'Ridge 3 produced 13 MWh.' }
-        : { batch: 'logs', answer: 'Ridge 3 produced 17 MWh.' },
+    const conflict = last.workspace.items.find(hasConflict)
+    expect(
+      conflict?.batchHistory?.versions.map(({ batch, trace }) => [batch, trace.answer]),
+    ).toEqual(
+      [a, b, c].map(({ example }) => [
+        example,
+        example === 'logs' ? 'Ridge 3 produced 17 MWh.' : 'Ridge 3 produced 13 MWh.',
+      ]),
     )
   }
 })

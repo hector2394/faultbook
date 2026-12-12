@@ -11,6 +11,7 @@ export type Span = {
 export type Revision = {
   batch: string
   version: number
+  conflicting: boolean
   values: Record<string, string>
   evidence: Evidence
 }
@@ -34,7 +35,7 @@ export type Item = Evidence & {
   roles: Record<string, string[]>
   modes: string[]
   revisions?: Revision[]
-  conflict?: { batch: string; answer: string; versions: BatchEvidence[] }
+  batchHistory?: { conflicting: boolean; versions: BatchEvidence[] }
   resolution?: Resolution
 }
 
@@ -43,12 +44,12 @@ export type EvidenceChoice = { kind: 'batch'; batch: string } | { kind: 'mapping
 export type Resolution = { choice: EvidenceChoice; reason: string; needsReview?: boolean }
 
 export function evidenceVersions(item: Item): Evidence[] {
-  if (item.conflict) return item.conflict.versions
+  if (item.batchHistory) return item.batchHistory.versions
   return item.revisions ? [...item.revisions.map((revision) => revision.evidence), item] : [item]
 }
 
 export function hasConflict(item: Item) {
-  return !!item.conflict || !!item.revisions?.length
+  return !!item.batchHistory?.conflicting || !!item.revisions?.some((entry) => entry.conflicting)
 }
 
 export function selectedVersion(item: Item) {

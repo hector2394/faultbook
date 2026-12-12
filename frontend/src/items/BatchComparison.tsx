@@ -4,10 +4,10 @@ import { ConflictDecision } from './ConflictDecision'
 import type { ItemsState } from './useItems'
 
 export function BatchComparison({ item, resolve }: { item: Item; resolve: ItemsState['resolve'] }) {
-  const { conflict } = item
-  if (!conflict) return null
+  const { batchHistory } = item
+  if (!batchHistory?.conflicting) return null
   const selected = selectedVersion(item)
-  const versions = [...conflict.versions].sort((a, b) => a.batch.localeCompare(b.batch))
+  const versions = [...batchHistory.versions].sort((a, b) => a.batch.localeCompare(b.batch))
   return (
     <div className="space-y-3 rounded-md border p-3 text-[13px]">
       {selected ? (

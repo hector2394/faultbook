@@ -1,4 +1,4 @@
-import { evidenceVersions, type Item } from '@/ingest/display'
+import { evidenceVersions, hasConflict, type Item } from '@/ingest/display'
 import { importPath, itemsPath } from '@/paths'
 import type { Example, ModeId, Report, Sample } from '@/model'
 
@@ -10,15 +10,19 @@ export function href(page: Page, mode: ModeId, id?: string) {
   return `#/${page}/${mode}${id ? '/' + encodeURIComponent(id) : ''}`
 }
 
+function stepPath(step?: string) {
+  return step ? '/steps/' + encodeURIComponent(step) : ''
+}
+
 export function itemLink(id: string, step?: string, version?: number) {
   const path = itemsPath + '/' + encodeURIComponent(id)
   const mapping = version === undefined ? '' : '/versions/' + version
-  return path + mapping + (step ? '/steps/' + encodeURIComponent(step) : '')
+  return path + mapping + stepPath(step)
 }
 
 export function batchLink(id: string, batch: string, step?: string) {
   const path = itemLink(id) + '/batches/' + encodeURIComponent(batch)
-  return path + (step ? '/steps/' + encodeURIComponent(step) : '')
+  return path + stepPath(step)
 }
 
 export function evidenceLink(item: Item, step: string) {
@@ -38,12 +42,14 @@ function itemRoute(items: Item[], hash: string) {
   const item = items.find(({ trace }) => encodeURIComponent(trace.id) === id)
   if (!item) return unavailable
   if (hash === itemLink(item.trace.id)) {
-    const evidence = item.revisions ? undefined : item
+    const evidence = item.revisions && hasConflict(item) ? undefined : item
     return { page: 'trace', item, evidence, step: undefined } as const
   }
   const versioned = section === 'versions' || section === 'batches'
-  // Keep the shared OTLP tree mounted when locating a step from the comparison.
-  const candidates = item.conflict && section === 'steps' ? [item] : evidenceVersions(item)
+  const versions = evidenceVersions(item)
+  // An unversioned step belongs to the original evidence, even if a later version adds the step.
+  const original = item.batchHistory?.conflicting ? item : versions[0]!
+  const candidates = versioned ? versions : [original]
   for (const evidence of candidates) {
     const version = section === 'versions' ? evidence.projection?.version : undefined
     if (section === 'versions' && (!item.revisions || String(version) !== token)) continue

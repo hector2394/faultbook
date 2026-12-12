@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { ImportRequest, Mapping, Selection, Workspace } from '@/ingest/display'
+import {
+  hasConflict,
+  type ImportRequest,
+  type Mapping,
+  type Selection,
+  type Workspace,
+} from '@/ingest/display'
 import { fixture } from '@/ingest/fixture'
 import { sample } from '@/fixtures/sample'
-import { getRoute, itemLink } from '@/layout/navigation'
+import { evidenceLink, getRoute, itemLink } from '@/layout/navigation'
 
 const empty: Workspace = { items: [], mappings: new Map() }
 const selection: Selection = { example: 'rows', source: 'grid', role: 'development' }
@@ -152,4 +158,44 @@ it('keeps links to each disputed version when calls are restored or unchanged', 
   const otherId = second.workspace.items[1]!.trace.id
   const prior = getRoute(sample, itemLink(otherId, undefined, 2), items)
   expect(prior.page).toBe('trace')
+})
+
+it('keeps step snapshots across successive enrichments, then a conflict and a replay', async () => {
+  const first = await ingest(empty, { ...original, reference: '', metadata: '' })
+  const second = await ingest(first.workspace, { ...original, metadata: '' })
+  const third = await ingest(second.workspace, original)
+  const snapshots = [first, second, third].map(({ workspace }) => workspace.items[0]!)
+  const links = snapshots.map((row) => evidenceLink(row, 'span-lookup'))
+  for (const { summary, workspace } of [second, third]) {
+    expect(summary).toEqual({ new: 0, enriched: 3, conflicting: 0, unchanged: 0 })
+    expect(workspace.items.some(hasConflict)).toBe(false)
+    const latest = getRoute(sample, itemLink(snapshots[0]!.trace.id), workspace.items)
+    if (latest.page !== 'trace') throw new Error('Missing latest execution')
+    expect(latest.evidence?.reference).toContain('14 MW')
+  }
+  const conflict = await ingest(third.workspace, remapped)
+  const replay = await ingest(conflict.workspace, original)
+  for (const { workspace } of [third, conflict, replay]) {
+    for (const [index, link] of links.entries()) {
+      const route = getRoute(sample, link, workspace.items)
+      if (route.page !== 'trace') throw new Error('Missing saved step')
+      const saved = snapshots[index]!
+      expect(route.step?.callId).toBe('lookup')
+      expect(route.evidence?.projection?.version).toBe(saved.projection?.version)
+      expect(route.evidence?.reference).toBe(saved.reference)
+      expect(route.evidence?.metadata).toBe(saved.metadata)
+    }
+  }
+})
+
+it('does not redirect a missing original step to a later mapping that added calls', async () => {
+  const first = await ingest(empty, { ...original, evidence: '' })
+  const next = await ingest(first.workspace, original)
+  const item = next.workspace.items[0]!
+  const missing = itemLink(item.trace.id, 'span-lookup')
+  expect(getRoute(sample, missing, next.workspace.items)).toEqual({ page: 'unavailable' })
+  expect(getRoute(sample, evidenceLink(item, 'span-lookup'), next.workspace.items)).toMatchObject({
+    page: 'trace',
+    step: { callId: 'lookup' },
+  })
 })
