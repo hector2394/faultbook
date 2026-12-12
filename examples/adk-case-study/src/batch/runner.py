@@ -50,10 +50,7 @@ class QuestionRunner:
             QUESTION_SPAN, attributes=_question_attributes(question)
         ) as span:
             trace_id = format(span.get_span_context().trace_id, "032x")
-            try:
-                error = await self._run_session(question, session_id)
-            except Exception as exception:
-                error = type(exception).__name__
+            error = await self._run_session(question, session_id)
             if error:
                 logger.error("Question failed with %s", error)
                 span.set_attribute("error.type", error)
@@ -68,11 +65,13 @@ class QuestionRunner:
 
     async def _run_session(self, question: Question, session_id: str) -> str | None:
         app_name = self._runner.app_name
-        await self._session_service.create_session(
-            app_name=app_name, user_id=USER_ID, session_id=session_id
-        )
         error = None
+        created = False
         try:
+            await self._session_service.create_session(
+                app_name=app_name, user_id=USER_ID, session_id=session_id
+            )
+            created = True
             message = types.Content(role="user", parts=[types.Part(text=question.question)])
             async for event in self._runner.run_async(
                 user_id=USER_ID,
@@ -82,8 +81,17 @@ class QuestionRunner:
             ):
                 if event.error_code:
                     error = "ModelResponseError"
+        except Exception as exception:
+            # Continue the batch with the specific exception type if ADK also sent an error event.
+            error = type(exception).__name__
         finally:
-            await self._save_session(app_name, session_id, question.id)
+            if created:
+                try:
+                    await self._save_session(app_name, session_id, question.id)
+                except Exception as exception:
+                    # Keep both failure types and continue the batch without logging details.
+                    save_error = type(exception).__name__
+                    error = f"{error}, {save_error}" if error else save_error
         return error
 
     async def _save_session(self, app_name: str, session_id: str, question_id: str) -> None:

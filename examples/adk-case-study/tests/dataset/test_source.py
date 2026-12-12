@@ -1,4 +1,5 @@
 import hashlib
+import os
 from pathlib import Path
 
 import duckdb
@@ -79,3 +80,86 @@ def test_download_rejects_directory_where_others_can_replace_staging_files(tmp_p
     with pytest.raises(ValueError, match="directory"):
         download_pinned_files(data, lambda _: pytest.fail("download began"))
     assert not list(data.iterdir())
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_download_checks_ancestors_before_creating_or_fetching(
+    tmp_path: Path, existing: bool
+) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    data = shared / "project" / "data"
+    if existing:
+        data.mkdir(parents=True, mode=0o700)
+    shared.chmod(0o770)
+
+    with pytest.raises(ValueError, match="directory"):
+        download_pinned_files(data, lambda _: pytest.fail("download began"))
+
+    assert data.parent.exists() == existing
+
+
+def test_download_rechecks_permissions_after_fetch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = tmp_path / "workspace"
+    data = parent / "data"
+    data.mkdir(parents=True)
+    payload = b"synthetic"
+    pinned = source.PinnedFile("example.csv", hashlib.sha256(payload).hexdigest())
+    monkeypatch.setattr(source, "DATA_FILE", pinned)
+
+    def fetch(_: str) -> bytes:
+        parent.chmod(0o777)
+        return payload
+
+    with pytest.raises(ValueError, match="directory"):
+        download_pinned_files(data, fetch)
+    assert not list(data.iterdir())
+
+
+def test_published_csvs_remain_protected_with_a_permissive_umask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "data"
+    data.mkdir(mode=0o755)
+    payload = b"synthetic"
+    digest = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setattr(source, "DATA_FILE", source.PinnedFile("data.csv", digest))
+    monkeypatch.setattr(source, "CODEBOOK_FILE", source.PinnedFile("codebook.csv", digest))
+    previous = os.umask(0)
+    try:
+        download_pinned_files(data, lambda _: payload)
+    finally:
+        os.umask(previous)
+    for name in ("data.csv", "codebook.csv"):
+        assert (data / name).stat().st_mode & 0o022 == 0
+
+
+def test_rebuilt_database_is_not_writable_by_other_accounts(db_path: Path) -> None:
+    previous = os.umask(0)
+    try:
+        build_database(db_path.parent / "source", db_path)
+    finally:
+        os.umask(previous)
+    assert db_path.stat().st_mode & 0o022 == 0
+
+
+@pytest.mark.parametrize("unsafe", ["input", "output"])
+def test_rebuild_rechecks_input_and_output_parents(db_path: Path, unsafe: str) -> None:
+    source_dir = db_path.parent / "source"
+    shared = db_path.parent / "shared"
+    shared.mkdir()
+    if unsafe == "input":
+        source_dir = source_dir.rename(shared / "input")
+    else:
+        output = shared / "output"
+        output.mkdir()
+        db_path = db_path.rename(output / db_path.name)
+    shared.chmod(0o777)
+    original = db_path.read_bytes()
+
+    with pytest.raises(ValueError, match="directory"):
+        build_database(source_dir, db_path)
+
+    assert db_path.read_bytes() == original
