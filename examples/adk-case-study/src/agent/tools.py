@@ -5,7 +5,7 @@ from typing import Any
 
 import duckdb
 
-from dataset.warehouse import TABLES, InvalidQueryError, Warehouse, check_result_size
+from dataset.warehouse import TABLES, InvalidQueryError, Warehouse
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +94,7 @@ class AnalystTools:
                 "row_count": len(result.rows),
                 "truncated": result.truncated,
             }
-            check_result_size(response)
+            self._warehouse.check_response(response)
         except (InvalidQueryError, duckdb.Error) as error:
             logger.warning("run_sql failed with %s", type(error).__name__)
             return {"error": "SQL error. Check the column names and use one read-only SELECT."}

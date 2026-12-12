@@ -5,13 +5,13 @@ from pathlib import Path
 import pytest
 
 from agent.tools import AnalystTools
-from dataset.warehouse import Indicator, Warehouse, open_read_only
+from dataset.warehouse import Indicator, QueryLimits, Warehouse, open_read_only
 
 
 @pytest.fixture
 def tools(db_path: Path) -> Iterator[AnalystTools]:
     connection = open_read_only(db_path)
-    yield AnalystTools(Warehouse(connection))
+    yield AnalystTools(Warehouse(connection, db_path))
     connection.close()
 
 
@@ -123,7 +123,7 @@ def test_series_returns_units_with_one_indicator_lookup(db_path: Path) -> None:
             return super().find_indicator(name)
 
     with open_read_only(db_path) as connection:
-        warehouse = CountingWarehouse(connection)
+        warehouse = CountingWarehouse(connection, db_path)
         result = AnalystTools(warehouse).get_country_series("Germany", "co2")
         assert result["unit"] == "million tonnes (Mt)"
         assert result["count"] == 2
@@ -136,24 +136,19 @@ def test_sql_error_does_not_forward_raw_database_diagnostic(tools: AnalystTools)
     assert "private_marker" not in result["error"]
 
 
-def test_sql_limits_serialized_result_size(
-    tools: AnalystTools, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from dataset import warehouse
-
-    monkeypatch.setattr(warehouse, "RESULT_BYTES", 128)
-    assert "error" in tools.run_sql("SELECT repeat('x', 256)")
-    assert "error" in tools.run_sql("SELECT repeat('x', 80) AS cell")
-    assert tools.run_sql("SELECT 1")["rows"] == [[1]]
+def test_sql_limits_serialized_result_size(db_path: Path) -> None:
+    with open_read_only(db_path) as connection:
+        tools = AnalystTools(Warehouse(connection, db_path, QueryLimits(result_bytes=128)))
+        assert "error" in tools.run_sql("SELECT repeat('x', 256)")
+        assert "error" in tools.run_sql("SELECT repeat('x', 80) AS cell")
+        assert tools.run_sql("SELECT 1")["rows"] == [[1]]
 
 
-def test_sql_timeout_is_per_query(tools: AnalystTools, monkeypatch: pytest.MonkeyPatch) -> None:
-    from dataset import warehouse
-
-    monkeypatch.setattr(warehouse, "QUERY_SECONDS", 0.001)
-    assert "error" in tools.run_sql("SELECT sum(sin(i)) FROM range(10000000) t(i)")
-    monkeypatch.setattr(warehouse, "QUERY_SECONDS", 5.0)
-    assert tools.run_sql("SELECT 1")["rows"] == [[1]]
+def test_sql_timeout_is_per_query(db_path: Path) -> None:
+    with open_read_only(db_path) as connection:
+        limited = AnalystTools(Warehouse(connection, db_path, QueryLimits(seconds=0.001)))
+        assert "error" in limited.run_sql("SELECT sum(sin(i)) FROM range(10000000) t(i)")
+        assert AnalystTools(Warehouse(connection, db_path)).run_sql("SELECT 1")["rows"] == [[1]]
 
 
 def test_indicator_must_be_an_existing_column(db_path: Path) -> None:
@@ -163,19 +158,41 @@ def test_indicator_must_be_an_existing_column(db_path: Path) -> None:
 
     with duckdb.connect(str(db_path)) as db:
         db.execute("INSERT INTO indicators SELECT ?, 'title', 'info', 'unit', 'sample'", ['a"b'])
-        warehouse = Warehouse(db)
+        warehouse = Warehouse(db, db_path)
         with pytest.raises(InvalidQueryError):
             warehouse.country_series("World", 'a"b', 2020, 2021)
         db.execute('ALTER TABLE emissions ADD COLUMN "a""b" INTEGER DEFAULT 2')
         assert warehouse.country_series("World", 'a"b', 2020, 2021)[1] == [(2021, 2.0)]
 
 
-def test_sql_worker_memory_limit_isolated_from_next_call(
-    tools: AnalystTools, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from dataset import warehouse
+def test_sql_worker_memory_limit_isolated_from_next_call(db_path: Path) -> None:
+    with open_read_only(db_path) as connection:
+        limited = AnalystTools(Warehouse(connection, db_path, QueryLimits(memory_bytes=1)))
+        assert "error" in limited.run_sql("SELECT 1")
+        assert AnalystTools(Warehouse(connection, db_path)).run_sql("SELECT 2")["rows"] == [[2]]
 
-    with monkeypatch.context() as patch:
-        patch.setattr(warehouse, "WORKER_BYTES", 1, raising=False)
-        assert "error" in tools.run_sql("SELECT 1")
-    assert tools.run_sql("SELECT 2")["rows"] == [[2]]
+
+def test_worker_result_rejects_malformed_fields() -> None:
+    from typing import Any
+
+    from dataset.warehouse import QueryResult
+
+    for columns, rows, truncated in [
+        (1, [[1]], False),
+        (["a"], [[1]], "false"),
+        (["a"], [[1, 2]], False),
+    ]:
+        payload: Any = {"columns": columns, "rows": rows, "truncated": truncated}
+        with pytest.raises(ValueError):
+            QueryResult(**payload)
+
+
+def test_worker_rejects_bad_requests_and_replies() -> None:
+    from dataset.isolation import QueryRequest, WorkerError, decode_result
+
+    with pytest.raises(ValueError):
+        QueryRequest.model_validate_json(b'{"database":"db","sql":"SELECT 1","max_rows":true}')
+    for payload in [b"private", b'{"columns":["x"],"rows":[[1]],"truncated":false}']:
+        with pytest.raises(WorkerError) as error:
+            decode_result(payload, 0)
+        assert "private" not in str(error.value)

@@ -4,11 +4,11 @@ import stat
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import duckdb
 
 from _workspace import OTHER_WRITERS, WorkspaceError, check_access_list
+from dataset.isolation import QueryResult as QueryResult
 from dataset.isolation import WorkerError, execute_query
 from workspace import ensure_directory
 
@@ -25,10 +25,10 @@ class InvalidQueryError(Exception):
 
 
 @dataclass(frozen=True)
-class QueryResult:
-    columns: list[str]
-    rows: list[list[Any]]
-    truncated: bool
+class QueryLimits:
+    seconds: float = QUERY_SECONDS
+    memory_bytes: int = WORKER_BYTES
+    result_bytes: int = RESULT_BYTES
 
 
 @dataclass(frozen=True)
@@ -92,23 +92,28 @@ def check_result_size(value: object, remaining: int | None = None) -> int:
 
 
 class Warehouse:
-    def __init__(self, connection: duckdb.DuckDBPyConnection) -> None:
+    def __init__(
+        self,
+        connection: duckdb.DuckDBPyConnection,
+        database: Path,
+        limits: QueryLimits = QueryLimits(),
+    ) -> None:
         self._connection = connection
+        self._database = database
+        self._limits = limits
 
     def select(self, sql: str, max_rows: int) -> QueryResult:
-        row = (
-            self._connection.cursor()
-            .execute("SELECT path FROM duckdb_databases() WHERE database_name = current_database()")
-            .fetchone()
-        )
-        if not row or not row[0]:
-            raise InvalidQueryError("Expected a file-backed database")
         try:
-            result = execute_query(Path(row[0]), sql, max_rows, QUERY_SECONDS, WORKER_BYTES)
+            result = execute_query(
+                self._database, sql, max_rows, self._limits.seconds, self._limits.memory_bytes
+            )
         except WorkerError:
             raise InvalidQueryError("Query unavailable") from None
-        check_result_size(result)
-        return QueryResult(**result)
+        check_result_size(result.model_dump(), self._limits.result_bytes)
+        return result
+
+    def check_response(self, response: object) -> None:
+        check_result_size(response, self._limits.result_bytes)
 
     def table_columns(self, table: str) -> list[tuple[str, str]]:
         cursor = self._connection.cursor()

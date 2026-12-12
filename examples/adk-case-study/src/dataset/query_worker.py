@@ -1,6 +1,5 @@
 """Execute one read-only query and serialize its values inside the disposable process."""
 
-import json
 import sys
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
@@ -9,7 +8,8 @@ from typing import Any, cast
 
 import duckdb
 
-from dataset.warehouse import InvalidQueryError, QueryResult, check_result_size, open_read_only
+from dataset.isolation import QueryRequest, QueryResult
+from dataset.warehouse import InvalidQueryError, check_result_size, open_read_only
 
 
 def select_rows(cursor: duckdb.DuckDBPyConnection, sql: str, max_rows: int) -> QueryResult:
@@ -22,10 +22,10 @@ def select_rows(cursor: duckdb.DuckDBPyConnection, sql: str, max_rows: int) -> Q
     rows: list[list[Any]] = []
     while (row := cursor.fetchone()) is not None:
         if len(rows) == max_rows:
-            return QueryResult(columns, rows, True)
+            return QueryResult(columns=columns, rows=rows, truncated=True)
         remaining = check_result_size(row, remaining)
         rows.append([_json_value(value) for value in row])
-    return QueryResult(columns, rows, False)
+    return QueryResult(columns=columns, rows=rows, truncated=False)
 
 
 def _json_value(value: Any) -> Any:
@@ -45,12 +45,11 @@ def _json_value(value: Any) -> Any:
 
 
 def main() -> None:
-    path, sql, max_rows = json.load(sys.stdin)
-    with open_read_only(Path(path)) as db:
-        result = select_rows(db, sql, max_rows)
-    payload = {"columns": result.columns, "rows": result.rows, "truncated": result.truncated}
-    check_result_size(payload)
-    json.dump(payload, sys.stdout)
+    request = QueryRequest.model_validate_json(sys.stdin.buffer.read())
+    with open_read_only(Path(request.database)) as db:
+        result = select_rows(db, request.sql, request.max_rows)
+    check_result_size(result.model_dump())
+    sys.stdout.write(result.model_dump_json())
 
 
 if __name__ == "__main__":

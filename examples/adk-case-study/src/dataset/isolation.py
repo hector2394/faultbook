@@ -1,16 +1,49 @@
 """Limit SQL execution and conversion independently of the batch process."""
 
-import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 from time import monotonic
-from typing import Any
+from typing import Self
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, model_validator
 
 _SOURCE = Path(__file__).resolve().parents[1]
 _START = "import sys; sys.path.insert(0,sys.argv[1]); from dataset.query_worker import main; main()"
 _SAMPLE_SECONDS = 0.05
+
+
+class QueryRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True, hide_input_in_errors=True)
+    database: str
+    sql: str
+    max_rows: int = Field(ge=0)
+
+
+class QueryResult(BaseModel):
+    model_config = ConfigDict(
+        strict=True, extra="forbid", frozen=True, allow_inf_nan=False, hide_input_in_errors=True
+    )
+    columns: list[str]
+    rows: list[list[JsonValue]]
+    truncated: bool
+
+    @model_validator(mode="after")
+    def check_width(self) -> Self:
+        if any(len(row) != len(self.columns) for row in self.rows):
+            raise ValueError("Unexpected row width")
+        return self
+
+
+def decode_result(output: bytes, max_rows: int) -> QueryResult:
+    try:
+        result = QueryResult.model_validate_json(output)
+    except ValidationError:
+        raise WorkerError("Invalid worker reply") from None
+    if len(result.rows) > max_rows:
+        raise WorkerError("Unexpected row count")
+    return result
 
 
 class WorkerError(Exception):
@@ -19,8 +52,10 @@ class WorkerError(Exception):
 
 def execute_query(
     database: Path, sql: str, max_rows: int, seconds: float, memory_bytes: int
-) -> dict[str, Any]:
-    request = json.dumps([str(database), sql, max_rows]).encode()
+) -> QueryResult:
+    request = (
+        QueryRequest(database=str(database), sql=sql, max_rows=max_rows).model_dump_json().encode()
+    )
     deadline = monotonic() + seconds
     with subprocess.Popen(
         [sys.executable, "-I", "-c", _START, str(_SOURCE)],
@@ -37,7 +72,7 @@ def execute_query(
                 worker.wait()
         if worker.returncode:
             raise WorkerError("Query failed")
-        return json.loads(output)
+        return decode_result(output, max_rows)
 
 
 def _receive(
