@@ -14,9 +14,34 @@ The judge report shows observed counts for paired verdicts. A missing verdict me
 - **[Review](src/review/ReviewPage.tsx)** shows saved development decisions or an editable practice queue. Press `?` for shortcuts. Number keys switch modes outside Practice. In Practice they leave the current item selected. A failed answer needs a note. Defer leaves the run unresolved. Reveal the judge only after labeling every run for the same input.
 - **[Practice history](src/review/labels.ts)** stays in the current tab until reload or **Reset practice**. Undo records a reversal. Editing after reveal marks a decision as informed. Practice never changes the reports.
 
-For Step 2, replace the fixture input at [the entry point](src/main.tsx) with a mapping from generated OpenAPI types to the [trace fields](src/model.ts). Keep the input ID for grouping, the execution ID for selection and the call ID for the evidence link. Preserve missing responses, errors, empty rows and truncated returns separately.
+## Try a simulated import
 
-Mount [Transcript](src/trace/Transcript.tsx) with `useCalls(trace)` and key the view by execution ID. It renders [ToolDetails](src/trace/ToolDetails.tsx) without requiring labels or predictions. Connect [TraceNavigation](src/trace/TraceNavigation.tsx) to the imported list and reuse [hash navigation](src/layout/navigation.ts) for selection. Keep the report calculations in Python. The practice reveal is a UI exercise. Future imports must exclude reserved records and unreleased predictions before data reaches the browser.
+Open **Items** and choose **Import examples**. The tab holds the simulated executions and mappings until reload. No files are read, uploaded or saved. Validation, matching and conflict counts follow scripted examples. They do not measure importer performance.
+
+1. Choose `spans.jsonl`, a source and a sampling role. Keep **Development** to browse the results. **Validate full file** skips mapping for OTLP spans and logs, including exports with a `.jsonl` extension. Choose **Simulate import**, then **View items**.
+2. Search for `Delta`. Use `J` and `K` or the arrow keys to move and `Enter` to open a trace. Both runs answer 38 MWh. Open the second tool span in each run to see which retry found a row. **Locate span** returns to the tree. Arrows scroll a focused pane. Use `J` and `K` to move between traces from there. A tool error says nothing about a human verdict.
+3. Import `logs.jsonl` from the same source. The summary shows one new execution, one unchanged, one enriched and one conflict. Filter by **Conflict** to compare both answers.
+4. For ordinary JSONL, choose `meters.jsonl`. Keep the whole `/messages` array or select `/messages/1/content`. Confirm `/result/text` as the actual response. The reference at `/output` never fills a missing answer. These examples include failed and missing responses, so keep `/error` and `/missing` mapped.
+5. Try `late-error.jsonl` to see a failure on line 403. Cancel or retry the corrected example. Only a confirmed successful import changes Items. Reserved roles show counts and error categories only.
+
+### Review a second import
+
+- **Changed fields.** Choose `extended.jsonl` with the same source. New nested fields show their types in the preview. Confirm you reviewed them. Their values stay private.
+- **Corrected mapping.** Reimport `meters.jsonl` with **Input ID** set to `/input/id` instead of `/input.id`. Filter Items by **Conflict**. Open a trace and expand **Previous values** to compare earlier evidence with the current mapping. The simulation leaves conflicts unresolved.
+- **Unknown execution IDs.** With **Execution ID** unmapped, import `meters.jsonl` and then `extended.jsonl` from the same source. For each possible match, choose a replay or a separate execution. Only confirmed replays share a trace. Cancel to leave the existing list intact.
+
+The list lives at `#/items` and the wizard at `#/import`. A trace link uses `#/items/{execution}` with an optional `/steps/{step}`. Each ID is URL-encoded separately. For example, after importing spans from `grid`, open `#/items/grid%2Frun-001/steps/span-read-2`. On reload the same URL shows **Example unavailable** because the tab has lost its simulated executions.
+
+## Connect the importer
+
+Replace the [fixture adapter](src/ingest/fixture.ts) at the [entry point](src/main.tsx). Map generated OpenAPI types to the [screen data](src/ingest/display.ts) and [trace fields](src/model.ts). Keep Python records on the server. Return opaque string keys for input groups, executions, steps and calls. Preserve the type and digits of producer IDs before JSON reaches JavaScript.
+
+- The server must clear previews and record exposure before returning development fields, even if the user later cancels. Omit restricted records and unreleased predictions from every response. A reserved preview needs only totals. Keep paths and line diagnostics out of reserved errors.
+- Send confirmed JSON Pointers with the source and sampling role. The two development choices represent different selection methods. Acknowledging changed fields leaves them private. Save mappings by source and version only after success.
+- Return possible matches with safe candidate IDs. Require a decision per row before combining runs or counting new ones. Compare the mapped evidence again after a correction. Keep earlier versions and their sources available for review. The [fixture comparison](src/ingest/comparison.ts) only illustrates these cases.
+- Replace the simulated delay with job status and cancellation. Refresh Items only after the server confirms the whole batch. Keep failed responses, missing results, empty rows and truncated returns distinct.
+
+[TraceExplorer](src/items/TraceExplorer.tsx) connects [TraceNavigation](src/trace/TraceNavigation.tsx) and [Transcript](src/trace/Transcript.tsx) to the filtered executions. It uses [hash navigation](src/layout/navigation.ts) for evidence links and resets call state on each execution. Imported items supply neither Practice decisions nor study results. Keep report calculations in Python.
 
 ## Run locally
 
@@ -51,6 +76,10 @@ npm run test:browser
 
 | Case | Check |
 | --- | --- |
+| Source-specific mappings, large IDs, cancellation and synthetic stress cases | [Fixture adapter](tests/ingest/fixture.test.ts) |
+| Invalid routes and missing records | [Route tests](tests/ingest/navigation.test.ts) |
+| JSONL mapping, retry, cancellation and reserved summaries | [Import walkthrough](tests/browser/import.spec.ts) |
+| OTLP, filtering, navigation history, evidence and offline isolation | [Items walkthrough](tests/browser/items.spec.ts) |
 | Same answer, different evidence and consistent counts | [Fixture tests](tests/reports/fixtures.test.ts) |
 | Missing, empty, failed or truncated responses and literal markup | [Tool details](tests/trace/evidence.test.tsx) |
 | Same-input reveal, deferral, note validation and repeated undo | [Label tests](tests/review/labels.test.ts) and [practice walkthrough](tests/browser/practice.spec.ts) |
@@ -58,3 +87,9 @@ npm run test:browser
 | Keyboard focus, typing, offline navigation and axe scans | [Keyboard walkthrough](tests/browser/keyboard.spec.ts) and [browser checks](tests/browser/checks.ts) |
 
 The browser tests use Chromium and WebKit. They block requests outside the local static build, disconnect the browser after the first page loads for the keyboard walkthrough and check that switching screens issues no requests. The long practice example has 80 calls. Automated scans do not replace a screen reader walkthrough.
+
+### Measure frontend navigation
+
+After building, run `PLAYWRIGHT_BROWSERS_PATH=0 node tests/performance/navigation.ts` on macOS with the local Chromium binary. If the matching browsers are cached elsewhere, use that directory as `PLAYWRIGHT_BROWSERS_PATH` for the measurement and for `./node_modules/.bin/playwright test`.
+
+The [navigation check](tests/performance/navigation.ts) starts a production preview, loads the fleet example and takes the browser offline. It measures typical and long traces separately. Each move checks the requested ID, visible transcript, evidence and span count before allowing a frame for paint. The script reports the cold Items load, 95th percentile per trial and sampled renderer memory. File parsing, storage and server requests are outside this measurement.
