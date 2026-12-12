@@ -1,7 +1,7 @@
 import { Boxes, CornerDownRight, FileCode2 } from 'lucide-react'
 import { cn } from '@/components/utils'
 import type { Item, Span } from '@/ingest/display'
-import { itemLink } from '@/layout/navigation'
+import { evidenceLink } from '@/layout/navigation'
 import { resultLabel } from '@/trace/ToolDetails'
 
 type Props = {
@@ -32,7 +32,7 @@ export function SpanTree({ item, active, inspect }: Props) {
             <li key={span.id}>
               <a
                 id={'step-' + span.id}
-                href={itemLink(item.trace.id, span.id)}
+                href={evidenceLink(item, span.id)}
                 aria-current={span.id === active?.id ? 'true' : undefined}
                 className="flex scroll-m-4 items-start gap-2 rounded-md p-2 text-[13px] hover:bg-hover aria-current:bg-accent aria-current:text-link"
                 onClick={(event) => {

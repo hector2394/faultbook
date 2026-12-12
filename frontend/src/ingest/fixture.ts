@@ -1,7 +1,7 @@
-import type { ImportRequest, IngestAdapter, Selection, Summary, Workspace } from './display'
-import { compareItems, possibleMatches } from './comparison'
-import { checkPaths, projectRow, previewRows } from './rows'
-import { createMeterRun, logRuns } from './traces'
+import { needsConfirmation, type IngestAdapter, type Selection, type Workspace } from './display'
+import { checkPaths, previewRows } from './rows'
+import { emptySummary, stage } from './staging'
+import { logRuns } from './traces'
 
 const simulationDelayMs = 750
 const examples = [
@@ -48,7 +48,6 @@ const examples = [
     description: 'Explore a larger batch of 1,000 executions.',
   },
 ]
-const emptySummary = (): Summary => ({ new: 0, unchanged: 0, enriched: 0, conflicting: 0 })
 
 function preview(selection: Selection, workspace: Workspace) {
   const example = examples.find(({ id }) => id === selection.example)
@@ -59,49 +58,6 @@ function preview(selection: Selection, workspace: Workspace) {
   return example.reader === 'JSONL'
     ? previewRows(selection, workspace, count)
     : { kind: 'direct' as const, count }
-}
-
-function stage(selection: Selection, workspace: Workspace, count: number, request: ImportRequest) {
-  const { mapping, decisions } = request
-  const items = new Map(workspace.items.map((row) => [row.trace.id, row]))
-  const mappings = new Map(workspace.mappings)
-  const replays = new Map(workspace.replays)
-  const saved = mappings.get(selection.source)
-  const unchanged = saved && JSON.stringify(saved.mapping) === JSON.stringify(mapping)
-  const version = unchanged ? saved.version : (saved?.version ?? 0) + 1
-  const rows = Array.from({ length: count }, (_, i) => {
-    if (mapping) return projectRow(selection, mapping, i + 1, version)
-    const index = selection.example === 'logs' ? logRuns[i]! : i + 1
-    return createMeterRun(selection, index)
-  })
-  if (mapping) {
-    const matches = possibleMatches(rows, workspace, items)
-    for (const { id, candidates } of matches) {
-      const decision = decisions?.[id]
-      if (decision === 'separate') continue
-      if (!decision || !candidates.includes(decision)) return { kind: 'matches' as const, matches }
-      replays.set(id, decision)
-    }
-    mappings.set(selection.source, { version, mapping })
-  }
-  const summary = emptySummary()
-  for (const row of rows) {
-    const id = replays.get(row.trace.id) ?? row.trace.id
-    const previous = items.get(id)
-    if (!previous) {
-      summary.new++
-      items.set(id, row)
-    } else {
-      const { item, outcome } = compareItems(previous, row)
-      summary[outcome]++
-      items.set(id, item)
-    }
-  }
-  return {
-    kind: 'ready' as const,
-    summary,
-    workspace: { items: [...items.values()], mappings, replays },
-  }
 }
 
 export const fixture: IngestAdapter = {
@@ -133,13 +89,9 @@ export const fixture: IngestAdapter = {
       return { kind: 'aggregate', summary: { ...emptySummary(), new: plan.count } }
     }
     if (plan.kind === 'map') {
-      if (
-        !request.mapping ||
-        !request.confirmed ||
-        (plan.fields.some((field) => field.added) && !request.reviewed)
-      )
+      if (!request.mapping || needsConfirmation(plan, request))
         return { kind: 'failed', message: 'Confirm the response and review any changed fields.' }
-      const message = checkPaths(request.mapping)
+      const message = checkPaths(request.mapping, plan)
       if (message) return { kind: 'failed', message }
       if (late)
         return {

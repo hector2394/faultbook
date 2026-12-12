@@ -42,8 +42,12 @@ export function App({ sample, ingest }: { sample: Sample; ingest: IngestAdapter 
     setOverlay(name)
   }
   useEffect(() => {
+    let activeHash = window.location.hash
     function onRoute() {
-      setHash(window.location.hash)
+      // Several queued events can describe the same current location.
+      if (activeHash === window.location.hash) return
+      activeHash = window.location.hash
+      setHash(activeHash)
       window.scrollTo(0, 0)
       main.current?.focus({ preventScroll: true })
     }

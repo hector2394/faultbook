@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { Item, Span } from '@/ingest/display'
-import { itemLink } from '@/layout/navigation'
+import { evidenceLink } from '@/layout/navigation'
 import { useCalls } from '@/trace/Transcript'
 
 function focusStep(span: Span) {
@@ -28,10 +28,10 @@ export function useEvidence(item: Item, step?: Span) {
     if (!span) return
     if (span === step) return focusStep(span)
     locating.current = true
-    window.location.hash = itemLink(trace.id, span.id)
+    window.location.hash = evidenceLink(item, span.id)
   }
   function open(span: Span) {
-    if (span !== step) window.location.hash = itemLink(trace.id, span.id)
+    if (span !== step) window.location.hash = evidenceLink(item, span.id)
     else if (span.callId) inspect(span.callId)
   }
 

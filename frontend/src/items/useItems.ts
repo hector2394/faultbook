@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react'
-import { hasConflict, type Workspace } from '@/ingest/display'
+import { evidenceVersions, hasConflict, type Item, type Workspace } from '@/ingest/display'
 
 const emptyFilters = { search: '', batch: '', outcome: '', mode: '', signal: '' }
+
+export function itemSignals(item: Item) {
+  if (!hasConflict(item)) return item.trace.signals ?? []
+  const signals = evidenceVersions(item).flatMap(({ trace }) => trace.signals ?? [])
+  return [...new Set(['Conflict', ...signals])]
+}
 
 export function useItems() {
   const [workspace, setWorkspace] = useState<Workspace>(() => ({ items: [], mappings: new Map() }))
@@ -12,16 +18,18 @@ export function useItems() {
     const { search, batch, outcome, mode, signal } = filters
     const term = search.trim().toLowerCase()
     return items.filter((item) => {
-      const { trace, batches, outcome: state, modes } = item
+      const { batches, outcome: state, modes } = item
       return (
         (!batch || batches.includes(batch)) &&
         (!outcome || state === outcome) &&
         (!mode || modes.includes(mode)) &&
-        (!signal ||
-          (signal === 'Conflict' ? hasConflict(item) : trace.signals?.includes(signal))) &&
-        [trace.question, trace.inputId, trace.id].some((value) =>
-          value.toLowerCase().includes(term),
-        )
+        (!signal || itemSignals(item).includes(signal)) &&
+        (!term ||
+          evidenceVersions(item).some(({ trace }) =>
+            [trace.question, trace.inputId, trace.id].some((value) =>
+              value.toLowerCase().includes(term),
+            ),
+          ))
       )
     })
   }, [items, filters])

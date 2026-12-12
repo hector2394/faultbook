@@ -1,4 +1,4 @@
-import { fields, type Item, type Match, type Workspace } from './display'
+import { fields, type Evidence, type Item, type Match, type Workspace } from './display'
 
 function mappedValues(item: Item) {
   const { trace } = item
@@ -14,56 +14,77 @@ function mappedValues(item: Item) {
   }
 }
 
+function captureEvidence({
+  trace,
+  spans,
+  outcome,
+  projection,
+  reference,
+  error,
+  metadata,
+}: Item): Evidence {
+  return { trace, spans, outcome, projection, reference, error, metadata }
+}
+
 function compareProjection(previous: Item, incoming: Item) {
   const prior = previous.projection
   if (!prior || !incoming.projection) throw new Error('Missing simulation mapping.')
   const before = mappedValues(previous)
   const after = mappedValues(incoming)
   const values: Record<string, string> = {}
-  let enriched = false
+  let conflicting = false
   for (const [field, value] of Object.entries(before)) {
     if (value === after[field]) continue
-    if (value != null) values[field] = value
-    else enriched = true
+    if (value != null) conflicting = true
+    values[field] = value ?? 'Unmapped'
   }
+  const changed = Object.keys(values).length > 0
   const item: Item = {
     ...incoming,
+    roles: previous.roles,
+    batches: previous.batches,
     trace: { ...incoming.trace, id: previous.trace.id },
     projection: {
-      ...incoming.projection,
+      ...(changed ? incoming.projection : prior),
       producerId: prior.producerId ?? incoming.projection.producerId,
     },
     revisions: previous.revisions,
   }
-  if (Object.keys(values).length) {
-    const revision = { batch: prior.batch, version: prior.version, values }
+  if (changed && (conflicting || previous.revisions)) {
+    const revision = {
+      batch: prior.batch,
+      version: prior.version,
+      values,
+      evidence: captureEvidence(previous),
+    }
     item.revisions = [...(previous.revisions ?? []), revision]
-    return { item, outcome: 'conflicting' as const }
   }
-  return { item, outcome: enriched ? ('enriched' as const) : ('unchanged' as const) }
+  if (conflicting) return { item, outcome: 'conflicting' as const }
+  return { item, outcome: changed ? ('enriched' as const) : ('unchanged' as const) }
 }
 
 export function compareItems(previous: Item, incoming: Item) {
-  const batches = [...new Set([...previous.batches, ...incoming.batches])]
-  if (incoming.projection) return compareProjection(previous, { ...incoming, batches })
-  const item = { ...previous, batches }
+  if (incoming.projection) return compareProjection(previous, incoming)
+  const item = { ...previous }
   if (previous.trace.answer !== incoming.trace.answer && !previous.conflict) {
-    item.conflict = { batch: incoming.batches[0]!, answer: incoming.trace.answer ?? 'No response' }
+    item.conflict = {
+      batch: incoming.batches[0]!,
+      batches: incoming.batches,
+      answer: incoming.trace.answer ?? 'No response',
+    }
     return { item, outcome: 'conflicting' as const }
+  }
+  if (previous.conflict && previous.conflict.answer === incoming.trace.answer) {
+    item.conflict = {
+      ...previous.conflict,
+      batches: [...previous.conflict.batches, ...incoming.batches],
+    }
   }
   if (!previous.trace.cost && incoming.trace.cost) {
     item.trace = { ...previous.trace, cost: incoming.trace.cost }
     return { item, outcome: 'enriched' as const }
   }
   return { item, outcome: 'unchanged' as const }
-}
-
-// In these examples a shared prompt suggests a match. Only a reviewer can link it.
-function prompt(item: Item) {
-  return item.trace.question
-    .split('\n')
-    .at(-1)
-    ?.replace(/^User · /, '')
 }
 
 export function possibleMatches(rows: Item[], workspace: Workspace, known: Map<string, Item>) {
@@ -77,7 +98,7 @@ export function possibleMatches(rows: Item[], workspace: Workspace, known: Map<s
         (other) =>
           other.source === row.source &&
           (!row.projection?.producerId || !other.projection?.producerId) &&
-          prompt(other) === prompt(row),
+          other.projection?.matchKey === row.projection?.matchKey,
       )
       .map((other) => other.trace.id)
     if (candidates.length) matches.push({ id, question, candidates })

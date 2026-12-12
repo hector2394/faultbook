@@ -1,9 +1,8 @@
-import { hasConflict } from '@/ingest/display'
 import { importPath } from '@/layout/navigation'
 import { ArrowRight, FilePlus2, ListFilter, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ItemTable } from './ItemTable'
-import type { ItemsState } from './useItems'
+import { itemSignals, type ItemsState } from './useItems'
 
 function ImportLink() {
   return (
@@ -26,14 +25,7 @@ function Filters({ state }: { state: ItemsState }) {
     ['batch', 'batches', items.flatMap((item) => item.batches)],
     ['outcome', 'outcomes', items.map((item) => item.outcome)],
     ['mode', 'modes', items.flatMap((item) => item.modes)],
-    [
-      'signal',
-      'signals',
-      items.flatMap((item) => [
-        ...(item.trace.signals ?? []),
-        ...(hasConflict(item) ? ['Conflict'] : []),
-      ]),
-    ],
+    ['signal', 'signals', items.flatMap(itemSignals)],
   ] as const
   return (
     <div className="flex flex-wrap items-center gap-2">

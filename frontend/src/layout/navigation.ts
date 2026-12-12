@@ -1,4 +1,4 @@
-import type { Item } from '@/ingest/display'
+import { evidenceVersions, type Item } from '@/ingest/display'
 import type { Example, ModeId, Report, Sample } from '@/model'
 
 export const itemsPath = '#/items'
@@ -10,10 +10,14 @@ export function href(page: Page, mode: ModeId, id?: string) {
   return `#/${page}/${mode}${id ? '/' + encodeURIComponent(id) : ''}`
 }
 
-export function itemLink(id: string, step?: string) {
-  return (
-    itemsPath + '/' + encodeURIComponent(id) + (step ? '/steps/' + encodeURIComponent(step) : '')
-  )
+export function itemLink(id: string, step?: string, version?: number) {
+  const path = itemsPath + '/' + encodeURIComponent(id)
+  const mapping = version === undefined ? '' : '/versions/' + version
+  return path + mapping + (step ? '/steps/' + encodeURIComponent(step) : '')
+}
+
+export function evidenceLink(item: Item, step: string) {
+  return itemLink(item.trace.id, step, item.revisions ? item.projection?.version : undefined)
 }
 
 export function findReport(sample: Sample, mode?: string) {
@@ -24,16 +28,25 @@ const unavailable = { page: 'unavailable' } as const
 
 function itemRoute(items: Item[], hash: string) {
   if (hash === itemsPath) return { page: 'items' } as const
-  const [, , id, section, stepId] = hash.split('/')
+  const [, , id, section, token, , stepId] = hash.split('/')
   const item = items.find(({ trace }) => encodeURIComponent(trace.id) === id)
   if (!item) return unavailable
-  const step = item.spans.find((span) => encodeURIComponent(span.id) === stepId)
-  if (
-    hash !== itemLink(item.trace.id) &&
-    (section !== 'steps' || !step || hash !== itemLink(item.trace.id, step.id))
-  )
-    return unavailable
-  return { page: 'trace', item, step } as const
+  if (hash === itemLink(item.trace.id)) {
+    const evidence = item.revisions ? undefined : item
+    return { page: 'trace', item, evidence, step: undefined } as const
+  }
+  const versioned = section === 'versions'
+  // Unversioned links predate a conflict and belong to the first occurrence of that step.
+  for (const evidence of evidenceVersions(item)) {
+    const version = versioned ? evidence.projection?.version : undefined
+    if (versioned && (!item.revisions || !version || String(version) !== token)) continue
+    const step = evidence.spans.find(
+      (span) => encodeURIComponent(span.id) === (versioned ? stepId : token),
+    )
+    if (hash === itemLink(item.trace.id, step?.id, version))
+      return { page: 'trace', item, evidence, step } as const
+  }
+  return unavailable
 }
 
 export function getRoute(sample: Sample, hash: string, items: Item[] = []) {

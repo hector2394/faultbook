@@ -1,9 +1,9 @@
 import { CornerDownRight } from 'lucide-react'
 import { cn } from '@/components/utils'
-import { fields, type Field, type ImportRequest, type Preview } from './display'
+import { fields, mappingFields, type ImportRequest, type MappingPreview } from './display'
 
 type Props = {
-  preview: Extract<Preview, { kind: 'map' }>
+  preview: MappingPreview
   request: ImportRequest
   update: (request: ImportRequest) => void
 }
@@ -90,7 +90,7 @@ export function FieldPicker({ preview, request, update }: Props) {
             missing responses.
           </p>
           <div className="space-y-2">
-            {(Object.keys(fields) as Field[]).map((field) => (
+            {mappingFields.map((field) => (
               <label
                 key={field}
                 className="grid items-center gap-1 text-[13px] font-medium min-[400px]:grid-cols-[126px_minmax(0,1fr)]"

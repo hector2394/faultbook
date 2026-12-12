@@ -3,7 +3,7 @@ import { ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { itemsPath } from '@/layout/navigation'
 import { ChooseExample } from './ChooseExample'
-import type { IngestAdapter, Workspace } from './display'
+import { needsConfirmation, type IngestAdapter, type Workspace } from './display'
 import { FieldPicker } from './FieldPicker'
 import { ImportStatus } from './ImportStatus'
 import { MatchReview } from './MatchReview'
@@ -68,10 +68,8 @@ export function ImportWizard({ adapter, workspace, apply }: Props) {
     )
   }
   const { preview, example } = plan
-  const needsConfirmation =
-    stage.kind === 'mapping' &&
-    preview.kind === 'map' &&
-    (!request.confirmed || (preview.fields.some((field) => field.added) && !request.reviewed))
+  const pendingConfirmation =
+    stage.kind === 'mapping' && preview.kind === 'map' && needsConfirmation(preview, request)
   const needsDecision =
     stage.kind === 'matches' && stage.matches.some(({ id }) => !request.decisions?.[id])
 
@@ -140,7 +138,7 @@ export function ImportWizard({ adapter, workspace, apply }: Props) {
                     {stage.kind === 'failed' && request.mapping ? 'Edit mapping' : 'Back'}
                   </Button>
                 )}
-                <Button onClick={flow.next} disabled={needsConfirmation || needsDecision}>
+                <Button onClick={flow.next} disabled={pendingConfirmation || needsDecision}>
                   {nextLabel(flow)} <ArrowRight />
                 </Button>
               </>

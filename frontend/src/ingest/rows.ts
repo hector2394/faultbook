@@ -1,4 +1,12 @@
-import type { Field, Mapping, PreviewField, Selection, Workspace } from './display'
+import {
+  mappingFields,
+  type Field,
+  type Mapping,
+  type MappingPreview,
+  type PreviewField,
+  type Selection,
+  type Workspace,
+} from './display'
 import { createItem } from './traces'
 
 const question = 'How much power did North Pier report?'
@@ -76,7 +84,9 @@ export function previewRows({ example, source }: Selection, workspace: Workspace
   }
 }
 
-export function checkPaths(mapping: Mapping) {
+export function checkPaths(mapping: Mapping, plan: MappingPreview) {
+  if (Object.keys(mapping).length !== mappingFields.length)
+    return 'Use the fields shown in the picker.'
   if (!mapping.input) return 'Line 1 · Choose the input messages or user prompt.'
   if (mapping.response !== paths.response || mapping.reference === mapping.response)
     return (
@@ -89,6 +99,12 @@ export function checkPaths(mapping: Mapping) {
   if (!mapping.error) return 'Line 2 · No response. Map ' + paths.error + ' as the execution error.'
   if (!mapping.missing)
     return 'Line 3 · No response. Map ' + paths.missing + ' as the missing outcome.'
+  for (const field of mappingFields) {
+    const path = mapping[field]
+    if (path === '' && !plan.required.includes(field)) continue
+    if (!plan.fields.some((entry) => entry.pointer === path && entry.choices.includes(field)))
+      return 'Choose a listed path for ' + field + '.'
+  }
 }
 
 export function projectRow(selection: Selection, mapping: Mapping, index: number, version: number) {
@@ -125,6 +141,7 @@ export function projectRow(selection: Selection, mapping: Mapping, index: number
       batch: selection.example,
       version,
       producerId: mapping.executionId ? trace.id : undefined,
+      matchKey: prompt,
     },
     reference: mapping.reference ? reference : undefined,
     error: outcome === 'Error' ? 'Execution stopped before a response arrived.' : undefined,

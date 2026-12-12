@@ -12,22 +12,30 @@ export type Revision = {
   batch: string
   version: number
   values: Record<string, string>
+  evidence: Evidence
 }
 
-export type Item = {
+export type Evidence = {
   trace: Trace
   spans: Span[]
-  batches: string[]
-  source: string
-  role: string
   outcome: 'Response' | 'Error' | 'Missing'
-  modes: string[]
   reference?: string
   error?: string
   metadata?: string
-  projection?: { batch: string; version: number; producerId?: string }
+  projection?: { batch: string; version: number; producerId?: string; matchKey: string }
+}
+
+export type Item = Evidence & {
+  source: string
+  batches: string[]
+  roles: Record<string, string[]>
+  modes: string[]
   revisions?: Revision[]
-  conflict?: { batch: string; answer: string }
+  conflict?: { batch: string; batches: string[]; answer: string }
+}
+
+export function evidenceVersions(item: Item): Evidence[] {
+  return item.revisions ? [...item.revisions.map((revision) => revision.evidence), item] : [item]
 }
 
 export function hasConflict(item: Item) {
@@ -47,6 +55,7 @@ export const fields = {
 }
 
 export type Field = keyof typeof fields
+export const mappingFields = Object.keys(fields) as Field[]
 export type Mapping = Record<Field, string>
 export type PreviewField = {
   pointer: string
@@ -75,6 +84,7 @@ export type Preview =
 export type Workspace = {
   items: Item[]
   replays?: Map<string, string>
+  imports?: Map<string, string[]>
   mappings: Map<string, { version: number; mapping: Mapping }>
 }
 export type Summary = { new: number; unchanged: number; enriched: number; conflicting: number }
@@ -86,6 +96,12 @@ export type ImportRequest = {
   corrected?: boolean
   decisions?: Record<string, string>
 }
+export type MappingPreview = Extract<Preview, { kind: 'map' }>
+
+export function needsConfirmation(plan: MappingPreview, request: ImportRequest) {
+  return !request.confirmed || (plan.fields.some((field) => field.added) && !request.reviewed)
+}
+
 export type Validation =
   | { kind: 'matches'; matches: Match[] }
   | { kind: 'failed'; message: string; correction?: boolean }

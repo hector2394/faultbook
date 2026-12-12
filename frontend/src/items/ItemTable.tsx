@@ -3,50 +3,68 @@ import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tan
 import { Outcome } from './Outcome'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/components/utils'
-import { hasConflict, type Item } from '@/ingest/display'
+import type { Item } from '@/ingest/display'
 import { itemLink } from '@/layout/navigation'
 import { canUseShortcut, moveBy } from '@/layout/keys'
-import type { ItemsState } from './useItems'
+import { itemSignals, type ItemsState } from './useItems'
 
 const pageSize = 25
+
+function inputSummary({ trace, revisions }: Item) {
+  const changed = revisions?.some(({ evidence }) => evidence.trace.question !== trace.question)
+  const disputed =
+    changed || revisions?.some(({ evidence }) => evidence.trace.inputId !== trace.inputId)
+  return {
+    question: changed ? 'Conflicting inputs' : trace.question,
+    group: disputed ? undefined : trace.inputId,
+  }
+}
 
 function columns(groups: Map<string, number>): ColumnDef<Item>[] {
   return [
     {
       header: 'Input',
-      cell: ({
-        row: {
-          original: { trace },
-        },
-      }) => (
-        <a className="block rounded-sm font-medium hover:text-link" href={itemLink(trace.id)}>
-          <span className="line-clamp-2">{trace.question}</span>
-          <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs font-normal text-secondary">
-            <span className="font-mono text-link">{trace.id}</span>
-            {(groups.get(trace.inputId) ?? 0) > 1 && <span>{groups.get(trace.inputId)} runs</span>}
-          </span>
-        </a>
-      ),
+      cell: ({ row: { original: item } }) => {
+        const { question, group } = inputSummary(item)
+        const count = group ? (groups.get(group) ?? 0) : 0
+        return (
+          <a
+            className="block rounded-sm font-medium hover:text-link"
+            href={itemLink(item.trace.id)}
+          >
+            <span className="line-clamp-2">{question}</span>
+            <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs font-normal text-secondary">
+              <span className="font-mono text-link">{item.trace.id}</span>
+              {count > 1 && <span>{count} runs</span>}
+            </span>
+          </a>
+        )
+      },
     },
     { header: 'Batch', cell: ({ row }) => row.original.batches.join(', ') },
     { header: 'Outcome', cell: ({ row }) => <Outcome item={row.original} /> },
     { header: 'Available modes', cell: ({ row }) => row.original.modes.join(' · ') || 'None' },
     {
       header: 'Signals',
-      cell: ({ row: { original: item } }) => (
-        <div className="flex flex-wrap gap-1">
-          {hasConflict(item) && <span className="badge bad">Conflict</span>}
-          {item.trace.signals?.map((signal) => (
-            <span
-              className={cn('badge whitespace-normal', signal === 'Tool error' ? 'bad' : 'warn')}
-              key={signal}
-            >
-              {signal}
-            </span>
-          ))}
-          {!hasConflict(item) && !item.trace.signals?.length && 'None'}
-        </div>
-      ),
+      cell: ({ row: { original: item } }) => {
+        const signals = itemSignals(item)
+        if (!signals.length) return 'None'
+        return (
+          <div className="flex flex-wrap gap-1">
+            {signals.map((signal) => (
+              <span
+                className={cn(
+                  'badge whitespace-normal',
+                  signal === 'Tool error' || signal === 'Conflict' ? 'bad' : 'warn',
+                )}
+                key={signal}
+              >
+                {signal}
+              </span>
+            ))}
+          </div>
+        )
+      },
     },
   ]
 }
@@ -58,8 +76,10 @@ export function ItemTable({ state }: { state: ItemsState }) {
   const data = useMemo(() => filtered.slice(start, start + pageSize), [filtered, start])
   const definitions = useMemo(() => {
     const groups = new Map<string, number>()
-    for (const { trace } of state.workspace.items)
-      groups.set(trace.inputId, (groups.get(trace.inputId) ?? 0) + 1)
+    for (const item of state.workspace.items) {
+      const { group } = inputSummary(item)
+      if (group) groups.set(group, (groups.get(group) ?? 0) + 1)
+    }
     return columns(groups)
   }, [state.workspace.items])
   const table = useReactTable({

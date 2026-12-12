@@ -50,7 +50,7 @@ export function createItem(selection: Selection, trace: Trace, outcome: Item['ou
     },
     source: selection.source,
     batches: [selection.example],
-    role: selection.role,
+    roles: { [selection.example]: [selection.role] },
     outcome,
     spans: buildCallSpans(trace.calls),
     modes: [],
