@@ -124,23 +124,37 @@ def _step(row: Fragment, records: RecordTypes[object]) -> object:
     )
 
 
-def _with_system_context(row: Fragment) -> Fragment:
-    messages = row.attributes.get(INPUT)
-    instructions = row.attributes.get("gen_ai.system_instructions")
-    if not isinstance(messages, list) or not messages or instructions in (None, "", []):
-        return row
-    prefix: list[Value]
+def _system_prefix(instructions: Value) -> list[Value]:
+    if instructions in (None, "", []):
+        return []
     if isinstance(instructions, dict) and instructions.get("role") == "system":
-        prefix = [instructions]
-    elif isinstance(instructions, list) and all(
+        return [instructions]
+    if isinstance(instructions, list) and all(
         isinstance(item, dict) and item.get("role") == "system" for item in instructions
     ):
-        prefix = instructions
-    else:
-        field = "parts" if isinstance(instructions, list) else "content"
-        prefix = [{"role": "system", field: instructions}]
-    # Match the complete request in both spans and logs without changing the raw observation.
-    return replace(row, attributes={**row.attributes, INPUT: [*prefix, *messages]})
+        return instructions
+    field = "parts" if isinstance(instructions, list) else "content"
+    return [{"role": "system", field: instructions}]
+
+
+def _system_text(message: Value) -> Value:
+    # Only collapse a plain text part. Extra fields can distinguish two requests.
+    match message:
+        case {"role": "system", "parts": [{"type": "text", "content": str(text)} as part]} if (
+            len(message) == 2 and len(part) == 2
+        ):
+            return {"role": "system", "content": text}
+        case _:
+            return message
+
+
+def _with_system_context(row: Fragment) -> Fragment:
+    messages = row.attributes.get(INPUT)
+    if not isinstance(messages, list) or not messages:
+        return row
+    prefix = _system_prefix(row.attributes.get("gen_ai.system_instructions"))
+    request = [_system_text(message) for message in (*prefix, *messages)]
+    return replace(row, attributes={**row.attributes, INPUT: request})
 
 
 def _record[T](row: Fragment, records: RecordTypes[T]) -> T:

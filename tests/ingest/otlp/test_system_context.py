@@ -10,7 +10,13 @@ from faultbook.ingest.project import Project
 
 
 def _export(
-    trace: str, instruction: str, *, inline: bool = False, log: bool = False, history: bool = False
+    trace: str,
+    instruction: str,
+    *,
+    inline: bool = False,
+    log: bool = False,
+    history: bool = False,
+    scalar: bool = False,
 ) -> bytes:
     parts: list[records.Json] = [{"type": "text", "content": instruction}]
     messages: list[records.Json] = [{"role": "user", "content": "Which meter?"}]
@@ -21,7 +27,7 @@ def _export(
         messages.append({"role": "tool", "content": "Meter 2"})
     fields = {INPUT: json.dumps(messages)}
     if not inline:
-        fields["gen_ai.system_instructions"] = json.dumps(parts)
+        fields["gen_ai.system_instructions"] = instruction if scalar else json.dumps(parts)
     row = {
         "traceId": trace * 16,
         "spanId": "cd" * 8,
@@ -32,14 +38,18 @@ def _export(
     return json.dumps({"resourceSpans": [{"scopeSpans": [{"spans": [row]}]}]}).encode()
 
 
+@pytest.mark.parametrize("scalar", [False, True])
 @pytest.mark.parametrize("audit_first", [False, True])
 @pytest.mark.parametrize("log", [False, True])
 @pytest.mark.parametrize("history", [False, True])
 def test_system_context_protects_the_same_request(
-    project: Project, source: Path, audit_first: bool, log: bool, history: bool
+    project: Project, source: Path, audit_first: bool, log: bool, history: bool, scalar: bool
 ) -> None:
     audit = records.Batch("api", "otlp", split="audit"), _export("ab", "North", inline=True)
-    dev = records.Batch("api", "otlp"), _export("ef", "North", log=log, history=history)
+    dev = (
+        records.Batch("api", "otlp"),
+        _export("ef", "North", log=log, history=history, scalar=scalar),
+    )
     for batch, data in (audit, dev) if audit_first else (dev, audit):
         source.write_bytes(data)
         project.import_file(batch, source, reader(records, source="api"))
@@ -79,3 +89,14 @@ def test_system_context_preserves_original_attributes(
     ]
     original = next(iter(record.steps[0].attributes.values()))
     assert isinstance(original, dict) and original["span"] == span
+
+
+def test_system_text_with_extra_context_is_not_flattened(source: Path) -> None:
+    raw = json.loads(_export("ab", "North"))
+    span = raw["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    parts = [{"type": "text", "content": "North", "site": "pier"}]
+    span["attributes"][1]["value"]["stringValue"] = json.dumps(parts)
+    source.write_bytes(json.dumps(raw).encode())
+    (record,) = reader(records, source="api")(source)
+    assert isinstance(record.input, list)
+    assert record.input[0] == {"role": "system", "parts": parts}
