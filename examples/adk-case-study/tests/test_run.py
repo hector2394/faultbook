@@ -15,9 +15,10 @@ import duckdb
 import pytest
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
-from google.adk.sessions import InMemorySessionService
+from google.adk.sessions import InMemorySessionService, Session
 
 import main
+from batch.runner import serialize_session
 from config import Settings
 from main import BatchRequest, run_batch
 from tests.scripted_llm import ScriptedLlm, text_reply, tool_call
@@ -358,10 +359,6 @@ def test_bundled_files_default_to_synthetic(
 
 
 def test_batch_io_does_not_run_on_event_loop(batch: BatchRequest, model: ScriptedLlm) -> None:
-    from google.adk.sessions import Session
-
-    from batch.runner import serialize_session
-
     event_thread = get_ident()
     serialized: list[int] = []
 
@@ -583,14 +580,30 @@ def test_failed_model_call_hides_message_in_diagnostics(
             assert b"private-diagnostic" not in path.read_bytes(), path.name
 
 
+@pytest.fixture
+def blocked_session(batch: BatchRequest) -> Callable[[Session], str]:
+    batch.questions_path.write_text(
+        f"{_line('private-marker')}\n{_line('next')}\n", encoding="utf-8"
+    )
+
+    def serialize(session: Session) -> str:
+        # A directory at the destination forces a real write error after validation.
+        folder = next(batch.runs_dir.glob("*/sessions"))
+        (folder / "private-marker.json").mkdir(exist_ok=True)
+        return serialize_session(session)
+
+    return serialize
+
+
 def test_session_save_failure_is_private_and_next_question_runs(
-    batch: BatchRequest, model: ScriptedLlm, caplog: pytest.LogCaptureFixture
+    batch: BatchRequest,
+    model: ScriptedLlm,
+    caplog: pytest.LogCaptureFixture,
+    blocked_session: Callable[[Session], str],
 ) -> None:
-    too_long = "private-marker-" + "x" * 300
-    batch.questions_path.write_text(f"{_line(too_long)}\n{_line('next')}\n", encoding="utf-8")
-    manifest = asyncio.run(run_batch(model, batch))
+    manifest = asyncio.run(run_batch(model, batch, serialize=blocked_session))
     failed, successful = manifest.outcomes
-    assert failed.status == "failed" and failed.error == "OSError"
+    assert failed.status == "failed" and failed.error == "IsADirectoryError"
     assert successful.status == "completed"
     assert "private-marker" not in caplog.text
     assert (batch.runs_dir / manifest.run_id / "sessions" / "next.json").is_file()
@@ -598,7 +611,10 @@ def test_session_save_failure_is_private_and_next_question_runs(
 
 @pytest.mark.parametrize("first_error", ["RuntimeError", "ModelResponseError"])
 def test_failed_model_and_failed_save_record_both_types_without_messages(
-    batch: BatchRequest, caplog: pytest.LogCaptureFixture, first_error: str
+    batch: BatchRequest,
+    caplog: pytest.LogCaptureFixture,
+    first_error: str,
+    blocked_session: Callable[[Session], str],
 ) -> None:
     class FailOnce(ScriptedLlm):
         attempted: bool = False
@@ -615,16 +631,14 @@ def test_failed_model_and_failed_save_record_both_types_without_messages(
             async for response in super().generate_content_async(llm_request, stream):
                 yield response
 
-    too_long = "private-filename-" + "x" * 300
-    batch.questions_path.write_text(f"{_line(too_long)}\n{_line('next')}\n", encoding="utf-8")
     model = FailOnce(model="offline", turns=[text_reply("Done")])
-    manifest = asyncio.run(run_batch(model, batch))
+    manifest = asyncio.run(run_batch(model, batch, serialize=blocked_session))
     failed, successful = manifest.outcomes
-    expected = f"{first_error}, OSError"
+    expected = f"{first_error}, IsADirectoryError"
     assert failed.status == "failed" and failed.error == expected
     assert successful.status == "completed" and successful.error is None
     assert expected in caplog.text
-    assert "private-model-detail" not in caplog.text and "private-filename" not in caplog.text
+    assert "private-model-detail" not in caplog.text and "private-marker" not in caplog.text
     folder = batch.runs_dir / manifest.run_id
     assert (folder / "sessions" / "next.json").is_file()
     for path in folder.rglob("*"):
