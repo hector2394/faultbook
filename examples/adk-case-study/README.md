@@ -1,6 +1,6 @@
 # ADK case study: emissions analyst
 
-An agent built with Google's Agent Development Kit (ADK) that answers questions about CO₂ and greenhouse gas emissions, using four tools over a local DuckDB copy of Our World in Data's CO₂ dataset. A batch runner runs it on a file of questions and saves each run as OpenTelemetry traces and ADK session files, which faultbook's case study imports.
+An agent built with Google's Agent Development Kit (ADK) that answers questions about CO₂ and greenhouse gas emissions, using four tools over a local DuckDB copy of Our World in Data's CO₂ dataset. The batch runner reads a file of questions and saves OpenTelemetry traces and ADK session files for each run.
 
 Data: Global Carbon Budget (2026) – processed by Our World in Data, CC BY 4.0, from [owid/co2-data](https://github.com/owid/co2-data) at a pinned commit. The repository holds no data file. `prepare` downloads it, checks its sha256 and drops the five columns built on Energy Institute or EIA data.
 
@@ -13,7 +13,7 @@ Data: Global Carbon Budget (2026) – processed by Our World in Data, CC BY 4.0,
 - **Tools**: `search_indicators`, `describe_table`, `run_sql` and `get_country_series`, the agent's only access to the data.
 - **ADK agent**: an `LlmAgent` with the instruction in `prompts/instruction.md`, capped at 12 model calls per question.
 - **Batch runner**: runs each question in a fresh session, a few at a time, and records its trace id and status.
-- **runs/<run-id>/**: OpenTelemetry spans and logs, the ADK session of each question, and the manifest. faultbook imports this folder.
+- **runs/<run-id>/**: OpenTelemetry spans and logs, the ADK session of each question, and the manifest. Keep the folder together. Faultbook does not yet include a reader for a complete ADK run.
 
 ## Example inputs
 
@@ -36,7 +36,7 @@ uv run src/main.py run questions/main.jsonl --limit 3
 uv run src/main.py run questions/main.jsonl
 ```
 
-`prepare` replaces the previous database only after both tables have been built successfully.
+Use a data directory you own where other accounts cannot write. `prepare` checks the directory before downloading and verifies each CSV before replacing its directory entry. Existing links at those filenames are replaced without writing through them. The previous database stays in place until both tables have been built successfully.
 
 `run` prints the run folder and exits with 1 if any question failed. The manifest records an exception type for a failed question or `ModelResponseError` when the model returns an error event, including a blocked reply. A failed session write counts as a failure and the remaining questions still run. The runner omits exception messages and tracebacks from question diagnostics and replaces tool argument validation details with a short error. Private session and trace files still contain the original prompts and tool arguments.
 
