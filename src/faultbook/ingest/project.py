@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from faultbook.ingest import decisions, policy, raw, storage
+from faultbook.ingest import decisions, input_review, policy, raw, storage
 from faultbook.ingest import matches as identity_matches
 from faultbook.ingest.config import resolve_default_home
 from faultbook.ingest.database import prepare_project, transaction
@@ -26,6 +26,7 @@ class Item:
     facts: tuple[Fact, ...]
     resolution_history: tuple[decisions.Resolution, ...] = ()
     match_history: tuple[identity_matches.Match, ...] = ()
+    input_history: tuple[input_review.Choice, ...] = ()
 
     @property
     def observation(self) -> identity_matches.Observation:
@@ -126,6 +127,17 @@ class Project:
             decisions.resolve(db, item, revision, selected, reason)
             policy.expose(db, group, item, revision)
 
+    def resolve_input(self, items: tuple[Item, ...], selected: Fact, reason: str) -> None:
+        """Choose the observed input for a stable ID across all inspected runs."""
+        if not items:
+            raise ValueError("Expected reviewed runs")
+        with transaction(self._database) as db:
+            group, _ = decisions.development_revision(db, items[0].id)
+            observed = tuple(sorted(item.observation for item in items))
+            input_review.choose(db, group, observed, selected, reason)
+            for item in observed:
+                policy.expose(db, group, *item)
+
     def reserve(self, item: int, split: Literal["test", "audit"], reason: str) -> None:
         with transaction(self._database) as db:
             policy.reserve(db, _group(db, item), split, reason)
@@ -158,4 +170,5 @@ def _read_item(db: sqlite3.Connection, item: int, row: sqlite3.Row) -> Item:
         facts,
         decisions.history(db, item, facts),
         identity_matches.history(db, item),
+        input_review.history(db, group),
     )

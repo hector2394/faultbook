@@ -496,3 +496,60 @@ def test_reviewed_input_reopens_only_for_new_disagreement(project: Project, sour
     source.write_text("third")
     reopened.import_file(BATCH, source, lambda _: [replace(ROW, input="third")])
     assert _items(reopened)[0].ambiguous and not reopened.execution_groups()
+
+
+def test_review_different_runs_with_one_input_id(project: Project, source: Path) -> None:
+    project.import_file(BATCH, source, lambda _: [ROW])
+    source.write_text("second export")
+    project.import_file(
+        BATCH, source, lambda _: [replace(ROW, execution_id="again", input="correct")]
+    )
+    pair = tuple(_items(project))
+    assert not project.execution_groups()
+    chosen = next(f for f in pair[1].facts if f.field == ("input",))
+    with pytest.raises(ValueError):
+        project.resolve_input(pair[:1], chosen, "missing run")
+    project.resolve_input(pair, chosen, "original verified")
+    reopened = Project("sample", home=source.parent)
+    assert reopened.execution_groups() == ((1,), (2,))
+    for before, after in zip(pair, _items(reopened), strict=True):
+        assert not after.ambiguous and after.facts == before.facts
+        assert after.input_history[-1].value == "correct"
+        assert after.input_history[-1].current
+        assert reopened.exposures(before.id)[-1].input_review == after.input_history[-1].id
+    source.write_text("another value")
+    reopened.import_file(
+        BATCH, source, lambda _: [replace(ROW, execution_id="third", input="third")]
+    )
+    assert not reopened.execution_groups()
+    assert not _items(reopened)[0].input_history[-1].current
+    with pytest.raises(ValueError):
+        reopened.resolve_input(pair, chosen, "stale")
+    reopened.reserve(1, "audit", "locked")
+    with pytest.raises(LookupError):
+        reopened.resolve_input(pair, chosen, "reserved")
+    assert reopened.development_ids() == ()
+
+
+def test_input_choice_does_not_detach_rejected_value_from_reservations(
+    project: Project, source: Path
+) -> None:
+    project.import_file(BATCH, source, lambda _: [ROW])
+    source.write_text("changed")
+    project.import_file(
+        BATCH, source, lambda _: [replace(ROW, execution_id="other", input="changed")]
+    )
+    pair = tuple(_items(project))
+    chosen = next(f for f in pair[0].facts if f.field == ("input",))
+    with pytest.raises(ValueError):
+        project.resolve_input(pair, replace(chosen, value="invented"), "invalid")
+    project.resolve_input(pair, chosen, "verified")
+    source.write_text("more")
+    project.import_file(BATCH, source, lambda _: [replace(ROW, metadata={"version": "next"})])
+    assert project.execution_groups() == ((1,), (2,))
+    project.reserve(1, "test", "locked")
+    source.write_text("formerly rejected input")
+    report = project.import_file(
+        BATCH, source, lambda _: [replace(ROW, input_id=None, input="changed", execution_id="new")]
+    )
+    assert report.restricted == 1 and not project.development_ids()
