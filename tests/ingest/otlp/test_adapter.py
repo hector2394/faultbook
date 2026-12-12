@@ -1,0 +1,179 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from faultbook.ingest.otlp.adapter import reader, summarize_stored
+from faultbook.ingest.otlp.reader import OtlpError
+from faultbook.ingest.otlp.values import INPUT, OUTPUT, RESULT, Value
+
+FIXTURES = Path(__file__).with_name("fixtures")
+
+
+class Capture:
+    # Capture constructor arguments without vendoring the shared records.
+    Record = Location = Step = Part = Outcome = SimpleNamespace
+
+
+def _read(path: Path) -> list[SimpleNamespace]:
+    return list(reader(Capture(), source="api")(path))
+
+
+def test_adapter_uses_one_location_per_fragment_and_consistent_evidence_keys() -> None:
+    call, root = _read(FIXTURES / "spans.jsonl")
+    request, reply = _read(FIXTURES / "logs.jsonl")
+    assert (
+        call.execution_id
+        == root.execution_id
+        == request.execution_id
+        == reply.execution_id
+        == "ab" * 16
+    )
+    assert root.input_id == "synthetic-q" and call.conversation_id == "synthetic-session"
+    assert call.metadata["case_study.input_origin"] == "synthetic"
+    assert call.location.line == 1 and root.location.pointer.endswith("/spans/1")
+    assert reply.location.pointer.endswith("/logRecords/1")
+    assert call.steps[0].step_id == request.steps[0].step_id == reply.steps[0].step_id == "cd" * 8
+    assert call.steps[0].parent_id == root.steps[0].step_id
+    assert call.steps[0].parts == request.steps[0].parts
+    assert call.input == request.steps[0].parts[0].value == call.steps[0].parts[0].value
+    assert not hasattr(request, "input")
+    assert call.steps[0].parts[0].key == INPUT and reply.steps[0].parts[0].key == OUTPUT
+    assert not hasattr(call, "outcome") and not hasattr(reply, "outcome")
+    assert call.steps[0].signals["operation"] == "model"
+    assert "operation" not in request.steps[0].signals
+    assert reply.steps[0].signals["otlp.log"] is True
+
+
+def _facts(rows: list[SimpleNamespace]) -> list[tuple[tuple[Value, ...], Value]]:
+    facts: list[tuple[tuple[Value, ...], Value]] = []
+    for row in rows:
+        (step,) = row.steps
+        for key, value in step.attributes.items():
+            facts.append((("steps", step.step_id, "attributes", key), value))
+    return facts
+
+
+def test_stored_summary_joins_only_observations_and_checks_integrity() -> None:
+    rows = _read(FIXTURES / "logs.jsonl") + _read(FIXTURES / "spans.jsonl")
+    facts = [(("metadata", "other"), "ignored"), *_facts(rows)]
+    report = summarize_stored(facts, source="api")
+    assert report == summarize_stored(reversed(facts), source="api")
+    assert report.model_calls == 1 and report.elapsed_ns == 50
+    output = report.spans[1].fields[OUTPUT]
+    assert isinstance(output, list) and isinstance(output[0], dict) and output[0]["count"] == 2
+    field, original = facts[1]
+    assert isinstance(original, dict)
+    damaged = {**original, "scope": "tampered"}
+    with pytest.raises(ValueError):
+        summarize_stored([(field, damaged)], source="api")
+
+
+def test_tool_results_keep_missing_empty_failure_and_truncation(tmp_path: Path) -> None:
+    rows: list[object] = []
+    for i, result in enumerate(
+        (None, '{"rows":[]}', '{"error":"bad query"}', '{"rows":[[1]],"truncated":true}')
+    ):
+        attributes = [{"key": "session.id", "value": {"intValue": "0"}}]
+        if result is not None:
+            attributes.append({"key": RESULT, "value": {"stringValue": result}})
+        rows.append({"spanId": f"{i:016x}", "name": "execute_tool query", "attributes": attributes})
+    path = tmp_path / "tool.jsonl"
+    path.write_text(
+        json.dumps({"resourceSpans": [{"scopeSpans": [{"spans": rows}]}]}), encoding="utf-8"
+    )
+    records = _read(path)
+    missing, empty, failed, cut = (r.steps[0] for r in records)
+    assert records[0].conversation_id == records[0].metadata["session.id"] == 0
+    assert (
+        missing.step_id is None
+        and missing.signals["spanId.zero"]
+        and missing.signals["traceId.missing"]
+    )
+    assert missing.outcome.state == "missing" and missing.signals["tool.missing"]
+    assert not hasattr(missing.outcome, "value")
+    assert (
+        empty.outcome.state == "response"
+        and empty.outcome.value == {"rows": []}
+        and empty.signals["tool.empty"]
+    )
+    assert failed.outcome.state == "error" and failed.outcome.value["error"] == "bad query"
+    assert cut.outcome.truncated and cut.outcome.value["rows"] == [[1]]
+    assert all(not hasattr(r, "outcome") for r in records)
+
+
+def test_late_errors_escape_the_adapter_with_no_path_or_data(tmp_path: Path) -> None:
+    path = tmp_path / "sensitive.jsonl"
+    path.write_bytes((FIXTURES / "spans.jsonl").read_bytes() + b'{"sensitive"')
+    stream = reader(Capture(), source="sensitive")(path)
+    assert next(stream).steps[0].name == "generate_content demo"
+    assert next(stream).input_id == "synthetic-q"
+    with pytest.raises(OtlpError, match="line 2") as exc:
+        next(stream)
+    assert "sensitive" not in str(exc.value)
+
+
+def test_storage_cannot_accidentally_mix_sources_with_identical_trace_ids() -> None:
+    request = _read(FIXTURES / "logs.jsonl")[0]
+    call = next(reader(Capture(), source="other")(FIXTURES / "spans.jsonl"))
+    facts = _facts([call, request])
+    with pytest.raises(ValueError):
+        summarize_stored(facts, source="api")
+
+
+def test_log_only_input_stays_step_evidence_and_keeps_each_position(tmp_path: Path) -> None:
+    raw = json.loads((FIXTURES / "logs.jsonl").read_bytes())
+    log = raw["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0]
+    for key in ("session.id", "gen_ai.conversation.id", "case_study.question_id"):
+        log["attributes"].append({"key": key, "value": {"stringValue": "example"}})
+    path = tmp_path / "log"
+    path.write_text("\n" + json.dumps(raw), encoding="utf-8")
+    rows = _read(path)
+    summary = summarize_stored(_facts(rows), source="api")
+    assert not summary.spans and len(summary.unlinked_logs) == 2
+    assert {(log.line, log.pointer) for log in summary.unlinked_logs} == {
+        (2, f"/resourceLogs/0/scopeLogs/0/logRecords/{index}") for index in range(2)
+    }
+    assert rows[0].input_id is None and rows[0].conversation_id is None
+    assert not hasattr(rows[0], "input") and "session.id" not in rows[0].metadata
+    assert rows[0].steps[0].parts[0].key == INPUT
+
+
+def test_open_failure_does_not_expose_the_path(tmp_path: Path) -> None:
+    with pytest.raises(OtlpError) as failure:
+        _read(tmp_path / "secret-path")
+    assert "secret" not in str(failure.value) and str(tmp_path) not in str(failure.value)
+
+
+def test_closed_tool_without_response_records_explicit_missing_outcome(tmp_path: Path) -> None:
+    path = tmp_path / "closed"
+    path.write_text(
+        '{"resourceSpans":[{"scopeSpans":[{"spans":['
+        '{"name":"execute_tool fetch","endTimeUnixNano":"10"}]}]}]}',
+        encoding="utf-8",
+    )
+    (record,) = _read(path)
+    assert record.steps[0].outcome.state == "missing"
+    assert record.steps[0].signals["tool.missing"]
+
+
+def test_open_tool_can_gain_a_result_without_a_stale_missing_signal(tmp_path: Path) -> None:
+    tool = {"name": "execute_tool fetch", "traceId": "ab" * 16, "spanId": "cd" * 8}
+    result = {"key": RESULT, "value": {"stringValue": '{"rows":[1]}'}}
+    spans = [
+        {**tool, "startTimeUnixNano": "1"},
+        {**tool, "endTimeUnixNano": "10", "attributes": [result]},
+    ]
+    path = tmp_path / "partial"
+    path.write_text(
+        json.dumps({"resourceSpans": [{"scopeSpans": [{"spans": spans}]}]}), encoding="utf-8"
+    )
+    opened, closed = _read(path)
+    assert opened.steps[0].outcome is None and "tool.missing" not in opened.steps[0].signals
+    assert closed.steps[0].outcome.value == {"rows": [1]}
+    summary = summarize_stored(_facts([opened, closed]), source="api")
+    assert summary.tool_calls == 1 and not summary.spans[0].tool_flags
+    assert not summary.spans[0].conflicts
+    (partial,) = summarize_stored(_facts([opened]), source="api").spans
+    assert "missing" not in partial.tool_flags

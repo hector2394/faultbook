@@ -1,0 +1,205 @@
+from collections.abc import Callable, Iterable, Iterator
+from hashlib import sha256
+from pathlib import Path
+from typing import Protocol
+
+from faultbook.ingest.otlp.genai import (
+    USAGE,
+    conversation,
+    identity,
+    initial_input,
+    observed,
+    operation,
+    tool_result,
+)
+from faultbook.ingest.otlp.reader import (
+    Fragment,
+    OtlpError,
+    ScopeContext,
+    decode_fragment,
+    read_fragments,
+)
+from faultbook.ingest.otlp.summary import TraceSummary, summarize_trace
+from faultbook.ingest.otlp.values import (
+    ARGUMENTS,
+    INPUT,
+    OUTPUT,
+    RESULT,
+    Fields,
+    Value,
+    as_object,
+    attributes,
+    canonical,
+)
+
+
+class RecordTypes[T](Protocol):
+    """The integration layer supplies faultbook.ingest.records."""
+
+    @property
+    def Record(self) -> Callable[..., T]: ...
+
+    @property
+    def Location(self) -> Callable[..., object]: ...
+
+    @property
+    def Part(self) -> Callable[..., object]: ...
+
+    @property
+    def Step(self) -> Callable[..., object]: ...
+
+    @property
+    def Outcome(self) -> Callable[..., object]: ...
+
+
+def _original(row: Fragment) -> Fields:
+    # Each observation keeps its own raw encoding. Only normalized fields compete.
+    signal = "log" if row.is_log else "span"
+    original: Fields = {
+        signal: row.raw,
+        "source": row.source,
+        "resource": row.resource,
+        "scope": row.scope,
+        "envelope": row.envelope,
+    }
+    # Storage keeps span locations separately. Unlinked logs also need them on readback.
+    if row.is_log:
+        original["line"] = row.line
+        original["pointer"] = row.pointer
+    digest = sha256(canonical(original).encode()).hexdigest()
+    return {f"otlp.{signal}.{digest}": original}
+
+
+def _signals(row: Fragment) -> Fields:
+    fields = row.attributes
+    signals: Fields = {k: fields[k] for k in (*USAGE, "error.type") if k in fields}
+    for issue in row.issues:
+        signals[issue] = True
+    if row.is_log:
+        signals["otlp.log"] = True
+    else:
+        signals["otlp.span"] = True
+        kind = operation(row)
+        if kind != "span":
+            signals["operation"] = kind
+    return signals
+
+
+def _step(row: Fragment, records: RecordTypes[object]) -> object:
+    fields = row.attributes
+    parts = tuple(
+        records.Part(key=key, kind=kind, value=fields[key])
+        for key, kind in ((INPUT, "messages"), (OUTPUT, "messages"), (ARGUMENTS, "tool_call"))
+        if observed(fields, key)
+    )
+    signals = _signals(row)
+    outcome = None
+    if operation(row) == "tool":
+        state, flags = tool_result(row)
+        for flag in flags:
+            signals[f"tool.{flag}"] = True
+        if state == "missing":
+            outcome = records.Outcome(state=state)
+        elif state is not None:
+            outcome = records.Outcome(
+                state=state,
+                value=fields[RESULT],
+                truncated="truncated" in flags,
+            )
+    return records.Step(
+        step_id=row.span_id,
+        parent_id=row.parent_id,
+        name=row.name,
+        start_ns=row.start_ns,
+        end_ns=row.end_ns,
+        status=row.status,
+        signals=signals,
+        attributes=_original(row),
+        parts=parts,
+        outcome=outcome,
+    )
+
+
+def _record[T](row: Fragment, records: RecordTypes[T]) -> T:
+    # Only a span can establish input identity. A log may arrive before its span.
+    fields = {} if row.is_log else row.attributes
+    request = initial_input(fields)
+    metadata: Fields = {}
+    if not row.is_log:
+        metadata = {
+            k: v for k, v in row.context.resource_attributes.items() if k.startswith("case_study.")
+        }
+        session = identity(fields, "session.id", "gen_ai.session.id", "gcp.vertex.agent.session_id")
+        if session is not None:
+            metadata["session.id"] = session
+    return records.Record(
+        location=records.Location(line=row.line, pointer=row.pointer),
+        execution_id=row.trace_id,
+        input_id=identity(fields, "case_study.question_id"),
+        conversation_id=conversation(fields),
+        metadata=metadata,
+        steps=(_step(row, records),),
+        **({"input": request} if request is not None else {}),
+    )
+
+
+def reader[T](records: RecordTypes[T], *, source: str) -> Callable[[Path], Iterator[T]]:
+    """Build the path callback accepted by Project.import_file."""
+
+    def read(path: Path) -> Iterator[T]:
+        try:
+            with path.open("rb") as stream:
+                for row in read_fragments(stream, source=source):
+                    yield _record(row, records)
+        except OSError:
+            raise OtlpError(1, reason="Could not read input") from None
+
+    return read
+
+
+def _restore(source: str, step_id: Value, key: str, original: Fields) -> Fragment:
+    if original.get("source") != source:
+        raise ValueError("Mismatched OTLP source")
+    is_log = key.startswith("otlp.log.")
+    line = original.get("line")
+    pointer = original.get("pointer", "")
+    if not isinstance(pointer, str) or (
+        is_log and (type(line) is not int or line < 1 or not pointer)
+    ):
+        raise ValueError("Invalid stored OTLP location")
+    resource = as_object(original.get("resource"))
+    context = ScopeContext(
+        envelope=as_object(original.get("envelope")),
+        resource=resource,
+        scope=as_object(original.get("scope")),
+        resource_attributes=attributes(as_object(resource.get("resource", {}))),
+    )
+    row = decode_fragment(
+        source=source,
+        line=line if type(line) is int else None,
+        pointer=pointer,
+        is_log=is_log,
+        raw=as_object(original.get("log" if is_log else "span")),
+        context=context,
+    )
+    if (row.span_id is not None and row.span_id != step_id) or key not in _original(row):
+        raise ValueError("Invalid stored OTLP observation")
+    return row
+
+
+def summarize_stored(
+    facts: Iterable[tuple[tuple[Value, ...], Value]], *, source: str
+) -> TraceSummary:
+    """Read one item's original observations after storage has grouped all contributing files."""
+
+    def observations() -> Iterator[Fragment]:
+        for path, value in facts:
+            match path:
+                case ("steps", step_id, "attributes", str(key)) if key.startswith(
+                    ("otlp.log.", "otlp.span.")
+                ):
+                    yield _restore(source, step_id, key, as_object(value))
+                case _:
+                    continue
+
+    return summarize_trace(observations())
