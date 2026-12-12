@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 from faultbook.ingest import policy, storage
-from faultbook.ingest.config import default_home
+from faultbook.ingest.config import resolve_default_home
 from faultbook.ingest.database import prepare_project, transaction
 from faultbook.ingest.evidence import Fact, read_facts
 from faultbook.ingest.records import Batch, Identity
@@ -28,7 +28,7 @@ class Item:
 class Project:
     def __init__(self, name: str, *, home: Path | None = None) -> None:
         if home is None:
-            home = default_home()
+            home = resolve_default_home()
         self.directory = prepare_project(name, home)
         self._database = self.directory / "faultbook.db"
 
