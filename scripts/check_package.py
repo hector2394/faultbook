@@ -1,5 +1,6 @@
 """Build both distributions, then test each install from outside the checkout."""
 
+import os
 import shutil
 import subprocess
 import sys
@@ -7,7 +8,6 @@ import tarfile
 import tomllib
 import venv
 from collections.abc import Callable
-from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -96,19 +96,24 @@ def install_and_test(wheel: Path, directory: Path) -> None:
         check=True,
     )
     subprocess.run([python, "-I", "-c", SMOKE], cwd=directory, check=True)
+    # A locked sync caches the wheels, but a fresh runner may lack index metadata.
     subprocess.run(
         [
             "uv",
-            "pip",
-            "install",
+            "sync",
             "--offline",
+            "--locked",
+            "--only-group",
+            "dev",
+            "--inexact",
             "--python",
-            str(python),
-            f"pytest=={version('pytest')}",
+            sys.executable,
         ],
-        cwd=directory,
+        cwd=ROOT,
+        env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(directory), "VIRTUAL_ENV": str(directory)},
         check=True,
     )
+    subprocess.run([python, "-I", "-c", SMOKE], cwd=directory, check=True)
     shutil.copytree(
         ROOT / "tests/ingest",
         directory / "tests/ingest",
