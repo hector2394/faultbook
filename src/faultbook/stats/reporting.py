@@ -123,6 +123,20 @@ class Report:
     reason: str | None
 
 
+@dataclass(frozen=True)
+class _SampleDesign:
+    calibration_size: int
+    target_size: int
+    fixed_failures: int | None
+
+    def matches(self, plan: StudyPlan) -> bool:
+        return (
+            self.calibration_size == plan.calibration_size
+            and self.target_size == plan.target_size
+            and self.fixed_failures == plan.fixed_failures
+        )
+
+
 def report(
     calibration: Sample,
     target: Sample,
@@ -141,7 +155,8 @@ def report(
     if trial.reason:
         return Report(raw, None, trial.reason)
     fixed_failures = rates.sensitivity.total if calibration.selection == "stratified" else None
-    reason = _unsupported_design(study, plan, len(calibration.rows), raw.total, fixed_failures)
+    observed = _SampleDesign(len(calibration.rows), raw.total, fixed_failures)
+    reason = _unsupported_design(study, plan, observed)
     if reason:
         return Report(raw, None, reason)
     return Report(raw, trial.reference, None)
@@ -168,9 +183,7 @@ def _ineligible(
 def _unsupported_design(
     study: Study | None,
     plan: StudyPlan | None,
-    calibration_size: int,
-    target_size: int,
-    fixed_failures: int | None,
+    observed: _SampleDesign,
 ) -> str | None:
     if not study or not study.supports_correction():
         return "coverage unsupported"
@@ -180,11 +193,7 @@ def _unsupported_design(
         return "study plan mismatch"
     if plan.calibration_size is None:
         return "missing sample sizes"
-    if (
-        calibration_size != plan.calibration_size
-        or target_size != plan.target_size
-        or fixed_failures != plan.fixed_failures
-    ):
+    if not observed.matches(plan):
         return "sample design mismatch"
     if any(result.plan != plan for result in study.evidence.values()):
         return "coverage plan mismatch"
