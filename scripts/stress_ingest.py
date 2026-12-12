@@ -1,6 +1,7 @@
 """Measure storage with synthetic fragments in a disposable project."""
 
 import sqlite3
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
@@ -57,7 +58,8 @@ def run(count: int) -> None:
         with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
             assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
-            assert db.execute("SELECT count(*) FROM input_groups").fetchone() == (count // 2,)
+            groups = db.execute("SELECT count(*) FROM input_groups").fetchone()
+            assert groups == ((count + 1) // 2,)
             assert db.execute("SELECT count(*) FROM fragments").fetchone() == (count * 2,)
             counts = dict(
                 db.execute(
@@ -65,11 +67,16 @@ def run(count: int) -> None:
                        WHERE field = '["outcome"]' GROUP BY value"""
                 )
             )
-            assert counts == {
-                '{"state":"error","truncated":false,"value":"timeout"}': count // 20,
-                '{"state":"response","truncated":false,"value":[]}': count // 20,
-                '{"state":"response","truncated":false,"value":"ok"}': count * 9 // 10,
-            }
+            cycles, remainder = divmod(count, 20)
+            errors = cycles + (remainder >= 2)
+            empty = cycles + (remainder >= 3)
+            assert Counter(counts) == Counter(
+                {
+                    '{"state":"error","truncated":false,"value":"timeout"}': errors,
+                    '{"state":"response","truncated":false,"value":[]}': empty,
+                    '{"state":"response","truncated":false,"value":"ok"}': count - errors - empty,
+                }
+            )
             steps = db.execute(
                 """SELECT count(*) FROM facts WHERE field LIKE '["steps",%' AND value = 'true'"""
             ).fetchone()
