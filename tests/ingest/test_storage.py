@@ -268,7 +268,10 @@ def test_bad_row_cannot_leave_evidence(project: Project, source: Path, row: Reco
     assert project.development_ids() == ()
 
 
-def test_upgrade_withdraws_same_export_replay_chains_and_allows_review(tmp_path: Path) -> None:
+@pytest.mark.parametrize("version", [7, 8])
+def test_upgrade_withdraws_same_export_replay_chains_and_allows_review(
+    tmp_path: Path, version: int
+) -> None:
     from faultbook.ingest.database import MIGRATIONS
 
     directory = tmp_path / "legacy"
@@ -293,6 +296,11 @@ def test_upgrade_withdraws_same_export_replay_chains_and_allows_review(tmp_path:
                 (1,1,3,1,2,'replay','first link'),(2,2,3,1,2,'replay','second link');
             PRAGMA user_version=7;
         """)
+        if version == 8:
+            db.executescript(migrations.joinpath(MIGRATIONS[7]).read_text(encoding="utf-8"))
+            # Reproduce a later remap that invalidated an existing v8 chain.
+            db.executescript("UPDATE match_decisions SET withdrawn=0; PRAGMA user_version=8;")
+            assert db.execute("SELECT count(*) FROM current_matches").fetchone() == (2,)
     project = Project("legacy", home=tmp_path)
     assert project.execution_groups() == ()
     first, second, third = (project.read(i) for i in (1, 2, 3))

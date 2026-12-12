@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from faultbook.ingest import evidence, identity, policy
+from faultbook.ingest import evidence, identity, policy, replays
 from faultbook.ingest.errors import ImportRejected as ImportRejected
 from faultbook.ingest.raw import publish, snapshot_file, sync_directory
 from faultbook.ingest.records import Batch, Record, canonical
@@ -63,6 +63,7 @@ def _ingest(
     for groups in remap_groups(db, batch_id, line_delimited=batch.line_delimited):
         policy.protect_matches(db, groups)
     identity.flag_anonymous_matches(db, batch_id)
+    replays.withdraw_invalid(db, batch_id)
 
 
 def _batch(db: sqlite3.Connection, batch: Batch, filename: str, digest: str) -> tuple[int, bool]:

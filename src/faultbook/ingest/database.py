@@ -7,6 +7,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from faultbook._workspace import NON_OWNER_ACCESS, check_access_list, ensure_workspace
+from faultbook.ingest import replays
 from faultbook.ingest.remapping import remap_groups_v3
 
 MIGRATIONS = (
@@ -76,6 +77,8 @@ def _migrate(db: sqlite3.Connection) -> None:
         db.executescript(folder.joinpath(name).read_text(encoding="utf-8"))
         if number == 3:
             _backfill_v3(db)
+        if number == 9:
+            replays.withdraw_invalid(db)
         db.execute(f"PRAGMA user_version = {number}")
 
 
