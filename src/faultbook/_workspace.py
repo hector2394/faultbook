@@ -8,6 +8,9 @@ import sys
 from functools import cache
 from pathlib import Path
 
+OTHER_WRITERS = stat.S_IWGRP | stat.S_IWOTH
+NON_OWNER_ACCESS = stat.S_IRWXG | stat.S_IRWXO
+
 
 class WorkspaceError(ValueError):
     """A safe path diagnostic that can be shown at the command line."""
@@ -24,7 +27,7 @@ def ensure_workspace(path: Path, *, create: bool = False) -> Path:
         if (
             not stat.S_ISDIR(info.st_mode)
             or info.st_uid not in (0, os.getuid())
-            or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)
+            or (info.st_mode & OTHER_WRITERS and not info.st_mode & stat.S_ISVTX)
         ):
             raise WorkspaceError("Expected a workspace directory protected from other writers")
         check_access_list(folder)

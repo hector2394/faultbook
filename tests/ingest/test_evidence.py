@@ -144,7 +144,10 @@ def test_partial_errors_are_compatible_and_keep_their_own_sources(
     assert (result.enriched, result.unchanged) == ((0, 1) if reverse else (1, 0))
     item = _read(Project("sample", home=source.parent))
     assert not item.conflicting
-    assert item.revision == (1 if reverse else 2)
+    assert item.revision == 2
+    with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        comparison = db.execute("SELECT effective_revision FROM item_state").fetchone()
+        assert comparison == (1 if reverse else 2,)
     field = ("steps", "tool", "outcome") if step else ("outcome",)
     facts = {canonical(f.value): f.batches for f in item.facts if f.field == field}
     assert facts == {
@@ -277,3 +280,45 @@ def test_fragments_can_share_a_line_and_enrich_a_step_later(project: Project, so
         "truncated": False,
     }
     assert _read(project, 2).execution_id == "cc"
+
+
+def test_resolve_conflict_preserves_sources_and_reopens_on_new_evidence(
+    project: Project, source: Path
+) -> None:
+    for value in (False, 0):
+        source.write_text(str(value))
+        row = replace(ROW, outcome=Outcome("response", value))
+        project.import_file(BATCH, source, lambda _, row=row: [row])
+    item = _read(project)
+    selected = next(f for f in item.facts if f.field == ("outcome",) and f.first_batch == 1)
+    with pytest.raises(ValueError):
+        project.resolve(item.id, item.revision, selected, " ")
+    with pytest.raises(ValueError):
+        project.resolve(item.id, item.revision, replace(selected, value="wrong"), "unseen")
+    project.resolve(item.id, item.revision, selected, "validated against source")
+    with pytest.raises(ValueError):
+        project.resolve(item.id, item.revision, selected, "duplicate")
+    reopened = Project("sample", home=source.parent)
+    decided = _read(reopened)
+    assert not decided.conflicting and decided.facts == item.facts
+    assert decided.resolutions == ((selected, "validated against source"),)
+    assert decided.resolutions[0][0].value == {
+        "state": "response",
+        "value": False,
+        "truncated": False,
+    }
+    replay = reopened.import_file(BATCH, source, lambda _: pytest.fail("reader called"))
+    assert replay.unchanged == 1 and replay.unresolved == 0
+    source.write_text("third")
+    assert reopened.import_file(BATCH, source, lambda _: [ROW]).conflicting == 1
+    assert not _read(reopened).resolutions
+    with pytest.raises(ValueError):
+        reopened.resolve(item.id, item.revision, selected, "stale")
+    reopened.reserve(item.id, "audit", "restricted")
+    with pytest.raises(LookupError):
+        reopened.resolve(item.id, 3, selected, "blocked")
+    assert reopened.read(item.id) is None
+    with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        assert db.execute("SELECT reason FROM resolutions").fetchall() == [
+            ("validated against source",)
+        ]

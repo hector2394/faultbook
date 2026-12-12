@@ -295,3 +295,15 @@ def test_retirement_survives_reopen_and_rerun(project: Project, source: Path) ->
     project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id="new")])
     items = _items(Project("sample", home=source.parent))
     assert len(items) == 2 and all(i.retired for i in items)
+
+
+@pytest.mark.parametrize("before,after", [(None, "run"), ("run", None), ("run", "changed")])
+def test_same_row_remapped_id_needs_confirmation(
+    project: Project, source: Path, before: str | None, after: str | None
+) -> None:
+    project.import_file(BATCH, source, lambda _: [replace(ROW, execution_id=before)])
+    summary = project.import_file(
+        replace(BATCH, mapping="new"), source, lambda _: [replace(ROW, execution_id=after)]
+    )
+    assert (summary.new, summary.unresolved) == (0, 1)
+    assert [item.execution_id for item in _items(project)] == [before, after]
