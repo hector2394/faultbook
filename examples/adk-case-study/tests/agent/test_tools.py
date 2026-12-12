@@ -1,0 +1,90 @@
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from agent.tools import AnalystTools
+from dataset.warehouse import Warehouse, open_read_only
+
+
+@pytest.fixture
+def tools(db_path: Path) -> Iterator[AnalystTools]:
+    connection = open_read_only(db_path)
+    yield AnalystTools(Warehouse(connection))
+    connection.close()
+
+
+def test_run_sql_returns_rows(tools: AnalystTools) -> None:
+    result = tools.run_sql("SELECT country, co2 FROM emissions WHERE year = 2021 ORDER BY co2 DESC")
+
+    assert result["columns"] == ["country", "co2"]
+    assert result["rows"][0] == ["World", 37123.9]
+    assert result["row_count"] == 3
+
+
+def test_run_sql_returns_only_json_values(tools: AnalystTools) -> None:
+    result = tools.run_sql("SELECT 1.5 AS ratio, DATE '2024-01-02' AS day, [2.5, 3.5] AS pair")
+
+    assert json.loads(json.dumps(result))["rows"] == [[1.5, "2024-01-02", [2.5, 3.5]]]
+
+
+def test_run_sql_reports_invalid_sql_as_error(tools: AnalystTools) -> None:
+    assert "error" in tools.run_sql("SELEC co2 FROM emissions")
+    assert "error" in tools.run_sql("SELECT no_such_column FROM emissions")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "DROP TABLE emissions",
+        "SELECT 1; DELETE FROM emissions",
+        "SET threads = 1",
+        "SELECT 1; SELECT 2",
+        "SELECT * FROM read_csv('/etc/hosts')",
+    ],
+)
+def test_run_sql_refuses_anything_but_one_read_of_the_tables(
+    tools: AnalystTools, query: str
+) -> None:
+    assert "error" in tools.run_sql(query)
+    assert tools.run_sql("SELECT count(*) FROM emissions")["rows"] == [[4]]
+
+
+def test_run_sql_returns_an_empty_result_as_data(tools: AnalystTools) -> None:
+    result = tools.run_sql("SELECT co2 FROM emissions WHERE country = 'Germny'")
+
+    assert "error" not in result
+    assert result["rows"] == []
+    assert result["row_count"] == 0
+
+
+def test_describe_table_reports_unknown_table(tools: AnalystTools) -> None:
+    assert "error" in tools.describe_table("countries")
+    assert tools.describe_table("emissions")["row_count"] == 4
+
+
+def test_country_series_reports_unknown_indicator(tools: AnalystTools) -> None:
+    assert "error" in tools.get_country_series("Germany", "carbon")
+
+
+def test_country_series_returns_empty_points_for_unknown_country(tools: AnalystTools) -> None:
+    result = tools.get_country_series("Germny", "co2")
+
+    assert "error" not in result
+    assert result["points"] == []
+
+
+def test_country_series_filters_years(tools: AnalystTools) -> None:
+    result = tools.get_country_series("Germany", "co2", start_year=2021)
+
+    assert result["points"] == [{"year": 2021, "value": 677.6}]
+    assert result["unit"] == "million tonnes (Mt)"
+    assert "error" in tools.get_country_series("Germany", "co2", start_year=2022, end_year=2020)
+
+
+def test_search_indicators_matches_every_word(tools: AnalystTools) -> None:
+    names = [i["name"] for i in tools.search_indicators("co2 capita")["indicators"]]
+
+    assert names == ["co2_per_capita"]
+    assert tools.search_indicators("methane")["indicators"] == []

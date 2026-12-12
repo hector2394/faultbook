@@ -1,0 +1,92 @@
+# ADK case study: emissions analyst
+
+An agent built with Google's Agent Development Kit (ADK) that answers questions about CO₂ and greenhouse gas emissions, using four tools over a local DuckDB copy of Our World in Data's CO₂ dataset. A batch runner runs it on a file of questions and saves each run as OpenTelemetry traces and ADK session files, which faultbook's case study imports.
+
+Data: Global Carbon Budget (2026) – processed by Our World in Data, CC BY 4.0, from [owid/co2-data](https://github.com/owid/co2-data) at a pinned commit. The repository holds no data file. `prepare` downloads it, checks its sha256 and drops the five columns built on Energy Institute or EIA data.
+
+## Architecture
+
+![Architecture](assets/architecture.svg)
+
+- **prepare**: downloads the pinned CSV and codebook, checks their sha256 and builds the DuckDB file.
+- **DuckDB file**: the `emissions` and `indicators` tables, opened read-only with file and network access turned off.
+- **Tools**: `search_indicators`, `describe_table`, `run_sql` and `get_country_series`, the agent's only access to the data.
+- **ADK agent**: an `LlmAgent` with the instruction in `prompts/instruction.md`, capped at 12 model calls per question.
+- **Batch runner**: runs each question in a fresh session, a few at a time, and records its trace id and status.
+- **runs/<run-id>/**: OpenTelemetry spans and logs, the ADK session of each question, and the manifest. faultbook imports this folder.
+
+## Example inputs
+
+The two question files are synthetic fixtures for testing the file format and batch runner. They contain placeholder questions and no evaluation results. Running the live agent incurs model charges, including on placeholders. The offline tests below require no cloud credentials.
+
+For a custom file, declare where the questions came from. Use `--input-origin synthetic` for invented questions or `--input-origin organic` for real ones. Only unchanged examples can omit the flag. The manifest, logs and spans record the same origin.
+
+**Privacy:** A live run sends questions to Vertex AI. Sessions and telemetry retain prompts and responses on disk. Use only inputs approved for that service and keep the output private.
+
+## Run locally
+
+Needs [uv](https://docs.astral.sh/uv/), the gcloud CLI and a Google Cloud project with Vertex AI enabled.
+
+```sh
+gcloud auth application-default login
+cp .env.example .env              # then set GOOGLE_CLOUD_PROJECT
+uv sync
+uv run src/main.py prepare        # download the dataset and build data/owid-co2.duckdb
+uv run src/main.py run questions/main.jsonl --limit 3
+uv run src/main.py run questions/main.jsonl
+```
+
+`run` prints the run folder and exits with 1 if any question failed. A failed question is listed with its error in the run's `manifest.json`.
+
+Run folders use the UTC timestamp and the file stem (`YYYYMMDDTHHMMSSZ-<stem>`). If that name is taken, the runner tries `-2`, `-3` and so on. Two runs started in the same second each get their own folder and run ID. Earlier files stay untouched.
+
+## Configuration
+
+| Name | Required | What it does |
+|---|---|---|
+| `GOOGLE_CLOUD_PROJECT` | Yes, for `run` | Project billed for Vertex AI calls, read from the environment or `.env`. |
+| `GOOGLE_CLOUD_LOCATION` | No | Vertex AI location. Defaults to `global`. |
+| `CASE_STUDY_MODEL` | No | Model id. Defaults to `gemini-3.5-flash-lite`. |
+| `--input-origin` | Custom files | `synthetic` or `organic`. |
+| `--limit` | No | Runs the first N questions. Omit it to run all questions. Zero saves a manifest with no outcomes. Negative values are invalid. |
+| `--concurrency` | No | Maximum questions running at once. Must be at least 1. Defaults to 4. |
+
+## Structure
+
+```
+prompts/instruction.md        # the agent's instruction; its sha256 prefix is the prompt version
+questions/main.jsonl          # 200 synthetic format examples
+questions/fresh.jsonl         # 100 additional format examples
+src/main.py                   # entry point: the prepare and run commands
+src/config.py                 # settings read from the environment
+src/dataset/                  # pinned download, database build, read-only queries
+src/agent/                    # the four tools and the ADK agent
+src/tracing/                  # OTLP JSON file export of spans and log records
+src/batch/                    # question files, the batch runner and the run manifest
+tests/                        # offline tests with a scripted model
+runs/<run-id>/                # output, gitignored:
+  spans.otlp.jsonl            #   spans, GenAI semantic conventions 1.44, content included
+  logs.otlp.jsonl             #   log records with prompts and responses
+  sessions/<question-id>.json #   the ADK session of each question
+  manifest.json               #   model, prompt version, ADK version, origin, and each question's trace id and status
+```
+
+Each question line holds an `id`, the `question` and its `dimensions`: question type (lookup, comparison, trend, ranking), entity (country, region, aggregate, misspelled, nonexistent), time (single year, range, out of range, unspecified) and wording (precise, vague).
+
+Both `id` and `question` must contain at least one non-whitespace character. The runner preserves spacing and punctuation. IDs must be unique within the file, including after case folding and Unicode normalization. You can reuse them in later runs.
+
+The runner uses each ID as a session filename. IDs cannot be `.` or `..`, start with a drive prefix such as `C:`, or contain `/`, `\` or a null byte. These restrictions apply only to IDs.
+
+The runner checks the entire file before applying `--limit`, creating a folder or calling the model. A duplicate ID error gives both line numbers without printing the ID or question text.
+
+Tools return `{"error": ...}` for expected failures, an unexpected exception is returned to the model as an error instead of stopping the run, and an empty result comes back as data with `row_count` or `count` 0.
+
+## Tests
+
+```sh
+uv run ruff format --check . && uv run ruff check . && uv run pyright && uv run pytest
+```
+
+## Troubleshooting
+
+`GOOGLE_CLOUD_PROJECT is not set. Copy .env.example to .env and fill it in.`: `run` needs the project that pays for Vertex AI calls. Copy `.env.example` to `.env` and set it.

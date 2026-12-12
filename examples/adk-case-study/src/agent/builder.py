@@ -1,0 +1,38 @@
+import hashlib
+import logging
+from collections.abc import Callable
+from typing import Any
+
+from google.adk.agents import LlmAgent
+from google.adk.models import BaseLlm
+from google.adk.tools import BaseTool, ToolContext
+
+logger = logging.getLogger(__name__)
+
+AGENT_NAME = "owid_analyst"
+_PROMPT_VERSION_LENGTH = 12
+
+
+def build_agent(
+    model: BaseLlm, instruction: str, tools: list[Callable[..., dict[str, Any]]]
+) -> LlmAgent:
+    return LlmAgent(
+        name=AGENT_NAME,
+        description="Answers questions about CO2 and greenhouse gas emissions data.",
+        model=model,
+        instruction=instruction,
+        tools=list(tools),
+        on_tool_error_callback=report_tool_exception,
+    )
+
+
+def report_tool_exception(
+    tool: BaseTool, args: dict[str, Any], tool_context: ToolContext, error: Exception
+) -> dict[str, Any]:
+    # ADK aborts the run on an unhandled tool exception; the case study keeps it in the trace.
+    logger.warning("Tool %s raised %s", tool.name, type(error).__name__)
+    return {"error": f"{type(error).__name__}: {error}"}
+
+
+def prompt_version(instruction: str) -> str:
+    return hashlib.sha256(instruction.encode()).hexdigest()[:_PROMPT_VERSION_LENGTH]

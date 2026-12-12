@@ -1,0 +1,41 @@
+[project]
+name = "adk-case-study"
+version = "0.1.0"
+description = "An ADK agent that answers questions about CO2 emissions data, run in batches to collect traces for faultbook's case study."
+requires-python = ">=3.13"
+dependencies = [
+    "duckdb>=2.0.1",
+    "google-adk==2.16.1",
+    "opentelemetry-exporter-otlp-json-file==0.66b2",
+]
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+# OWID's citation format uses an en dash.
+allowed-confusables = ["–"]
+
+[tool.pyright]
+include = ["src", "tests"]
+extraPaths = ["src"]
+typeCheckingMode = "strict"
+pythonVersion = "3.13"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
