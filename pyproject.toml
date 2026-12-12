@@ -4,6 +4,9 @@ version = "0.0.0"
 description = "Offline statistical checks for automated judges against human labels"
 requires-python = ">=3.12"
 license = "Apache-2.0"
+dependencies = [
+    "pydantic>=2.14.4,<3",
+]
 
 [build-system]
 requires = ["hatchling==1.33.0"]

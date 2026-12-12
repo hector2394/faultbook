@@ -8,6 +8,8 @@ With a 20% miss limit, a judge that caught all 16 failures still has a 95% upper
 
 Pass a batch, a regular file and a reader to [`Project.import_file`](src/faultbook/ingest/project.py). The reader gets a read-only snapshot and yields [records](src/faultbook/ingest/records.py) one fragment at a time. The [synthetic example](scripts/stress_ingest.py) splits each execution across two fragments.
 
+Faultbook uses Pydantic to validate batch metadata before checking for replays. Reader constructors and mapping fingerprints stay the same.
+
 Select the original file directly. Faultbook rejects a symbolic link at the filename and checks the parent directories before opening the file. If you have an expected SHA-256 digest, supply it as `Batch.file_fingerprint` to verify the bytes before parsing.
 
 Use one-based line numbers. Give each fragment on the same line a distinct JSON Pointer. Escape `~` as `~0` and `/` as `~1` inside a path segment. Use string keys in JSON objects, integers for nanosecond timestamps and booleans for truncation flags. A malformed record rejects the whole batch.
@@ -63,7 +65,7 @@ uv run --offline --locked python -m scripts.check_tests
 uv run --offline --locked python scripts/check_package.py
 ```
 
-The test runner calls pytest and requires every collected case to pass once. For a single local test file, use `uv run --offline --locked pytest tests/stats/test_intervals.py`. The package check builds a wheel and source archive directly from the checkout. It checks every archive entry and compares the packaged code, license and source files with the originals. It verifies the SQL migrations and runs the ingest tests in two clean environments outside the checkout, one for the direct wheel and one for the wheel rebuilt from the source archive. Each environment checks the installed package before and after syncing the locked test dependencies offline.
+The test runner calls pytest and requires every collected case to pass once. For a single local test file, use `uv run --offline --locked pytest tests/stats/test_intervals.py`. The package check installs the locked runtime dependencies in each test environment. It builds a wheel and source archive directly from the checkout. It checks every archive entry and compares the packaged code, license and source files with the originals. It verifies the SQL migrations and runs the ingest tests in two clean environments outside the checkout, one for the direct wheel and one for the wheel rebuilt from the source archive. Each environment checks the installed package before and after syncing the locked test dependencies offline.
 
 [CI](.github/workflows/ci.yml) runs the full Python suite on 3.12 and 3.15. Run `actionlint .github/workflows/ci.yml` to check workflow syntax locally. The `required` job checks both test runs, the package installs and the separate ADK results. A rerun can help diagnose a failure. The gate requires a first-attempt pass and rejects malformed job results. The Python suite checks coverage separately for a random sample and a fixed batch with ten failures.
 

@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Literal, get_args
 
+from pydantic import with_config
+
 type Json = bool | int | float | str | list[Json] | dict[str, Json] | None
 type Identity = str | int
 type Split = Literal["development", "test", "audit"]
@@ -44,6 +46,9 @@ def fingerprint(value: Json) -> str:
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
 
+@with_config(
+    strict=True, revalidate_instances="always", allow_inf_nan=False, hide_input_in_errors=True
+)
 @dataclass(frozen=True)
 class Batch:
     source: str

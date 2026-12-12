@@ -3,12 +3,16 @@ from collections.abc import Callable, Iterable, Iterator
 from io import BufferedReader
 from pathlib import Path
 
+from pydantic import TypeAdapter
+
 from faultbook.ingest import evidence, identity, policy
 from faultbook.ingest.errors import ImportRejected as ImportRejected
 from faultbook.ingest.raw import publish, snapshot_file, sync_directory
-from faultbook.ingest.records import SPLITS, Batch, Record, canonical
+from faultbook.ingest.records import Batch, Record, canonical
 from faultbook.ingest.remapping import remap_groups
 from faultbook.ingest.summary import Summary, summarize
+
+_PROVENANCE = TypeAdapter(Batch)
 
 type Reader = Callable[[Path], Iterable[Record]]
 
@@ -21,6 +25,9 @@ def import_batch(
     batch: Batch,
     read: Reader,
 ) -> Summary:
+    batch = _PROVENANCE.validate_python(batch, strict=True)
+    if not batch.source.strip() or not batch.adapter.strip():
+        raise ImportRejected("Missing source or adapter")
     with snapshot_file(source, raw) as (snapshot, digest):
         if batch.file_fingerprint is not None and batch.file_fingerprint != digest:
             raise ImportRejected("Unexpected file fingerprint")
@@ -43,19 +50,7 @@ def _ingest(
     identity.flag_anonymous_matches(db, batch_id)
 
 
-def _validate_batch(batch: Batch) -> None:
-    if any(type(value) is not str or not value.strip() for value in (batch.source, batch.adapter)):
-        raise ImportRejected("Missing source or adapter")
-    if type(batch.versions) is not dict or (
-        batch.origin is not None and type(batch.origin) is not str
-    ):
-        raise ImportRejected("Invalid provenance")
-    if batch.split not in SPLITS:
-        raise ImportRejected("Invalid split")
-
-
 def _batch(db: sqlite3.Connection, batch: Batch, filename: str, digest: str) -> tuple[int, bool]:
-    _validate_batch(batch)
     existing = db.execute(
         """SELECT id FROM batches WHERE source = ? AND file_fingerprint = ?
            AND mapping_fingerprint = ?""",
