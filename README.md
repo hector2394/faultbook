@@ -87,7 +87,7 @@ The internal [OTLP reader](src/faultbook/ingest/otlp/reader.py) reads span and l
 
 The adapter keeps original messages, tool arguments, results and metadata for local storage. Exports can contain personal data or secrets. Check the contents before importing or sharing them.
 
-The reader checks the [envelope size](src/faultbook/ingest/otlp/stream.py#L9) and the [cost of repeating metadata for each observation](src/faultbook/ingest/otlp/reader.py#L19) before handing a scope to storage. Split large batches into smaller envelopes if either limit is exceeded. [Trace limits](src/faultbook/ingest/otlp/summary.py#L25-L26) apply across files when building a summary.
+The reader checks [envelope size](src/faultbook/ingest/otlp/stream.py#L9) and [record count](src/faultbook/ingest/otlp/reader.py#L20) before emitting a record. Every span and log counts, including empty entries. It also limits [repeated metadata](src/faultbook/ingest/otlp/reader.py#L19) across scopes. Split large batches into smaller envelopes if a limit is exceeded. [Trace limits](src/faultbook/ingest/otlp/summary.py#L25-L26) apply across files when building a summary.
 
 Run `uv run --offline --locked pytest tests/ingest/otlp` to try the synthetic examples.
 

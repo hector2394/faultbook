@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from typing import BinaryIO, cast
 
 from faultbook.ingest.otlp.stream import OtlpError, documents
@@ -8,22 +9,30 @@ ENVELOPES = (
 )
 
 
-def _has_array(parent: object, key: str, *children: str) -> bool:
+def _array_counts(parent: object, path: str, key: str, *children: str) -> Iterator[tuple[str, int]]:
     if not isinstance(parent, dict):
-        return False
+        return
     values = cast(dict[str, object], parent).get(key)
     if not isinstance(values, list):
-        return False
-    if not values or not children:
-        return True
-    return any(
-        _has_array(child, children[0], *children[1:]) for child in cast(list[object], values)
-    )
+        return
+    array = cast(list[object], values)
+    pointer = f"{path}/{key}"
+    if not array or not children:
+        yield pointer, len(array)
+        return
+    for index, child in enumerate(array):
+        yield from _array_counts(child, f"{pointer}/{index}", children[0], *children[1:])
+
+
+def record_counts(record: object) -> Iterator[tuple[str, int]]:
+    """Inspect array lengths only. The reader validates individual records in file order."""
+    for keys in ENVELOPES:
+        yield from _array_counts(record, "", *keys)
 
 
 def is_otlp(record: object) -> bool:
     """Check all three array levels, accepting empty batches at any level."""
-    return any(_has_array(record, *keys) for keys in ENVELOPES)
+    return next(record_counts(record), None) is not None
 
 
 def probe(stream: BinaryIO) -> bool:

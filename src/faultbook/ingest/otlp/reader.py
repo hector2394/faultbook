@@ -2,7 +2,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from string import hexdigits
 
-from faultbook.ingest.otlp.recognition import ENVELOPES
+from faultbook.ingest.otlp.recognition import ENVELOPES, record_counts
 from faultbook.ingest.otlp.stream import MAX_ENVELOPE_BYTES, Document, documents
 from faultbook.ingest.otlp.stream import OtlpError as OtlpError
 from faultbook.ingest.otlp.values import (
@@ -17,6 +17,7 @@ from faultbook.ingest.otlp.values import (
 )
 
 MAX_CONTEXT_EXPANSION = 16
+MAX_ENVELOPE_RECORDS = 50_000
 
 
 @dataclass(frozen=True)
@@ -204,11 +205,20 @@ class _Envelope:
                 raise OtlpError(self.line, path) from None
 
 
+def _check_envelope(document: Document) -> None:
+    fields = document.value
+    if not isinstance(fields, dict) or not any(key in fields for key, _, _ in ENVELOPES):
+        raise OtlpError(document.line)
+    remaining = MAX_ENVELOPE_RECORDS
+    for pointer, count in record_counts(fields):
+        remaining -= count
+        if remaining < 0:
+            raise OtlpError(document.line, pointer, reason="OTLP envelope exceeds record limit")
+
+
 def read_fragments(lines: Iterable[bytes | str], *, source: str) -> Iterator[Fragment]:
     for document in documents(lines):
-        fields = document.value
-        if not isinstance(fields, dict) or not any(key in fields for key, _, _ in ENVELOPES):
-            raise OtlpError(document.line)
+        _check_envelope(document)
         try:
             envelope = _Envelope(document, source)
         except (ValueError, RecursionError, OverflowError):
