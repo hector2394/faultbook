@@ -46,7 +46,11 @@ Use `project.exposures(item.id)` to check the revision and decisions associated 
 
 ### Import visibility
 
-The project owner can use `import_file` to see the summary. A trusted adapter accepting files from someone else should use `project.submit_file(batch, path, read)`, which returns no counts or replay status. Keep the project, reader callback, paths and detailed diagnostics under the owner's control. This local Python interface assumes a trusted process.
+Use `project.import_file(batch, path, read)` for owner imports, including enrichment, remapping and retries. Only the owner should see the summary.
+
+For delegated uploads, the trusted adapter chooses the source name, reader and file path. Give each submitter a separate source name. Call `project.submit_file(batch, path, read)` and acknowledge receipt only. The method returns `None` for both accepted and rejected imports. The private `submissions` table records the outcome. Keep database access, diagnostics and timing private.
+
+A submission can assemble a new execution from several fragments in the same file. If any row matches an existing execution or input group, or the file bytes were imported before, faultbook rejects the entire submission. The owner can review the file and import it directly. This local interface assumes a trusted process.
 
 The summary reports new, unchanged, enriched, conflicting and unresolved counts for development items only. These counts can overlap. For example, a new run without an input ID still needs review. Reserved items contribute only to the restricted count. The replay flag describes the file and mapping.
 

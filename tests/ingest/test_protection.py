@@ -157,3 +157,55 @@ def test_submission_does_not_disclose_membership_or_replay(project: Project, sou
         assert project.submit_file(BATCH, source, lambda _, row=row: [row]) is None
     assert project.development_ids() == (2,)
     assert project.read(1) is None
+
+
+def test_submission_acknowledges_partial_records_uniformly(project: Project, source: Path) -> None:
+    project.import_file(replace(BATCH, split="test"), source, lambda _: [ROW])
+    for key in ("a", "missing"):
+        source.write_text(key)
+        partial = replace(ROW, execution_id=key, outcome=None)
+        assert project.submit_file(BATCH, source, lambda _, row=partial: [row]) is None
+    with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        assert db.execute("SELECT count(*) FROM fragments").fetchone() == (1,)
+
+
+def test_submission_cannot_bridge_or_extend_prior_groups(project: Project, source: Path) -> None:
+    project.import_file(replace(BATCH, split="audit"), source, lambda _: [ROW])
+    source.write_text("visible")
+    project.import_file(BATCH, source, lambda _: [OTHER])
+    for index, row in enumerate(
+        (
+            replace(OTHER, execution_id="a"),
+            replace(MOVED, input_id="a"),
+            replace(MOVED, input="one"),
+        )
+    ):
+        source.write_text(str(index))
+        assert project.submit_file(BATCH, source, lambda _, row=row: [row]) is None
+    assert project.development_ids() == (2,)
+    with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        assert db.execute("SELECT count(*) FROM fragments").fetchone() == (2,)
+        assert db.execute("SELECT count(*) FROM input_groups").fetchone() == (2,)
+
+
+def test_submission_keeps_new_fragments_atomic_and_outcomes_private(
+    project: Project, source: Path
+) -> None:
+    partial = replace(ROW, outcome=None)
+    answer = Record(Location(2), ROW.execution_id, outcome=ROW.outcome)
+    assert project.submit_file(BATCH, source, lambda _: [partial, answer]) is None
+    assert project.development_ids() == (1,)
+    assert project.submit_file(replace(BATCH, mapping="changed"), source, lambda _: [OTHER]) is None
+    source.write_text("late collision")
+    assert project.submit_file(BATCH, source, lambda _: [OTHER, ROW]) is None
+    assert project.development_ids() == (1,)
+    assert project.submit_file(BATCH, source, lambda _: []) is None
+    with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        assert db.execute("SELECT accepted FROM submissions ORDER BY id").fetchall() == [
+            (1,),
+            (0,),
+            (0,),
+            (0,),
+        ]
+        assert db.execute("SELECT count(*) FROM fragments").fetchone() == (2,)
+    assert project.import_file(BATCH, source, lambda _: [OTHER, ROW]).new == 1
