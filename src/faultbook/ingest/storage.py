@@ -197,7 +197,9 @@ def _summary(db: sqlite3.Connection, batch: int, replay: bool) -> Summary:
             SELECT CASE WHEN split != 'development' THEN 'restricted'
                         WHEN ? OR revision < ? THEN 'unchanged'
                         WHEN conflicting THEN 'conflicting'
-                        WHEN created = ? THEN 'new' ELSE 'enriched' END AS status,
+                        WHEN created < ? THEN 'enriched'
+                        WHEN execution_id IS NULL AND ambiguous THEN 'pending'
+                        ELSE 'new' END AS status,
                    CASE WHEN split = 'development'
                         THEN provisional OR ambiguous OR conflicting END AS unresolved
             FROM item_state WHERE id IN (SELECT item_id FROM fragments WHERE batch_id = ?)

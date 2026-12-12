@@ -127,6 +127,17 @@ def test_restricted_replay_only_reports_the_file_and_restricted_count(
     assert replay == Summary(0, 0, 0, 0, 0, 1, True)
 
 
+def test_possible_anonymous_match_stays_out_of_reserved_diagnostics(
+    project: Project, source: Path
+) -> None:
+    anonymous = replace(ROW, execution_id=None, input_id=None)
+    project.import_file(replace(BATCH, split="test"), source, lambda _: [anonymous])
+    source.write_bytes(b"overlapping file")
+    result = project.import_file(BATCH, source, lambda _: [anonymous])
+    assert result == Summary(0, 0, 0, 0, 0, 1, False)
+    assert project.development_ids() == ()
+
+
 def test_same_input_across_independent_lines_still_shares_reservation(
     project: Project, source: Path
 ) -> None:
