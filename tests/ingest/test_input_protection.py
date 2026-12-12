@@ -94,8 +94,9 @@ def test_different_system_context_stays_independent(project: Project, source: Pa
     ],
 )
 @pytest.mark.parametrize("messages", [PROMPT, HISTORY])
+@pytest.mark.parametrize("version", [9, 10])
 def test_upgrade_protects_existing_message_evidence_before_a_read(
-    tmp_path: Path, field: str, messages: list[Json]
+    tmp_path: Path, field: str, messages: list[Json], version: int
 ) -> None:
     workspace = tmp_path / "legacy"
     workspace.mkdir(mode=0o700)
@@ -103,7 +104,7 @@ def test_upgrade_protects_existing_message_evidence_before_a_read(
     db_path.touch(mode=0o600)
     migrations = files("faultbook.ingest").joinpath("migrations")
     with closing(sqlite3.connect(db_path)) as db:
-        for name in MIGRATIONS[:9]:
+        for name in MIGRATIONS[:version]:
             db.executescript(migrations.joinpath(name).read_text(encoding="utf-8"))
         db.executescript("""
             INSERT INTO batches VALUES
@@ -113,17 +114,23 @@ def test_upgrade_protects_existing_message_evidence_before_a_read(
             INSERT INTO input_groups VALUES (1,'audit',0,0,0,1),(2,'development',0,0,0,2);
             INSERT INTO items VALUES (1,1,'app','1',NULL),(2,2,'api','2',NULL);
             INSERT INTO fragments VALUES (1,1,1,1,''),(2,2,2,1,'');
-            PRAGMA user_version=9;
+
         """)
         from faultbook.ingest.records import fingerprint
 
+        db.execute(f"PRAGMA user_version={version}")
+        reserved = PROMPT
+        if version == 10:
+            system: Json = {"role": "system", "parts": [{"type": "text", "content": "North"}]}
+            reserved = [system, *PROMPT]
+            messages = [{"role": "system", "content": "North"}, *messages]
         part: Json = {"kind": "messages", "value": messages, "truncated": False}
         db.execute(
             "INSERT INTO facts VALUES (1,1,?,?,?,1),(2,2,?,?,?,2)",
             (
                 '["input"]',
-                canonical(PROMPT),
-                fingerprint(PROMPT),
+                canonical(reserved),
+                fingerprint(reserved),
                 field,
                 canonical(part),
                 fingerprint(part),

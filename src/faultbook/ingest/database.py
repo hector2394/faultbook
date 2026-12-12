@@ -21,6 +21,7 @@ MIGRATIONS = (
     "008_review_scope.sql",
     "009_input_review.sql",
     "010_input_protection.sql",
+    "011_system_text.sql",
 )
 
 
@@ -84,7 +85,7 @@ def _migrate(db: sqlite3.Connection) -> None:
             _backfill_v3(db)
         if number == 9:
             replays.withdraw_invalid(db)
-        if number == 10:
+        if number == 11:
             input_protection.link_inputs(db)
         db.execute(f"PRAGMA user_version = {number}")
 

@@ -4,11 +4,12 @@ import json
 import sqlite3
 from collections.abc import Iterator
 
+from faultbook.ingest.messages import system_text
 from faultbook.ingest.policy import share_policy
 from faultbook.ingest.records import Json, fingerprint
 
 _INPUTS = """
-    SELECT item_id,field,CASE WHEN field='["input"]' THEN digest ELSE value END
+    SELECT item_id,field,value
     FROM facts WHERE (field='["input"]' OR field GLOB '*"parts","gen_ai.input.messages"]')
 """
 
@@ -22,15 +23,23 @@ def _starts_history(message: dict[str, Json]) -> bool:
     )
 
 
+def _request_keys(value: Json) -> Iterator[str]:
+    yield fingerprint(value)
+    if isinstance(value, list):
+        normalized = [system_text(message) for message in value]
+        if normalized != value:
+            yield fingerprint(normalized)
+
+
 def _digests(field: str, content: str) -> Iterator[str]:
     if field == '["input"]':
-        yield content
+        yield from _request_keys(json.loads(content))
         return
     part = json.loads(content)
     if part["kind"] != "messages":
         return
     messages: Json = part["value"]
-    yield fingerprint(messages)
+    yield from _request_keys(messages)
     if not isinstance(messages, list):
         return
     # A later call can repeat the entire initial request before the first tool exchange.
@@ -40,7 +49,7 @@ def _digests(field: str, content: str) -> Iterator[str]:
             return
         if _starts_history(message):
             if has_user:
-                yield fingerprint(messages[:index])
+                yield from _request_keys(messages[:index])
             return
         if message.get("role") == "user":
             has_user = True

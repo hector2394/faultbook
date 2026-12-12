@@ -62,6 +62,8 @@ A submission can assemble a new execution from several fragments in the same fil
 
 The summary reports new, unchanged, enriched, conflicting and unresolved counts for development items only. These counts can overlap. For example, a new run without an input ID still needs review. Reserved items contribute only to the restricted count. The replay flag describes the file and mapping.
 
+Migration 011 rechecks existing reservations before the first read. A plain system message and its single text part share a reservation across JSONL and OTLP. Original evidence and execution IDs stay separate.
+
 Ordinary reads show development items only. Reading one records exposure. Possible matches inherit the strictest split, with audit taking precedence over test. If a changed fragment has no clear match, the restriction can cover the whole line or file, including unrelated items. Their evidence stays separate. Faultbook never reuses a merged group ID. A later link to an exposed development input retires the reserved group from independent use. Each group records an inherited retirement in its history.
 
 ## Run the checks

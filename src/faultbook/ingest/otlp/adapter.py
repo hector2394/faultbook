@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Protocol
 
+from faultbook.ingest.messages import system_text
 from faultbook.ingest.otlp.genai import (
     USAGE,
     Operation,
@@ -137,23 +138,12 @@ def _system_prefix(instructions: Value) -> list[Value]:
     return [{"role": "system", field: instructions}]
 
 
-def _system_text(message: Value) -> Value:
-    # Only collapse a plain text part. Extra fields can distinguish two requests.
-    match message:
-        case {"role": "system", "parts": [{"type": "text", "content": str(text)} as part]} if (
-            len(message) == 2 and len(part) == 2
-        ):
-            return {"role": "system", "content": text}
-        case _:
-            return message
-
-
 def _with_system_context(row: Fragment) -> Fragment:
     messages = row.attributes.get(INPUT)
     if not isinstance(messages, list) or not messages:
         return row
     prefix = _system_prefix(row.attributes.get("gen_ai.system_instructions"))
-    request = [_system_text(message) for message in (*prefix, *messages)]
+    request = [system_text(message) for message in (*prefix, *messages)]
     return replace(row, attributes={**row.attributes, INPUT: request})
 
 

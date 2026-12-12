@@ -277,3 +277,35 @@ def test_an_audit_row_protects_the_matching_trace_even_if_only_a_log_has_input(
             assert not workspace.development_ids()
     reopened = project.Project("combined", home=tmp_path)
     assert not reopened.development_ids() and reopened.read(2) is None
+
+
+@pytest.mark.parametrize("audit_first", [False, True])
+@pytest.mark.parametrize("instruction", ["North", "South"])
+def test_system_text_across_formats(tmp_path: Path, audit_first: bool, instruction: str) -> None:
+    from faultbook.ingest.otlp.adapter import reader
+
+    workspace = project.Project("combined", home=tmp_path)
+    source = tmp_path / "synthetic.jsonl"
+    user: records.Json = {"role": "user", "content": "Which meter?"}
+    system: records.Json = {"role": "system", "parts": [{"type": "text", "content": "North"}]}
+    row: dict[str, records.Json] = {"q": [system, user], "a": "South"}
+    mapping = confirm_mapping(row, {"input": "/q", "response": "/a", "response_confirmed": True})
+    batch = records.Batch("sample", ADAPTER, mapping.to_dict(), split="audit")
+    log = {
+        "traceId": "ab" * 16,
+        "spanId": "cd" * 8,
+        "attributes": [
+            {"key": "gen_ai.system_instructions", "value": {"stringValue": instruction}},
+            {"key": "gen_ai.input.messages", "value": {"stringValue": json.dumps([user])}},
+        ],
+    }
+    export = {"resourceLogs": [{"scopeLogs": [{"logRecords": [log]}]}]}
+    audit = batch, json.dumps(row), file_reader(batch)
+    dev = records.Batch("api", "otlp"), json.dumps(export), reader(records, source="api")
+    for plan, content, read in (audit, dev) if audit_first else (dev, audit):
+        source.write_text(content, encoding="utf-8")
+        workspace.import_file(plan, source, read)
+    reopened = project.Project("combined", home=tmp_path)
+    assert len(reopened.development_ids()) == int(instruction != "North")
+    if instruction == "North":
+        assert reopened.read(1) is None and reopened.read(2) is None
