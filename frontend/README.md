@@ -40,18 +40,21 @@ Open a conflict and choose **Resolve conflict**. Select a mapping version or OTL
 
 ### Review a reused input ID
 
-1. In a fresh tab, import `meters.jsonl` with `/messages` as **Input**. Keep the default ID fields.
-2. Choose `extended.jsonl` under the same source. Select `/messages/1/content` as **Input**, keep **Input ID** and unmap **Execution ID**. Confirm the changed fields and choose **Separate execution** for each match.
+1. In a fresh tab, choose `meters.jsonl`. Keep `/messages` as **Input** and the default ID fields. Select `/result/text` as **Actual response** and confirm it. Choose **Validate full file**, **Simulate import** and **View items**.
+2. Choose `extended.jsonl` under the same source. Select `/messages/1/content` as **Input**, keep **Input ID** and unmap **Execution ID**. Review the changed fields and confirm the actual response again. Validate the file and choose **Separate execution** for each match.
 3. The summary shows three new runs. Six executions need input ID review because the earlier three include system context. The warning counts affected runs across Items. The four import totals describe the current batch.
-4. Filter by **Input ID conflict** and search for `North Pier`. Open a run and use **Compare with** to inspect the other input. Runs with disputed IDs stay outside input groups. Correct the mapping and select the intended version to restore grouping when the inputs agree. Each execution keeps its own link.
+4. Filter by **Input ID conflict** and search for `North Pier`. Open a run and use **Compare with** to inspect the other input. If the comparison opens a run outside the filter, **Back to items** restores focus to the last visible run.
+5. Reimport `meters.jsonl` with `/messages/1/content` and restore **Execution ID** to `/run~1id~0`. All six runs stay outside input groups while three mapping conflicts remain open. On the first original run, select `rows · v3` and record a reason. The matching pair now shares an input group. Four runs still need review.
 
 ### Open an evidence link
 
 The list lives at `#/items` and the wizard at `#/import`. A trace link uses `#/items/{execution}` with an optional `/steps/{step}`. Each ID is URL-encoded separately. For example, after importing spans from `grid`, open `#/items/grid%2Frun-001/steps/span-read-2`. On reload the same URL shows **Example unavailable** because the tab has lost its simulated executions.
 
-A disputed JSONL execution opens **Compare mappings**. Selecting a version adds `/versions/{number}` before the optional step. Earlier step links still open the original evidence. An unknown version or a missing step in the requested version shows **Example unavailable** and keeps the URL intact.
+An original step link keeps the evidence from the first import. For example, import `meters.jsonl` with **Reference** unmapped. Save the first run's tool link, then reimport with **Reference** set to `/output`. The saved link still shows the original call without the reference. Choose **View latest mapping** to see the added field. Adding a field alone counts as enrichment.
 
-After importing `spans.jsonl` and `logs.jsonl` from `grid`, open `grid/run-003`. Choose **Inspect logs** or **Inspect spans** to open that batch’s answer and tool evidence. The link `#/items/grid%2Frun-003/batches/logs/steps/span-read-1` stays on the log result even if the decision favors spans. **Compare answers** returns to the available versions. Unknown batches and steps keep the URL and show **Example unavailable**.
+A disputed JSONL execution opens **Compare mappings**. Selecting a version adds `/versions/{number}` before the optional step. An unknown version or a missing step in the requested version shows **Example unavailable** and keeps the URL intact.
+
+After importing `spans.jsonl` and `logs.jsonl` from `grid`, open `grid/run-002`. The logs report a cost. Choose **View spans** to see the original run with unknown cost. Open `grid/run-003` and choose **Inspect logs** or **Inspect spans** to compare conflicting answers. The link `#/items/grid%2Frun-003/batches/logs/steps/span-read-1` stays on the log result even if the decision favors spans. **Compare answers** returns to the available versions. Unknown batches and steps keep the URL and show **Example unavailable**.
 
 ## Connect the importer
 
@@ -61,7 +64,7 @@ The adapter exposes `preview`, `validate` and `confirm`. In the simulation, only
 
 - The server must clear previews and record exposure before returning development fields, even if the user later cancels. Omit restricted records and unreleased predictions from every response. A reserved preview needs only totals. Keep paths and line diagnostics out of reserved errors.
 - Send confirmed JSON Pointers with the source and sampling role. The two development choices represent different selection methods. Acknowledging changed fields leaves them private. Save mappings by source and version only after success.
-- Return possible matches with safe candidate IDs. Require a decision per ambiguous row before combining runs or counting new ones. Compare mapped evidence again after a correction. Keep earlier versions, their sources and sampling roles available for review. Record the chosen evidence and reason against the reviewed revision.
+- Return possible matches with safe candidate IDs. Require a decision per ambiguous row before combining runs or counting new ones. Retain the original evidence for each mapping and OTLP batch, including enrichment. Check all unresolved versions for reused input IDs within a source. Once a user records a decision, use the chosen version for grouping. Preserve the reason with the decision.
 - Resolve replay identity, input grouping across sources and reservations on the server. Each example in [the simulation](src/ingest/staging.ts) represents one fixed file. Its row positions apply only to that file and source. Replace the fixture's input keys and in-memory replay history with cleared group IDs and safe summaries.
 - Replace the simulated delay with job status and cancellation. Refresh Items only after the server confirms the whole batch. Keep failed responses, missing results, empty rows and truncated returns distinct.
 
@@ -103,6 +106,7 @@ npm run test:browser
 | Source-specific mappings, large IDs, cancellation and synthetic stress cases | [Fixture adapter](tests/ingest/fixture.test.ts) |
 | Replay order, disputed mappings, role history and old evidence links | [Replay tests](tests/ingest/replay.test.ts) and [browser walkthrough](tests/browser/replay.spec.ts) |
 | Same-file corrections, reserved replay, shared inputs and conflict decisions | [Identity tests](tests/ingest/identity.test.ts) and [decision walkthrough](tests/browser/decisions.spec.ts) |
+| Comparing runs outside a filter and correcting one disputed pair | [Input review walkthrough](tests/browser/inputReview.spec.ts) |
 | OTLP batch links, changed tool evidence and confirmation | [Version tests](tests/ingest/versions.test.ts) |
 | Invalid routes and missing records | [Route tests](tests/ingest/navigation.test.ts) |
 | JSONL mapping, retry, cancellation and reserved summaries | [Import walkthrough](tests/browser/import.spec.ts) |
