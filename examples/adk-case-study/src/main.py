@@ -6,13 +6,13 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from google.adk.models import BaseLlm, Gemini
-from google.genai import Client, types
+from google.adk.models import BaseLlm
 
 from _workspace import WorkspaceError
+from batch.composition import build_gemini
+from batch.composition import run_batch as run_batch
 from batch.questions import QuestionFileError
 from batch.workflow import BatchRequest as BatchRequest
-from batch.workflow import run_batch as run_batch
 from batch.workflow import utc_now as utc_now
 from batch.workflow import validate_run_options
 from config import Settings, load_settings
@@ -24,26 +24,6 @@ from dataset.source import (
 )
 
 DEFAULT_CONCURRENCY = 4
-_REQUEST_TIMEOUT_MS = 60_000
-_RETRY_ATTEMPTS = 4
-
-
-def build_gemini(settings: Settings) -> Gemini:
-    if settings.google_cloud_project is None:
-        raise SystemExit(
-            "GOOGLE_CLOUD_PROJECT is not set. Copy .env.example to .env and fill it in."
-        )
-    http_options = types.HttpOptions(
-        timeout=_REQUEST_TIMEOUT_MS,
-        retry_options=types.HttpRetryOptions(attempts=_RETRY_ATTEMPTS),
-    )
-    client = Client(
-        enterprise=True,
-        project=settings.google_cloud_project,
-        location=settings.google_cloud_location,
-        http_options=http_options,
-    )
-    return Gemini(model=settings.model, client=client)
 
 
 def prepare(settings: Settings) -> None:
