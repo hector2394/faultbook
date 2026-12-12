@@ -17,6 +17,7 @@ function ImportLink() {
 function Filters({ state }: { state: ItemsState }) {
   const {
     filters,
+    groups,
     filter,
     clear,
     workspace: { items },
@@ -25,7 +26,13 @@ function Filters({ state }: { state: ItemsState }) {
     ['batch', 'batches', items.flatMap((item) => item.batches)],
     ['outcome', 'outcomes', items.map((item) => item.outcome)],
     ['mode', 'modes', items.flatMap((item) => item.modes)],
-    ['signal', 'signals', items.flatMap(itemSignals)],
+    [
+      'signal',
+      'signals',
+      items.flatMap((item) =>
+        itemSignals(item, groups).concat(item.resolution ? ['Conflict'] : []),
+      ),
+    ],
   ] as const
   return (
     <div className="flex flex-wrap items-center gap-2">

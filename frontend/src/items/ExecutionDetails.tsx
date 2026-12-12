@@ -1,4 +1,5 @@
 import type { Item } from '@/ingest/display'
+import type { InputGroup } from './inputs'
 
 function sampling(item: Item) {
   return item.batches
@@ -11,13 +12,17 @@ function sampling(item: Item) {
     .join('\n')
 }
 
-export function ExecutionDetails({ item }: { item: Item }) {
+export function ExecutionDetails({ item, group }: { item: Item; group?: InputGroup }) {
   return (
     <div className="border-b pb-4">
       <h2>Execution details</h2>
       <dl className="mt-3 space-y-2 text-[13px]">
         {Object.entries({
           'Input ID': item.trace.inputId,
+          'Shared input':
+            group && group.sources.size > 1
+              ? group.runs + ' runs across ' + group.sources.size + ' sources'
+              : undefined,
           Source: item.source,
           'Batch · role': sampling(item),
           Metadata: item.metadata,

@@ -3,8 +3,18 @@ import { Button } from '@/components/ui/button'
 import { evidenceVersions, type Item } from '@/ingest/display'
 import { itemLink } from '@/layout/navigation'
 import { CodeBlock } from '@/trace/ToolDetails'
+import { ConflictDecision } from './ConflictDecision'
+import { selectedVersion } from './inputs'
+import type { ItemsState } from './useItems'
 
-export function MappingComparison({ item }: { item: Item }) {
+export function MappingComparison({
+  item,
+  resolve,
+}: {
+  item: Item
+  resolve: ItemsState['resolve']
+}) {
+  const selected = selectedVersion(item)
   return (
     <section
       className="page w-full space-y-5 overflow-y-auto"
@@ -14,12 +24,17 @@ export function MappingComparison({ item }: { item: Item }) {
     >
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-xl">Compare mappings</h2>
-        <span className="badge warn">Unresolved</span>
+        {selected ? (
+          <span className="badge good">Resolved</span>
+        ) : (
+          <span className="badge warn">Unresolved</span>
+        )}
       </div>
       <p className="text-body">
-        These mappings describe the same execution. Inspect any version without resolving the
-        conflict.
+        These mappings describe the same execution. Compare the inputs and tool calls before
+        choosing which evidence to use.
       </p>
+      <ConflictDecision item={item} resolve={resolve} />
       <div className="grid gap-4 md:grid-cols-2">
         {evidenceVersions(item).map(({ projection, trace, reference, error, metadata }) => {
           if (!projection) return null
@@ -30,7 +45,12 @@ export function MappingComparison({ item }: { item: Item }) {
               className="panel flex min-w-0 flex-col gap-4 bg-panel p-4 sm:p-5"
             >
               <h3 className="font-mono text-sm">
-                {batch} · v{version}
+                <span>
+                  {batch} · v{version}
+                </span>
+                {selected?.projection?.version === version && (
+                  <span className="badge good ml-2 font-sans">Selected</span>
+                )}
               </h3>
               <dl className="flex-1 space-y-3 border-t pt-3 text-[13px]">
                 {Object.entries({

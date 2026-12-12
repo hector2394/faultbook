@@ -7,26 +7,17 @@ import type { Item } from '@/ingest/display'
 import { itemLink } from '@/layout/navigation'
 import { canUseShortcut, moveBy } from '@/layout/keys'
 import { itemSignals, type ItemsState } from './useItems'
+import { inputSummary, type InputGroup } from './inputs'
 
 const pageSize = 25
 
-function inputSummary({ trace, revisions }: Item) {
-  const changed = revisions?.some(({ evidence }) => evidence.trace.question !== trace.question)
-  const disputed =
-    changed || revisions?.some(({ evidence }) => evidence.trace.inputId !== trace.inputId)
-  return {
-    question: changed ? 'Conflicting inputs' : trace.question,
-    group: disputed ? undefined : trace.inputId,
-  }
-}
-
-function columns(groups: Map<string, number>): ColumnDef<Item>[] {
+function columns(groups: Map<string, InputGroup>): ColumnDef<Item>[] {
   return [
     {
       header: 'Input',
       cell: ({ row: { original: item } }) => {
         const { question, group } = inputSummary(item)
-        const count = group ? (groups.get(group) ?? 0) : 0
+        const count = group ? (groups.get(group)?.runs ?? 0) : 0
         return (
           <a
             className="block rounded-sm font-medium hover:text-link"
@@ -47,7 +38,7 @@ function columns(groups: Map<string, number>): ColumnDef<Item>[] {
     {
       header: 'Signals',
       cell: ({ row: { original: item } }) => {
-        const signals = itemSignals(item)
+        const signals = itemSignals(item, groups)
         if (!signals.length) return 'None'
         return (
           <div className="flex flex-wrap gap-1">
@@ -55,7 +46,11 @@ function columns(groups: Map<string, number>): ColumnDef<Item>[] {
               <span
                 className={cn(
                   'badge whitespace-normal',
-                  signal === 'Tool error' || signal === 'Conflict' ? 'bad' : 'warn',
+                  signal === 'Resolved conflict'
+                    ? 'good'
+                    : signal === 'Tool error' || signal === 'Conflict'
+                      ? 'bad'
+                      : 'warn',
                 )}
                 key={signal}
               >
@@ -74,14 +69,7 @@ export function ItemTable({ state }: { state: ItemsState }) {
   const selection = filtered.findIndex((item) => item.trace.id === selected)
   const start = Math.floor(Math.max(selection, 0) / pageSize) * pageSize
   const data = useMemo(() => filtered.slice(start, start + pageSize), [filtered, start])
-  const definitions = useMemo(() => {
-    const groups = new Map<string, number>()
-    for (const item of state.workspace.items) {
-      const { group } = inputSummary(item)
-      if (group) groups.set(group, (groups.get(group) ?? 0) + 1)
-    }
-    return columns(groups)
-  }, [state.workspace.items])
+  const definitions = useMemo(() => columns(state.groups), [state.groups])
   const table = useReactTable({
     data,
     columns: definitions,
