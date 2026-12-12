@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from google.adk.agents import RunConfig
@@ -31,12 +31,14 @@ class QuestionRunner:
         tracer: trace.Tracer,
         run_id: str,
         sessions_dir: Path,
+        serialize: Callable[[Session], str],
     ) -> None:
         self._runner = runner
         self._session_service = session_service
         self._run_config = run_config
         self._tracer = tracer
         self._run_id = run_id
+        self._serialize = serialize
         self._sessions_dir = sessions_dir
 
     async def run_all(self, questions: list[Question], concurrency: int) -> list[QuestionOutcome]:
@@ -92,14 +94,16 @@ class QuestionRunner:
         if session is None:
             raise RuntimeError("Session unavailable")
         path = self._sessions_dir / session_filename(question_id)
-        await asyncio.to_thread(_write_session, path, session)
+        await asyncio.to_thread(self._write_session, path, session)
+
+    def _write_session(self, path: Path, session: Session) -> None:
+        path.write_text(self._serialize(session), encoding="utf-8")
 
 
-def _write_session(path: Path, session: Session) -> None:
-    data = session.model_dump_json(
+def serialize_session(session: Session) -> str:
+    return session.model_dump_json(
         exclude_none=True, exclude={"events": {"__all__": {"error_message"}}}, indent=2
     )
-    path.write_text(data, encoding="utf-8")
 
 
 async def _run_for_error_type(step: Awaitable[object]) -> str | None:

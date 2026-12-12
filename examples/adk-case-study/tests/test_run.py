@@ -357,22 +357,17 @@ def test_bundled_files_default_to_synthetic(
     assert model.call_count == 1
 
 
-def test_batch_io_does_not_run_on_event_loop(
-    batch: BatchRequest, model: ScriptedLlm, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from typing import Any
-
+def test_batch_io_does_not_run_on_event_loop(batch: BatchRequest, model: ScriptedLlm) -> None:
     from google.adk.sessions import Session
 
+    from batch.runner import serialize_session
+
     event_thread = get_ident()
-    dump = Session.model_dump_json
     serialized: list[int] = []
 
-    def checked_dump(session: Session, **kwargs: Any) -> str:
+    def checked_dump(session: Session) -> str:
         serialized.append(get_ident())
-        return dump(session, **kwargs)
-
-    monkeypatch.setattr(Session, "model_dump_json", checked_dump)
+        return serialize_session(session)
 
     class WorkerPath(Path):
         def __fspath__(self) -> str:
@@ -385,7 +380,7 @@ def test_batch_io_does_not_run_on_event_loop(
         db_path=WorkerPath(batch.db_path),
         runs_dir=WorkerPath(batch.runs_dir),
     )
-    manifest = asyncio.run(run_batch(model, request))
+    manifest = asyncio.run(run_batch(model, request, serialize=checked_dump))
     assert manifest.failed_count() == 0
     assert len(list(batch.runs_dir.glob("*/sessions/*.json"))) == 2
     assert len(serialized) >= 2 and event_thread not in serialized
@@ -548,17 +543,13 @@ def test_runs_allow_an_owned_directory_below_a_sticky_temp_folder(
 def test_session_creation_failure_skips_model_and_save(
     batch: BatchRequest,
     model: ScriptedLlm,
-    monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     class UnavailableSessions(InMemorySessionService):
         async def create_session(self, **kwargs: object) -> Never:
             raise ConnectionError("private-session-detail")
 
-    from batch import workflow
-
-    monkeypatch.setattr(workflow, "InMemorySessionService", UnavailableSessions)
-    manifest = asyncio.run(run_batch(model, batch))
+    manifest = asyncio.run(run_batch(model, batch, sessions=UnavailableSessions()))
     assert manifest.failed_count() == 2
     assert [row.error for row in manifest.outcomes] == ["ConnectionError", "ConnectionError"]
     assert model.call_count == 0
