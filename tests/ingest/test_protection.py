@@ -148,3 +148,12 @@ def test_same_input_across_independent_lines_still_shares_reservation(
     project.import_file(replace(batch, mapping="new"), source, lambda _: [ROW, related])
     assert project.read(3) is None
     assert project.development_ids() == ()
+
+
+def test_submission_does_not_disclose_membership_or_replay(project: Project, source: Path) -> None:
+    project.import_file(replace(BATCH, split="test"), source, lambda _: [ROW])
+    for n, row in enumerate((ROW, OTHER, OTHER)):
+        source.write_text("visible" if n else "restricted")
+        assert project.submit_file(BATCH, source, lambda _, row=row: [row]) is None
+    assert project.development_ids() == (2,)
+    assert project.read(1) is None

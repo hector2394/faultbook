@@ -36,6 +36,10 @@ A rerun gets its own evidence and shares its input group's reservation. Without 
 
 If two anonymous rows in the first file have identical input but different input IDs, both count as `new` and `unresolved`. A possible match from another file or an earlier mapping stays out of `new` pending confirmation. Moving the same row to another JSON Pointer keeps both observations for review. A newly included independent line can still count as new. Adding or replacing an execution ID on a possible remap of the same source bytes also needs confirmation. A distinct execution in a different export still counts as new.
 
+### Import visibility
+
+The project owner can use `import_file` to see the summary. A trusted adapter accepting files from someone else should use `project.submit_file(batch, path, read)`, which returns no counts or replay status. Keep the project, reader callback, paths and detailed diagnostics under the owner's control. This local Python interface assumes a trusted process.
+
 The summary reports new, unchanged, enriched, conflicting and unresolved counts for development items only. These counts can overlap. For example, a new run without an input ID still needs review. Reserved items contribute only to the restricted count. The replay flag describes the file and mapping.
 
 Ordinary reads show development items only. Reading one records exposure. Possible matches inherit the strictest split, with audit taking precedence over test. If a changed fragment has no clear match, the restriction can cover the whole line or file, including unrelated items. Their evidence stays separate. Faultbook never reuses a merged group ID. A later link to an exposed development input retires the reserved group from independent use. Each group records an inherited retirement in its history.

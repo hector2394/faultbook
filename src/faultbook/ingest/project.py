@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from faultbook.ingest import policy, storage
+from faultbook.ingest import policy, raw, storage
+from faultbook.ingest.config import resolve_default_home
 from faultbook.ingest.database import prepare_project, transaction
 from faultbook.ingest.evidence import Fact, read_facts
 from faultbook.ingest.records import Batch, Identity, canonical
@@ -27,12 +28,25 @@ class Item:
 
 class Project:
     def __init__(self, name: str, *, home: Path | None = None) -> None:
-        self.directory = prepare_project(name, home)
+        self.directory = prepare_project(name, resolve_default_home() if home is None else home)
         self._database = self.directory / "faultbook.db"
 
     def import_file(self, batch: Batch, path: Path, read: storage.Reader) -> storage.Summary:
-        with storage.import_source(path) as source, transaction(self._database) as db:
-            return storage.import_batch(db, self.directory / "raw", source, path.name, batch, read)
+        try:
+            with raw.import_source(path) as source, transaction(self._database) as db:
+                return storage.import_batch(
+                    db, self.directory / "raw", source, path.name, batch, read
+                )
+        except storage.ImportRejected:
+            raise
+        except (TypeError, ValueError, OverflowError, RecursionError, sqlite3.IntegrityError):
+            raise storage.ImportRejected("Invalid batch or record") from None
+        except OSError:
+            raise storage.ImportRejected("Could not read or store the import") from None
+
+    def submit_file(self, batch: Batch, path: Path, read: storage.Reader) -> None:
+        """A trusted adapter may acknowledge submission without disclosing any counts."""
+        self.import_file(batch, path, read)
 
     def development_ids(self) -> tuple[int, ...]:
         with transaction(self._database) as db:
