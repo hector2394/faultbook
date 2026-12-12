@@ -2,7 +2,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from string import hexdigits
 
-from faultbook.ingest.otlp.recognition import ENVELOPES, record_counts
+from faultbook.ingest.otlp.recognition import ENVELOPES, iter_record_counts
 from faultbook.ingest.otlp.stream import MAX_ENVELOPE_BYTES, Document, documents
 from faultbook.ingest.otlp.stream import OtlpError as OtlpError
 from faultbook.ingest.otlp.values import (
@@ -210,7 +210,7 @@ def _check_envelope(document: Document) -> None:
     if not isinstance(fields, dict) or not any(key in fields for key, _, _ in ENVELOPES):
         raise OtlpError(document.line)
     remaining = MAX_ENVELOPE_RECORDS
-    for pointer, count in record_counts(fields):
+    for pointer, count in iter_record_counts(fields):
         remaining -= count
         if remaining < 0:
             raise OtlpError(document.line, pointer, reason="OTLP envelope exceeds record limit")

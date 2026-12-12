@@ -74,7 +74,7 @@ def _has_payload(part: Value) -> bool:
     return part not in (None, "", [])
 
 
-def _complete_part(part: Value) -> bool:
+def _is_complete_part(part: Value) -> bool:
     if isinstance(part, dict) and part.get("type") == "tool_call":
         name = part.get("name")
         arguments = part.get("arguments")
@@ -98,7 +98,7 @@ def complete_messages(value: Value) -> bool:
             not isinstance(role, str)
             or not role.strip()
             or not parts
-            or not all(map(_complete_part, parts))
+            or not all(map(_is_complete_part, parts))
         ):
             return False
     return True

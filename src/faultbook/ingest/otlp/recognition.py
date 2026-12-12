@@ -24,7 +24,7 @@ def _array_counts(parent: object, path: str, key: str, *children: str) -> Iterat
         yield from _array_counts(child, f"{pointer}/{index}", children[0], *children[1:])
 
 
-def record_counts(record: object) -> Iterator[tuple[str, int]]:
+def iter_record_counts(record: object) -> Iterator[tuple[str, int]]:
     """Inspect array lengths only. The reader validates individual records in file order."""
     for keys in ENVELOPES:
         yield from _array_counts(record, "", *keys)
@@ -32,7 +32,7 @@ def record_counts(record: object) -> Iterator[tuple[str, int]]:
 
 def is_otlp(record: object) -> bool:
     """Check all three array levels, accepting empty batches at any level."""
-    return next(record_counts(record), None) is not None
+    return next(iter_record_counts(record), None) is not None
 
 
 def probe(stream: BinaryIO) -> bool:
