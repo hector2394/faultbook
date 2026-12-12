@@ -4,11 +4,11 @@ from itertools import combinations
 
 from ..otlp.recognition import is_otlp
 from ..records import ABSENT, Json
+from . import ADAPTER as ADAPTER
+from . import MAPPING_VERSION
 from .pointers import Problem, ancestors, is_within, kind, resolve, tokens, walk
 
 MAX_PREVIEW_FIELDS = 256
-MAPPING_VERSION = 1
-ADAPTER = f"jsonl/{MAPPING_VERSION}"
 _ROLES = {
     "input",
     "response",

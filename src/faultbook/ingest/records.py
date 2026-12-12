@@ -9,6 +9,8 @@ from typing import Literal, get_args
 
 from pydantic import with_config
 
+from .jsonl import ADAPTER as JSONL_ADAPTER
+
 type Json = bool | int | float | str | list[Json] | dict[str, Json] | None
 type Identity = str | int
 type Split = Literal["development", "test", "audit"]
@@ -64,6 +66,8 @@ class Batch:
     def __post_init__(self) -> None:
         if type(self.line_delimited) is not bool:
             raise ValueError("Expected a boolean line scope")
+        if self.adapter == JSONL_ADAPTER:
+            object.__setattr__(self, "line_delimited", True)
 
     @property
     def mapping_fingerprint(self) -> str:

@@ -324,3 +324,23 @@ def test_delegated_import_preserves_escaped_characters(tmp_path: Path) -> None:
     item = workspace.read(1)
     assert item is not None
     assert any(fact.field == ("input",) and fact.value == row["input"] for fact in item.facts)
+
+
+def test_remapping_cannot_link_independent_jsonl_rows(tmp_path: Path) -> None:
+    workspace = project.Project("remap", home=tmp_path)
+    source = tmp_path / "synthetic.jsonl"
+    first: dict[str, records.Json] = {"q": "x", "alt": "y", "a": "ok", "run": 0}
+    second = {**first, "q": "y", "alt": "x", "run": 1}
+    source.write_text(json.dumps(first) + "\n" + json.dumps(second), encoding="utf-8")
+    choices: list[dict[str, records.Json]] = [
+        {"input": "/q", "execution_id": "/run"},
+        {"input": "/alt"},
+    ]
+    for choice in choices:
+        mapping = confirm_mapping(first, {**choice, "response": "/a", "response_confirmed": True})
+        batch = records.Batch("sample", ADAPTER, mapping.to_dict())
+        workspace.import_file(batch, source, file_reader(batch))
+    left, right = workspace.read(1), workspace.read(4)
+    assert left and right
+    with pytest.raises(ValueError):
+        workspace.confirm_match(left, right, "replay", "same question on different rows")

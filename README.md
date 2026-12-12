@@ -14,7 +14,7 @@ Select the original file directly. Faultbook rejects a symbolic link at the file
 
 Use one-based line numbers. Give each fragment on the same line a distinct JSON Pointer. Escape `~` as `~0` and `/` as `~1` inside a path segment. Use string keys in JSON objects, integers for nanosecond timestamps and booleans for truncation flags. A malformed record rejects the whole batch.
 
-Set `Batch(..., line_delimited=True)` when each line contains an independent document. If both imports declare this, faultbook compares remapped paths within each line. Otherwise it checks for related paths across the file to protect multiline evidence. Changing this setting triggers a fresh comparison. Earlier imports keep their existing reservations.
+The JSONL adapter always treats each line as an independent document, including when you remap fields or approve sharing. For other adapters, set `Batch(..., line_delimited=True)` when each line contains an independent document. If both imports declare this, faultbook compares remapped paths within each line. Otherwise it checks for related paths across the file to protect multiline evidence. Changing this setting triggers a fresh comparison. Earlier imports keep their existing reservations.
 
 ### Private workspace
 
@@ -103,7 +103,7 @@ Run `python3 scripts/check_adk.py` from the root. It copies only Python sources,
 
 ## Prepare an execution file
 
-The [JSONL reader](src/faultbook/ingest/jsonl/reader.py) expects one UTF-8 object per line. Map the full input and confirm the actual response with JSON Pointers such as `/messages` and `/result/text`. Map reference answers separately. When mapping `/result/text`, a null `result` leaves the response and its sibling fields absent in both templates and imported rows. A row without a response needs an explicit execution error or a missing flag set to `true`. The combined UTF-8 size of the indexed evidence paths in one row cannot exceed 8 MiB. An unpaired surrogate counts as its six-byte JSON escape. If any line fails validation, correct the file or mapping and retry the whole import.
+The [JSONL reader](src/faultbook/ingest/jsonl/reader.py) expects one UTF-8 object per line. Map the full input and confirm the actual response with JSON Pointers such as `/messages` and `/result/text`. Map reference answers separately. When mapping `/result/text`, a null `result` leaves the response and its sibling fields absent in both templates and imported rows. A row without a response needs an explicit execution error or a missing flag set to `true`. The combined UTF-8 size of the indexed evidence paths in one row cannot exceed 8 MiB. An unpaired surrogate counts as its six-byte JSON escape. If any line fails validation, correct the file or mapping and retry the whole import. Validation continues after oversized lines so the report can include later errors. If the reader cannot rewind after checking the format, the import stops.
 
 Use a synthetic template to pick fields. A development preview requires a verified file and clearance for the exact line. Reserved previews show only counts. Each judge or export field needs approval for that source and mapping. A shared path must distinguish object keys from array indexes at every step. Keep large numeric IDs as integers or strings. The reader rejects decimals that would lose precision in storage.
 

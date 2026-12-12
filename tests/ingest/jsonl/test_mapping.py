@@ -338,3 +338,12 @@ def test_unrelated_null_parent_still_rejects_mapped_fields() -> None:
     mapping = confirm_mapping(TEMPLATE, options)
     with pytest.raises(Problem, match="incompatible_type"):
         select_record({**TEMPLATE, "result_extra": None}, mapping, 1)
+
+
+def test_line_scoped_approval_works_for_the_confirmed_mapping() -> None:
+    mapping = confirm_mapping(TEMPLATE, {**CHOICES, "judge": ["/messages/0/content"]})
+    batch = records.Batch("sample", ADAPTER, mapping.to_dict(), line_delimited=True)
+    approval = SharingApproval(batch.mapping_fingerprint, "judge", (), source="sample")
+    assert project(TEMPLATE, mapping, purpose="judge", source="sample", approval=approval) == {
+        "/messages/0/content": "Meter?"
+    }
