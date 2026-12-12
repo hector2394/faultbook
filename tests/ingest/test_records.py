@@ -70,3 +70,17 @@ def test_reject_ambiguous_outcomes_and_invalid_locations() -> None:
         Location(0)
     with pytest.raises(ValueError):
         Location(1, "invalid")
+
+
+@pytest.mark.parametrize("pointer", ["", "/", "/item~1key/~0", "/~01/", "/0/~0/x"])
+def test_valid_pointer_keeps_escaped_tokens(pointer: str) -> None:
+    assert Location(1, pointer).pointer == pointer
+
+
+def test_line_scope_requires_explicit_opt_in_and_preserves_legacy_replays() -> None:
+    batch = Batch("app", "reader/1", mapping={"answer": "/response"})
+    legacy = fingerprint([batch.adapter, batch.mapping])
+    assert batch.mapping_fingerprint == legacy
+    assert replace(batch, line_delimited=True).mapping_fingerprint != legacy
+    with pytest.raises(ValueError, match="boolean"):
+        replace(batch, line_delimited="false")

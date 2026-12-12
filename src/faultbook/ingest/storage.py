@@ -12,7 +12,7 @@ from typing import IO
 from faultbook.ingest import evidence, identity, policy
 from faultbook.ingest.database import transaction
 from faultbook.ingest.records import SPLITS, Batch, Record, canonical
-from faultbook.ingest.remapping import remap_groups_v3
+from faultbook.ingest.remapping import remap_groups
 
 type Reader = Callable[[Path], Iterable[Record]]
 
@@ -45,7 +45,7 @@ def import_file(directory: Path, batch: Batch, path: Path, read: Reader) -> Summ
                 batch_id, replay = _batch(db, batch, path.name, digest)
                 if not replay:
                     _stage(db, batch_id, batch.source, digest, _records(read, snapshot))
-                    for groups in remap_groups_v3(db, batch_id):
+                    for groups in remap_groups(db, batch_id, line_delimited=batch.line_delimited):
                         policy.protect_matches(db, groups)
                     identity.flag_anonymous_matches(db, batch_id)
                 policy.record_import(db, batch_id, batch)
@@ -150,8 +150,8 @@ def _batch(db: sqlite3.Connection, batch: Batch, filename: str, digest: str) -> 
         return existing[0], True
     batch_id: int = db.execute(
         """INSERT INTO batches(source, filename, file_fingerprint, adapter, mapping,
-           mapping_fingerprint, origin, versions, selection, split)
-           VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id""",
+           mapping_fingerprint, origin, versions, selection, split, line_delimited)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id""",
         (
             batch.source,
             filename,
@@ -163,6 +163,7 @@ def _batch(db: sqlite3.Connection, batch: Batch, filename: str, digest: str) -> 
             canonical(batch.versions),
             canonical(batch.selection),
             batch.split,
+            batch.line_delimited,
         ),
     ).fetchone()[0]
     return batch_id, False
@@ -193,16 +194,19 @@ def _stage(
 def _summary(db: sqlite3.Connection, batch: int, replay: bool) -> Summary:
     counts = db.execute(
         """WITH affected AS (
-            SELECT *, CASE WHEN ? OR revision < ? THEN 'unchanged'
-                           WHEN conflicting THEN 'conflicting'
-                           WHEN created = ? THEN 'new' ELSE 'enriched' END AS status
+            SELECT CASE WHEN split != 'development' THEN 'restricted'
+                        WHEN ? OR revision < ? THEN 'unchanged'
+                        WHEN conflicting THEN 'conflicting'
+                        WHEN created = ? THEN 'new' ELSE 'enriched' END AS status,
+                   CASE WHEN split = 'development'
+                        THEN provisional OR ambiguous OR conflicting END AS unresolved
             FROM item_state WHERE id IN (SELECT item_id FROM fragments WHERE batch_id = ?)
         )
         SELECT count(*) FILTER (WHERE status = 'new'), count(*) FILTER (WHERE status = 'unchanged'),
                count(*) FILTER (WHERE status = 'enriched'),
                count(*) FILTER (WHERE status = 'conflicting'),
-               count(*) FILTER (WHERE provisional OR ambiguous OR conflicting),
-               count(*) FILTER (WHERE split != 'development') FROM affected""",
+               count(*) FILTER (WHERE unresolved),
+               count(*) FILTER (WHERE status = 'restricted') FROM affected""",
         (replay, batch, batch, batch),
     ).fetchone()
     return Summary(*counts, replay=replay)

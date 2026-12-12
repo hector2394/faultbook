@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Literal, get_args
@@ -53,9 +54,17 @@ class Batch:
     versions: dict[str, Json] = field(default_factory=dict[str, Json])
     selection: Json = None
     split: Split = "development"
+    line_delimited: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.line_delimited) is not bool:
+            raise ValueError("Expected a boolean line scope")
 
     @property
     def mapping_fingerprint(self) -> str:
+        # Keep existing file-scoped fingerprints valid on upgrade.
+        if self.line_delimited:
+            return fingerprint([self.adapter, self.mapping, "line"])
         return fingerprint([self.adapter, self.mapping])
 
 
@@ -70,6 +79,7 @@ class Location:
             or self.line < 1
             or type(self.pointer) is not str
             or (self.pointer and not self.pointer.startswith("/"))
+            or re.search(r"~(?![01])", self.pointer)
         ):
             raise ValueError("Expected a one-based line and a JSON Pointer")
 

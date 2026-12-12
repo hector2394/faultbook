@@ -1,4 +1,4 @@
-"""Version 3 remap matching. Keep these rules fixed for upgrades from version 2."""
+"""Compare remapped fragments within the scope guaranteed by both readers."""
 
 import sqlite3
 from collections import defaultdict
@@ -9,29 +9,64 @@ type Locations = dict[Fragment, int]
 type Anchor = tuple[int, str]
 
 
+def remap_groups(db: sqlite3.Connection, batch: int, *, line_delimited: bool) -> Iterator[set[int]]:
+    if not line_delimited:
+        yield from remap_groups_v3(db, batch)
+        return
+    by_line = None
+    for previous, before, after in _pairs_v3(db, batch):
+        prior = db.execute("SELECT line_delimited FROM batches WHERE id = ?", (previous,))
+        if not prior.fetchone()[0]:
+            yield from _match_v3(before, after)
+            continue
+        if by_line is None:
+            by_line = _by_line(after)
+        for line, old in _by_line(before).items():
+            if line in by_line:
+                yield from _match_v3(old, by_line[line])
+
+
 def remap_groups_v3(db: sqlite3.Connection, batch: int) -> Iterator[set[int]]:
+    # Keep these whole-file rules fixed for the version 3 backfill.
+    for _, before, after in _pairs_v3(db, batch):
+        yield from _match_v3(before, after)
+
+
+def _pairs_v3(db: sqlite3.Connection, batch: int) -> Iterator[tuple[int, Locations, Locations]]:
     prior = db.execute(
         """SELECT old.id FROM batches old JOIN batches current
            ON old.source = current.source AND old.file_fingerprint = current.file_fingerprint
            WHERE current.id = ? AND old.id < current.id""",
         (batch,),
     )
+    after = None
     for (previous,) in prior:
-        before = _locations(db, previous)
-        after = _locations(db, batch)
-        changed = before.keys() ^ after.keys()
-        if not changed:
-            continue
-        locations = before | after
-        # A local child match cannot rule out a reserved parent on another line.
-        placed = _relatives(set(before), after) | _relatives(set(after), before)
-        if not changed <= placed:
-            if len({item for _, _, item in locations}) > 1:
-                yield set(locations.values())
-            continue
-        for branch in _branches(_relatives(changed, locations)):
-            if len({item for _, _, item in branch}) > 1:
-                yield {locations[key] for key in branch}
+        if after is None:
+            after = _locations(db, batch)
+        yield previous, _locations(db, previous), after
+
+
+def _by_line(locations: Locations) -> dict[int, Locations]:
+    lines: dict[int, Locations] = defaultdict(dict)
+    for key, group in locations.items():
+        lines[key[0]][key] = group
+    return lines
+
+
+def _match_v3(before: Locations, after: Locations) -> Iterator[set[int]]:
+    changed = before.keys() ^ after.keys()
+    if not changed:
+        return
+    locations = before | after
+    # A local child match cannot rule out a reserved parent on another line.
+    placed = _relatives(set(before), after) | _relatives(set(after), before)
+    if not changed <= placed:
+        if len({item for _, _, item in locations}) > 1:
+            yield set(locations.values())
+        return
+    for branch in _branches(_relatives(changed, locations)):
+        if len({item for _, _, item in branch}) > 1:
+            yield {locations[key] for key in branch}
 
 
 def _branches(related: set[Fragment]) -> Iterator[set[Fragment]]:
