@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  PYRIGHT_PYTHON_IGNORE_WARNINGS: "1"
+
+jobs:
+  python312:
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.12"
+    outputs: &suite-output
+      tests: ${{ steps.suite.outputs.tests }}
+    steps: &python-checks
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            src
+            tests
+            scripts
+            experiments
+      - &uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv run --offline --locked ruff format --check src tests experiments scripts
+      - run: uv run --offline --locked ruff check src tests experiments scripts
+      - run: uv run --offline --locked pyright
+      - id: suite
+        run: uv run --offline --locked python -m scripts.check_tests
+
+  python315:
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.15"
+    outputs: *suite-output
+    steps: *python-checks
+
+  adk:
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.13"
+    outputs: *suite-output
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            examples/adk-case-study/src
+            examples/adk-case-study/tests
+      - *uv
+      - id: suite
+        run: python3 scripts/check_adk.py
+
+  package:
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.12"
+    outputs:
+      installed: ${{ steps.package.outputs.installed }}
+    steps:
+      - *checkout
+      - *uv
+      - run: uv sync --locked
+      - id: package
+        run: |
+          uv run --offline --locked python scripts/check_package.py
+          echo "installed=both" >> "$GITHUB_OUTPUT"
+
+  required:
+    if: always()
+    needs: [python312, python315, adk, package]
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - run: python3 scripts/check_jobs.py
+        env:
+          JOBS: ${{ toJSON(needs) }}
