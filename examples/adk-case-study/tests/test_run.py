@@ -1,17 +1,20 @@
 import asyncio
 import json
-from collections.abc import Callable
+import os
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import get_ident
 
 import pytest
+from google.adk.models.llm_request import LlmRequest
+from google.adk.models.llm_response import LlmResponse
 
 import main
 from config import Settings
 from main import BatchRequest, run_batch
-from tests.scripted_llm import ScriptedLlm, text_reply
+from tests.scripted_llm import ScriptedLlm, text_reply, tool_call
 
 
 def _line(question_id: str, question: str = "Which country?") -> str:
@@ -379,3 +382,92 @@ def test_settings_reject_blank_values(batch: BatchRequest, field: str) -> None:
             runs_dir=batch.runs_dir,
             prompt_path=batch.questions_path,
         )
+
+
+def test_private_run_and_session_directories(batch: BatchRequest, model: ScriptedLlm) -> None:
+    previous = os.umask(0o022)
+    try:
+        manifest = asyncio.run(run_batch(model, batch))
+    finally:
+        os.umask(previous)
+    folder = batch.runs_dir / manifest.run_id
+    assert folder.stat().st_mode & 0o077 == 0
+    assert (folder / "sessions").stat().st_mode & 0o077 == 0
+
+
+def test_failed_model_call_hides_message_in_diagnostics(
+    batch: BatchRequest, caplog: pytest.LogCaptureFixture
+) -> None:
+    class FailingModel(ScriptedLlm):
+        async def generate_content_async(
+            self, llm_request: LlmRequest, stream: bool = False
+        ) -> AsyncGenerator[LlmResponse]:
+            if not stream:
+                raise RuntimeError("private-diagnostic")
+            async for response in super().generate_content_async(llm_request, stream):
+                yield response
+
+    manifest = asyncio.run(run_batch(FailingModel(model="offline", turns=[]), batch))
+    assert manifest.failed_count() == 2
+    assert all(outcome.error == "RuntimeError" for outcome in manifest.outcomes)
+    assert "private-diagnostic" not in caplog.text
+    folder = batch.runs_dir / manifest.run_id
+    for path in folder.rglob("*"):
+        if path.is_file():
+            assert b"private-diagnostic" not in path.read_bytes(), path.name
+
+
+def test_session_save_failure_is_private_and_next_question_runs(
+    batch: BatchRequest, model: ScriptedLlm, caplog: pytest.LogCaptureFixture
+) -> None:
+    too_long = "private-marker-" + "x" * 300
+    batch.questions_path.write_text(f"{_line(too_long)}\n{_line('next')}\n", encoding="utf-8")
+    manifest = asyncio.run(run_batch(model, batch))
+    failed, successful = manifest.outcomes
+    assert failed.status == "failed" and failed.error == "OSError"
+    assert successful.status == "completed"
+    assert "private-marker" not in caplog.text
+    assert (batch.runs_dir / manifest.run_id / "sessions" / "next.json").is_file()
+
+
+def test_invalid_tool_arguments_do_not_embed_validation_details(
+    batch: BatchRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ADK_ENABLE_FUNCTION_TOOL_ARG_VALIDATION", "1")
+    invalid = tool_call("get_country_series", country="X", indicator="co2", start_year="bad-year")
+    model = ScriptedLlm(model="offline", turns=[invalid, text_reply("Done")])
+    with pytest.warns(UserWarning, match="FUNCTION_TOOL_ARG_VALIDATION"):
+        manifest = asyncio.run(run_batch(model, replace(batch, limit=1)))
+    folder = batch.runs_dir / manifest.run_id
+    session = json.loads((folder / "sessions" / "one.json").read_bytes())
+    [response] = [
+        part["function_response"]["response"]
+        for event in session["events"]
+        for part in event.get("content", {}).get("parts", [])
+        if "function_response" in part
+    ]
+    assert response == {"error": "Invalid tool arguments"}
+    for path in folder.rglob("*"):
+        if path.is_file():
+            assert b"input_value=" not in path.read_bytes(), path.name
+
+
+def test_blocked_model_reply_fails_cli_without_echoing_details(
+    batch: BatchRequest, caplog: pytest.LogCaptureFixture
+) -> None:
+    class BlockedModel(ScriptedLlm):
+        async def generate_content_async(
+            self, llm_request: LlmRequest, stream: bool = False
+        ) -> AsyncGenerator[LlmResponse]:
+            yield LlmResponse(error_code="SAFETY", error_message="private-block-reason")
+
+    model = BlockedModel(model="offline", turns=[])
+    code = _run_cli(batch, model, "--limit", "1")
+    [folder] = batch.runs_dir.iterdir()
+    [outcome] = json.loads((folder / "manifest.json").read_bytes())["outcomes"]
+    assert code == 1
+    assert outcome["status"] == "failed" and outcome["error"] == "ModelResponseError"
+    assert "private-block-reason" not in caplog.text
+    for path in folder.rglob("*"):
+        if path.is_file():
+            assert b"private-block-reason" not in path.read_bytes(), path.name

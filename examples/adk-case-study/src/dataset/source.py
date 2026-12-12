@@ -3,6 +3,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import duckdb
 
@@ -57,7 +58,13 @@ def download_pinned_files(dest_dir: Path, fetch: Callable[[str], bytes]) -> None
 
 
 def build_database(source_dir: Path, db_path: Path) -> None:
-    db_path.unlink(missing_ok=True)
+    with TemporaryDirectory(dir=db_path.parent) as work:
+        candidate = Path(work) / db_path.name
+        _build_tables(source_dir, candidate)
+        candidate.replace(db_path)
+
+
+def _build_tables(source_dir: Path, db_path: Path) -> None:
     excluded = ", ".join(DROPPED_COLUMNS)
     skipped = ", ".join(f"'{name}'" for name in DROPPED_COLUMNS + ID_COLUMNS)
     with duckdb.connect(str(db_path)) as connection:
