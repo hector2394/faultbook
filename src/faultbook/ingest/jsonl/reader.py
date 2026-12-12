@@ -177,19 +177,33 @@ def _process_row(
     return build_record(row, mapping, report.rows) if mapping is not None else None
 
 
-def _file_lines(lines: Iterable[bytes], report: Report, expected: str | None) -> Iterator[bytes]:
+def _file_lines(
+    lines: Iterable[bytes], report: Report, expected: str | None, details: bool
+) -> Iterator[bytes]:
     digest = sha256()
     at_start = True
-    for report.rows, raw in enumerate(_readable(lines), 1):
-        if len(raw) > MAX_ROW_BYTES:
-            report.errors["row_too_large"] += 1
-            return
+    draining = False
+    for raw in _readable(lines):
         if expected is not None:
-            # The digest binds the bytes, but a chunk boundary could impersonate a new line.
-            if not at_start or not raw or raw.find(b"\n") not in (-1, len(raw) - 1):
-                report.errors["invalid_line_boundary"] += 1
-            at_start = raw.endswith(b"\n")
             digest.update(raw)
+            # Never grant clearance to a chunk containing multiple physical lines.
+            if not raw or raw.find(b"\n") not in (-1, len(raw) - 1):
+                report.errors["invalid_line_boundary"] += 1
+        if draining:
+            at_start = raw.endswith(b"\n")
+            draining = not at_start
+            continue
+        report.rows += 1
+        if expected is not None and not at_start:
+            report.errors["invalid_line_boundary"] += 1
+        at_start = raw.endswith(b"\n")
+        if len(raw) > MAX_ROW_BYTES:
+            report.reject(Problem("row_too_large"), details=details)
+            # A bounded readline can split one physical row across multiple chunks.
+            draining = not at_start and (
+                expected is not None or isinstance(lines, BufferedIOBase | RawIOBase)
+            )
+            continue
         yield raw
     if not report.rows:
         report.errors["empty_file"] += 1
@@ -217,7 +231,7 @@ def _scan(
     details = (
         batch.split == "development" and batch.file_fingerprint is not None and expose is not None
     )
-    for raw in _file_lines(lines, report, batch.file_fingerprint):
+    for raw in _file_lines(lines, report, batch.file_fingerprint, details):
         try:
             record = _process_row(raw, mapping, report, sample_line if details else None)
         except Problem as error:

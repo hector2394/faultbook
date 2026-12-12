@@ -430,3 +430,25 @@ def test_failed_rewind_never_returns_a_truncated_stream() -> None:
         inspect_stream(BrokenRewind(b'{"q":"first"}\n{"q":"last"}\n'))
     assert caught.value.report["errors"] == {"read_error": 1}
     assert "private-path" not in repr(format_exception(caught.value))
+
+
+def test_oversized_line_preserves_later_errors_and_verified_line_numbers() -> None:
+    from io import BytesIO
+
+    data = b"{}\n" + b"x" * 2_500_000 + b'\n{"q":"next"}\n'
+    batch = replace(BATCH, file_fingerprint=hashlib.sha256(data).hexdigest())
+    with pytest.raises(JsonlError) as caught:
+        list(read_jsonl(BytesIO(data), batch, expose=lambda _, loc: loc.line != 1))
+    report = caught.value.report
+    assert report["rows"] == 3
+    assert report["errors"] == {"missing_input": 1, "row_too_large": 1, "missing_outcome": 1}
+    assert report["issues"] == [
+        {"line": 2, "kind": "row_too_large", "path": ""},
+        {"line": 3, "kind": "missing_outcome", "path": "/actual"},
+    ]
+    changed = preview_jsonl(BytesIO(data + b"{}"), batch, expose=lambda _, _loc: True)
+    assert "issues" not in changed
+    reserved = preview_jsonl(
+        BytesIO(data), replace(batch, split="audit"), expose=lambda _, _loc: True
+    )
+    assert "issues" not in reserved and reserved["errors"] == report["errors"]
