@@ -4,18 +4,19 @@ import stat
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
-from threading import Timer
-from time import monotonic
 from typing import Any
 
 import duckdb
 
 from _workspace import OTHER_WRITERS, WorkspaceError, check_access_list
+from dataset.isolation import WorkerError, execute_query
 from workspace import ensure_directory
 
 QUERY_SECONDS = 5.0
 RESULT_BYTES = 256 * 1024
 QUERY_MEMORY = "256MB"
+QUERY_THREADS = 2
+WORKER_BYTES = 512 * 1024 * 1024
 TABLES = ("emissions", "indicators")
 
 
@@ -65,7 +66,11 @@ def open_read_only(db_path: Path) -> duckdb.DuckDBPyConnection:
         connection = duckdb.connect(
             str(db_path),
             read_only=True,
-            config={"enable_external_access": False, "memory_limit": QUERY_MEMORY, "threads": 2},
+            config={
+                "enable_external_access": False,
+                "memory_limit": QUERY_MEMORY,
+                "threads": QUERY_THREADS,
+            },
         )
         stack.callback(connection.close)
         _check_tables(connection)
@@ -86,39 +91,24 @@ def check_result_size(value: object, remaining: int | None = None) -> int:
     return budget
 
 
-def _select(cursor: duckdb.DuckDBPyConnection, sql: str, max_rows: int) -> QueryResult:
-    statements = cursor.extract_statements(sql)
-    if len(statements) != 1 or statements[0].type != duckdb.StatementType.SELECT:
-        raise InvalidQueryError("Expected a single SELECT query")
-    cursor.execute(sql)
-    columns = [column[0] for column in cursor.description or []]
-    remaining = check_result_size(columns)
-    rows: list[list[Any]] = []
-    while (row := cursor.fetchone()) is not None:
-        if len(rows) == max_rows:
-            return QueryResult(columns, rows, True)
-        remaining = check_result_size(row, remaining)
-        rows.append(list(row))
-    return QueryResult(columns, rows, False)
-
-
 class Warehouse:
     def __init__(self, connection: duckdb.DuckDBPyConnection) -> None:
         self._connection = connection
 
     def select(self, sql: str, max_rows: int) -> QueryResult:
-        with self._connection.cursor() as cursor:
-            deadline = monotonic() + QUERY_SECONDS
-            timer = Timer(QUERY_SECONDS, cursor.interrupt)
-            timer.start()
-            try:
-                result = _select(cursor, sql, max_rows)
-                if monotonic() >= deadline:
-                    raise InvalidQueryError("Query timed out")
-                return result
-            finally:
-                timer.cancel()
-                timer.join()
+        row = (
+            self._connection.cursor()
+            .execute("SELECT path FROM duckdb_databases() WHERE database_name = current_database()")
+            .fetchone()
+        )
+        if not row or not row[0]:
+            raise InvalidQueryError("Expected a file-backed database")
+        try:
+            result = execute_query(Path(row[0]), sql, max_rows, QUERY_SECONDS, WORKER_BYTES)
+        except WorkerError:
+            raise InvalidQueryError("Query unavailable") from None
+        check_result_size(result)
+        return QueryResult(**result)
 
     def table_columns(self, table: str) -> list[tuple[str, str]]:
         cursor = self._connection.cursor()
