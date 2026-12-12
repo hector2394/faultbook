@@ -85,7 +85,7 @@ class AnalystTools:
         try:
             result = self._warehouse.select(query, MAX_ROWS)
         except (InvalidQueryError, duckdb.Error) as error:
-            return {"error": f"SQL error: {error}"}
+            return {"error": f"SQL error: {type(error).__name__}. Check the statement and columns."}
         return {
             "columns": result.columns,
             "rows": [[_json_value(value) for value in row] for row in result.rows],
@@ -122,8 +122,8 @@ class AnalystTools:
             return {"error": f"start_year {first} is after end_year {last}."}
         try:
             indicator_info, series = self._warehouse.country_series(country, indicator, first, last)
-        except InvalidQueryError as error:
-            return {"error": f"{error} Use search_indicators to find valid names."}
+        except InvalidQueryError:
+            return {"error": "Unknown indicator. Use search_indicators to find valid names."}
         return {
             "country": country,
             "indicator": indicator,

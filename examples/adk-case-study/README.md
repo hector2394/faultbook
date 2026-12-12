@@ -21,7 +21,7 @@ The two question files are synthetic fixtures for testing the file format and ba
 
 For a custom file, declare where the questions came from. Use `--input-origin synthetic` for invented questions or `--input-origin organic` for real ones. Only unchanged examples can omit the flag. The manifest, logs and spans record the same origin.
 
-**Privacy:** A live run sends questions to Vertex AI. Sessions and telemetry retain prompts and responses on disk. Use only inputs approved for that service and keep the output private.
+A live run sends questions to Vertex AI. Sessions and telemetry retain prompts and responses on disk. The runner creates owner-only run and session directories. Use only inputs approved for that service and keep the output private.
 
 ## Run locally
 
@@ -36,7 +36,9 @@ uv run src/main.py run questions/main.jsonl --limit 3
 uv run src/main.py run questions/main.jsonl
 ```
 
-`run` prints the run folder and exits with 1 if any question failed. A failed question is listed with its error in the run's `manifest.json`.
+`prepare` replaces the previous database only after both tables have been built successfully.
+
+`run` prints the run folder and exits with 1 if any question failed. The manifest records an exception type for a failed question or `ModelResponseError` when the model returns an error event, including a blocked reply. A failed session write counts as a failure and the remaining questions still run. The runner omits exception messages and tracebacks from question diagnostics and replaces tool argument validation details with a short error. Private session and trace files still contain the original prompts and tool arguments.
 
 Run folders use the UTC timestamp and the file stem (`YYYYMMDDTHHMMSSZ-<stem>`). If that name is taken, the runner tries `-2`, `-3` and so on. Two runs started in the same second each get their own folder and run ID. Earlier files stay untouched.
 
@@ -81,7 +83,7 @@ The runner uses each ID as a session filename. IDs cannot be `.` or `..`, start 
 
 The runner checks the entire file before applying `--limit`, creating a folder or calling the model. A duplicate ID error gives both line numbers without printing the ID or question text.
 
-Tools return `{"error": ...}` for expected failures, an unexpected exception is returned to the model as an error instead of stopping the run, and an empty result comes back as data with `row_count` or `count` 0.
+Tools report failures with `{"error": ...}`. For an unexpected exception the model receives the exception type and the run can continue. An empty result comes back as data with `row_count` or `count` 0.
 
 ## Tests
 

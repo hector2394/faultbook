@@ -35,7 +35,7 @@ class QuestionRunner:
         self._sessions_dir = sessions_dir
 
     async def run_all(self, questions: list[Question], concurrency: int) -> list[QuestionOutcome]:
-        await asyncio.to_thread(self._sessions_dir.mkdir, parents=True, exist_ok=True)
+        await asyncio.to_thread(self._sessions_dir.mkdir, mode=0o700, parents=True, exist_ok=True)
         semaphore = asyncio.Semaphore(concurrency)
 
         async def run_bounded(question: Question) -> QuestionOutcome:
@@ -46,31 +46,18 @@ class QuestionRunner:
 
     async def _run_one(self, question: Question) -> QuestionOutcome:
         session_id = f"{self._run_id}-{question.id}"
-        app_name = self._runner.app_name
-        await self._session_service.create_session(
-            app_name=app_name, user_id=USER_ID, session_id=session_id
-        )
-        message = types.Content(role="user", parts=[types.Part(text=question.question)])
-        error: str | None = None
         with self._tracer.start_as_current_span(
             QUESTION_SPAN, attributes=_question_attributes(question)
         ) as span:
             trace_id = format(span.get_span_context().trace_id, "032x")
             try:
-                async for _ in self._runner.run_async(
-                    user_id=USER_ID,
-                    session_id=session_id,
-                    new_message=message,
-                    run_config=self._run_config,
-                ):
-                    pass
-            # One failed question must not stop the batch; the manifest and span record it.
+                error = await self._run_session(question, session_id)
             except Exception as exception:
-                logger.exception("Question %s failed", question.id)
-                span.record_exception(exception)
+                error = type(exception).__name__
+            if error:
+                logger.error("Question failed with %s", error)
+                span.set_attribute("error.type", error)
                 span.set_status(trace.StatusCode.ERROR)
-                error = f"{type(exception).__name__}: {exception}"
-        await self._save_session(app_name, session_id, question.id)
         return QuestionOutcome(
             question_id=question.id,
             session_id=session_id,
@@ -79,15 +66,39 @@ class QuestionRunner:
             error=error,
         )
 
+    async def _run_session(self, question: Question, session_id: str) -> str | None:
+        app_name = self._runner.app_name
+        await self._session_service.create_session(
+            app_name=app_name, user_id=USER_ID, session_id=session_id
+        )
+        error = None
+        try:
+            message = types.Content(role="user", parts=[types.Part(text=question.question)])
+            async for event in self._runner.run_async(
+                user_id=USER_ID,
+                session_id=session_id,
+                new_message=message,
+                run_config=self._run_config,
+            ):
+                if event.error_code:
+                    error = "ModelResponseError"
+        finally:
+            await self._save_session(app_name, session_id, question.id)
+        return error
+
     async def _save_session(self, app_name: str, session_id: str, question_id: str) -> None:
         session = await self._session_service.get_session(
             app_name=app_name, user_id=USER_ID, session_id=session_id
         )
         if session is None:
-            raise RuntimeError(f"Session {session_id} disappeared before it was saved.")
+            raise RuntimeError("Session unavailable")
         path = self._sessions_dir / f"{question_id}.json"
         await asyncio.to_thread(
-            path.write_text, session.model_dump_json(exclude_none=True, indent=2), encoding="utf-8"
+            path.write_text,
+            session.model_dump_json(
+                exclude_none=True, exclude={"events": {"__all__": {"error_message"}}}, indent=2
+            ),
+            encoding="utf-8",
         )
 
 

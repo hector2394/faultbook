@@ -64,13 +64,13 @@ def _validate_run_options(concurrency: int, limit: int | None) -> None:
 
 
 def _reserve_run_dir(request: BatchRequest, started_at: datetime) -> Path:
-    request.runs_dir.mkdir(parents=True, exist_ok=True)
+    request.runs_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     base = f"{started_at:%Y%m%dT%H%M%SZ}-{request.questions_path.stem}"
     directory = request.runs_dir / base
     number = 1
     while True:
         try:
-            directory.mkdir()
+            directory.mkdir(mode=0o700)
             return directory
         except FileExistsError:
             number += 1

@@ -5,12 +5,18 @@ from typing import Any
 
 from google.adk.agents import LlmAgent
 from google.adk.models import BaseLlm
-from google.adk.tools import BaseTool, ToolContext
+from google.adk.tools import BaseTool, FunctionTool, ToolContext
 
 logger = logging.getLogger(__name__)
 
 AGENT_NAME = "owid_analyst"
 _PROMPT_VERSION_LENGTH = 12
+
+
+class _PrivateFunctionTool(FunctionTool):
+    # ADK can return a validation error before the tool error callback runs.
+    def _build_validation_error_response(self, validation_errors: list[str]) -> dict[str, str]:
+        return {"error": "Invalid tool arguments"}
 
 
 def build_agent(
@@ -21,7 +27,7 @@ def build_agent(
         description="Answers questions about CO2 and greenhouse gas emissions data.",
         model=model,
         instruction=instruction,
-        tools=list(tools),
+        tools=[_PrivateFunctionTool(func=tool) for tool in tools],
         on_tool_error_callback=report_tool_exception,
     )
 
@@ -31,7 +37,7 @@ def report_tool_exception(
 ) -> dict[str, Any]:
     # ADK aborts the run on an unhandled tool exception; the case study keeps it in the trace.
     logger.warning("Tool %s raised %s", tool.name, type(error).__name__)
-    return {"error": f"{type(error).__name__}: {error}"}
+    return {"error": type(error).__name__}
 
 
 def prompt_version(instruction: str) -> str:

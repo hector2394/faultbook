@@ -104,3 +104,9 @@ def test_series_returns_units_with_one_indicator_lookup(db_path: Path) -> None:
         assert result["unit"] == "million tonnes (Mt)"
         assert result["count"] == 2
         assert warehouse.lookups == 1
+
+
+def test_sql_error_does_not_forward_raw_database_diagnostic(tools: AnalystTools) -> None:
+    result = tools.run_sql("SELECT private_marker FROM emissions")
+    assert "SQL error" in result["error"]
+    assert "private_marker" not in result["error"]
