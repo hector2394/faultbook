@@ -116,7 +116,7 @@ async def _open_runner(
         telemetry.install(active)
         stack.push_async_callback(telemetry.shutdown)
         runner = _build_question_runner(
-            model, request.instruction, Warehouse(connection), telemetry, run_dir
+            model, request.instruction, Warehouse(connection, request.db_path), telemetry, run_dir
         )
         yield run_dir, runner
 

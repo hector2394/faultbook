@@ -3,7 +3,7 @@ from typing import Any
 
 import duckdb
 
-from dataset.warehouse import TABLES, InvalidQueryError, Warehouse, check_result_size
+from dataset.warehouse import TABLES, InvalidQueryError, Warehouse
 
 MAX_ROWS = 50
 MAX_INDICATORS = 10
@@ -89,7 +89,7 @@ class AnalystTools:
                 "row_count": len(result.rows),
                 "truncated": result.truncated,
             }
-            check_result_size(response)
+            self._warehouse.check_response(response)
             return response
         except (InvalidQueryError, duckdb.Error) as error:
             return {"error": f"SQL error: {type(error).__name__}. Check the statement and columns."}
