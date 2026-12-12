@@ -42,11 +42,13 @@ Use a `data/` directory you own where other accounts cannot write. Keep `runs/` 
 
 Choose paths without extended access grants. The runner checks macOS permission grants and Linux access and default ACLs, including on parent directories. The CLI reports a rejected path without printing a traceback.
 
-`prepare` checks the path before downloading, after each fetch and before rebuilding the database. It verifies each CSV and replaces any existing link at that filename without writing through it. The previous database stays in place until both tables have been built successfully. The new CSVs and database are readable and writable only by your account.
+`prepare` checks the path before downloading, after each fetch and before rebuilding the database. It verifies each CSV and replaces any existing link at that filename without writing through it. Database builds recheck the pinned hashes and read only private snapshots of regular CSV files. The previous database stays in place until both tables have been built successfully. The new CSVs and database are readable and writable only by your account.
 
 Before creating a run folder or calling the model, `run` rechecks the database path. The database must be a regular file you own. The runner rejects symbolic links, hard links and files writable by other accounts.
 
 Use the database built by `prepare`. The runner checks that `main.emissions` and `main.indicators` are the only user tables and that there are no extra views. A database with unrelated tables, even in a different schema, fails before the model can query it.
+
+The SQL tool requests cancellation after five seconds and rejects serialized replies over 256 KiB. DuckDB uses a 256 MB memory limit and two threads. These limits reduce resource use, but cancellation depends on DuckDB and the memory limit does not cover every allocation. The country series tool checks each indicator against the database columns and quotes the column name.
 
 `run` prints the run folder and exits with 1 if any question failed. The manifest records the exception type or `ModelResponseError` for an error event such as a blocked reply. If saving the session also fails, the same error field lists both types in order, for example `RuntimeError, OSError`. The remaining questions still run.
 

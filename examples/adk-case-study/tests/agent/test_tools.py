@@ -134,3 +134,37 @@ def test_sql_error_does_not_forward_raw_database_diagnostic(tools: AnalystTools)
     result = tools.run_sql("SELECT private_marker FROM emissions")
     assert "SQL error" in result["error"]
     assert "private_marker" not in result["error"]
+
+
+def test_sql_limits_serialized_result_size(
+    tools: AnalystTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataset import warehouse
+
+    monkeypatch.setattr(warehouse, "RESULT_BYTES", 128)
+    assert "error" in tools.run_sql("SELECT repeat('x', 256)")
+    assert "error" in tools.run_sql("SELECT repeat('x', 80) AS cell")
+    assert tools.run_sql("SELECT 1")["rows"] == [[1]]
+
+
+def test_sql_timeout_is_per_query(tools: AnalystTools, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataset import warehouse
+
+    monkeypatch.setattr(warehouse, "QUERY_SECONDS", 0.001)
+    assert "error" in tools.run_sql("SELECT sum(sin(i)) FROM range(10000000) t(i)")
+    monkeypatch.setattr(warehouse, "QUERY_SECONDS", 5.0)
+    assert tools.run_sql("SELECT 1")["rows"] == [[1]]
+
+
+def test_indicator_must_be_an_existing_column(db_path: Path) -> None:
+    import duckdb
+
+    from dataset.warehouse import InvalidQueryError
+
+    with duckdb.connect(str(db_path)) as db:
+        db.execute("INSERT INTO indicators SELECT ?, 'title', 'info', 'unit', 'sample'", ['a"b'])
+        warehouse = Warehouse(db)
+        with pytest.raises(InvalidQueryError):
+            warehouse.country_series("World", 'a"b', 2020, 2021)
+        db.execute('ALTER TABLE emissions ADD COLUMN "a""b" INTEGER DEFAULT 2')
+        assert warehouse.country_series("World", 'a"b', 2020, 2021)[1] == [(2021, 2.0)]

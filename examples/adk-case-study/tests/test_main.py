@@ -29,7 +29,8 @@ QUESTION = {
 @pytest.fixture(scope="module")
 def run_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     base = tmp_path_factory.mktemp("batch")
-    db_path = make_database(base)
+    with pytest.MonkeyPatch.context() as pins:
+        db_path = make_database(base, pins)
     questions_path = base / "questions.jsonl"
     questions_path.write_text(json.dumps(QUESTION) + "\n", encoding="utf-8")
     model = ScriptedLlm(

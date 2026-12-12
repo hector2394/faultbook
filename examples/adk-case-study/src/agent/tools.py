@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import duckdb
 
-from dataset.warehouse import TABLES, InvalidQueryError, Warehouse
+from dataset.warehouse import TABLES, InvalidQueryError, Warehouse, check_result_size
 
 logger = logging.getLogger(__name__)
 
@@ -89,15 +89,16 @@ class AnalystTools:
         """
         try:
             result = self._warehouse.select(query, MAX_ROWS)
+            response = {
+                "columns": result.columns,
+                "rows": [[_json_value(value) for value in row] for row in result.rows],
+                "row_count": len(result.rows),
+                "truncated": result.truncated,
+            }
+            check_result_size(response)
         except (InvalidQueryError, duckdb.Error) as error:
             logger.warning("run_sql failed with %s", type(error).__name__)
             return {"error": "SQL error. Check the column names and use one read-only SELECT."}
-        response = {
-            "columns": result.columns,
-            "rows": [[_json_value(value) for value in row] for row in result.rows],
-            "row_count": len(result.rows),
-            "truncated": result.truncated,
-        }
         if len(json.dumps(response, ensure_ascii=False).encode("utf-8")) > MAX_SQL_RESULT_BYTES:
             return {"error": "SQL result too large. Request a smaller set of columns or values."}
         return response

@@ -1,7 +1,11 @@
 import csv
+import hashlib
 from collections.abc import Sequence
 from pathlib import Path
 
+import pytest
+
+from dataset import source
 from dataset.source import CODEBOOK_FILE, DATA_FILE, DATABASE_FILE, DROPPED_COLUMNS, build_database
 
 INDICATOR_UNITS = {"co2": "million tonnes (Mt)", "co2_per_capita": "tonnes per person"}
@@ -13,7 +17,7 @@ EMISSIONS = [
 ]
 
 
-def make_database(directory: Path) -> Path:
+def make_database(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     source_dir = directory / "source"
     source_dir.mkdir()
     _write_csv(
@@ -32,6 +36,9 @@ def make_database(directory: Path) -> Path:
         + [["country", "Country", "Country name", "", "OWID"]],
     )
     path = directory / DATABASE_FILE
+    for key, pinned in (("DATA_FILE", DATA_FILE), ("CODEBOOK_FILE", CODEBOOK_FILE)):
+        digest = hashlib.sha256((source_dir / pinned.name).read_bytes()).hexdigest()
+        monkeypatch.setattr(source, key, source.PinnedFile(pinned.name, digest))
     build_database(source_dir, path)
     return path
 
