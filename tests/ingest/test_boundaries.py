@@ -1,5 +1,7 @@
 import hashlib
 import os
+import stat
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -103,7 +105,12 @@ def test_malformed_fragment_rolls_back_prior_work(
     text: Any = "11"
     flag: Any = False
 
-    def read(_: Path) -> list[Record]:
+    resumed = False
+
+    def read(_: Path) -> Iterator[Record]:
+        nonlocal resumed
+        yield ROW
+        resumed = True
         bad: Any
         match field:
             case "start":
@@ -121,11 +128,13 @@ def test_malformed_fragment_rolls_back_prior_work(
             case "part":
                 bad = replace(ROW, parts=(Part(invalid, "text", "a"),))
             case _:
-                return [ROW, invalid]
-        return [ROW, replace(bad, location=Location(2))]
+                yield invalid
+                return
+        yield replace(bad, location=Location(2))
 
     with pytest.raises(ImportRejected):
         project.import_file(BATCH, source, read)
+    assert resumed
     assert project.development_ids() == ()
 
 
@@ -176,3 +185,86 @@ def test_failed_raw_directory_sync_prevents_commit_and_retry_reuses_file(
     assert reopened.development_ids() == ()
     assert reopened.import_file(BATCH, source, lambda _: [ROW]).new == 1
     assert list(directory.iterdir()) == [published]
+
+
+@pytest.mark.parametrize("pointer", ["/item~2", "/~", "/ok~0/bad~/end", "/a~~0"])
+def test_malformed_pointer_after_good_fragment_rolls_back(
+    project: Project, source: Path, pointer: str
+) -> None:
+    def read(_: Path) -> Iterator[Record]:
+        yield ROW
+        yield replace(ROW, location=Location(2, pointer))
+
+    with pytest.raises(ImportRejected):
+        project.import_file(BATCH, source, read)
+    assert project.development_ids() == ()
+    assert not list((project.directory / "raw").iterdir())
+
+
+@pytest.mark.parametrize("mode", [0o770, 0o707])
+@pytest.mark.parametrize("level", ["home", "ancestor"])
+def test_shared_writable_path_is_rejected_before_use_and_on_reopen(
+    tmp_path: Path, source: Path, mode: int, level: str
+) -> None:
+    parent = tmp_path / "outer"
+    home = parent / "workspace"
+    path = home if level == "home" else parent
+    home.mkdir(parents=True)
+    path.chmod(mode)
+    with pytest.raises(ValueError, match="workspace"):
+        Project("unsafe", home=home)
+    assert not (home / "unsafe").exists()
+    path.chmod(0o700)
+    project = Project("safe", home=home)
+    project.import_file(BATCH, source, lambda _: [ROW])
+    path.chmod(mode)
+    with pytest.raises(ValueError, match="workspace"):
+        project.read(1)
+    with pytest.raises(ImportRejected):
+        project.import_file(BATCH, source, lambda _: [ROW])
+    with pytest.raises(ValueError, match="workspace"):
+        Project("safe", home=home)
+
+
+def test_private_workspace_below_sticky_temp_directory(tmp_path: Path) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o1777)
+    project = Project("safe", home=shared / "workspace")
+    assert project.development_ids() == ()
+    assert project.directory.parent.stat().st_mode & 0o077 == 0
+
+
+def test_workspace_alias_cannot_bypass_shared_parent_check(tmp_path: Path) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "alias").symlink_to(tmp_path, target_is_directory=True)
+    shared.chmod(0o777)
+    with pytest.raises(ValueError, match="workspace"):
+        Project("unsafe", home=shared / "alias")
+    assert not (tmp_path / "unsafe").exists()
+
+
+def test_system_alias_is_pinned_before_database_and_raw_access(
+    tmp_path: Path, source: Path
+) -> None:
+    target = tmp_path / "workspace"
+    target.mkdir(mode=0o700)
+    alias = tmp_path / "system-alias"
+    alias.symlink_to(target, target_is_directory=True)
+
+    class SystemPath(Path):
+        def lstat(self) -> os.stat_result:
+            info = super().lstat()
+            if self == alias:
+                values = list(info)
+                values[stat.ST_UID] = 0  # Simulate the owner of the system temp alias.
+                return os.stat_result(values)
+            return info
+
+    project = Project("sample", home=SystemPath(alias))
+    assert project.directory == target / "sample"
+    alias.rename(tmp_path / "earlier-alias")
+    alias.symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    project.import_file(BATCH, source, lambda _: [ROW])
+    assert Project("sample", home=target).development_ids() == (1,)

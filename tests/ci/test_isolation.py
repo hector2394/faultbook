@@ -82,7 +82,13 @@ def test_migration_archive_members_are_explicit_and_verbatim(source: bool) -> No
     folder = prefix + "faultbook/ingest/migrations/"
     expected = folder + "001_evidence.sql"
     check_members(
-        [expected, folder + "002_history.sql", folder + "003_protection.sql"], source=source
+        [
+            expected,
+            folder + "002_history.sql",
+            folder + "003_protection.sql",
+            folder + "004_line_scope.sql",
+        ],
+        source=source,
     )
     with pytest.raises(ValueError, match="Unexpected"):
         check_members([folder + "003_unapproved.sql"], source=source)

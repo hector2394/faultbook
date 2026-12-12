@@ -125,7 +125,7 @@ def test_late_link_applies_strictest_split_and_retires_development_exposure(
     bridge = replace(ROW, input_id="private-key", execution_id="third")
     source.write_bytes(b"bridge")
     summary = project.import_file(replace(BATCH, split="test"), source, lambda _: [bridge])
-    assert summary.restricted == summary.unresolved == 1
+    assert summary.restricted == 1 and summary.unresolved == 0
     assert "private" not in repr(summary)
     reopened = Project("sample", home=source.parent)
     assert reopened.development_ids() == ()
@@ -134,6 +134,7 @@ def test_late_link_applies_strictest_split_and_retires_development_exposure(
         assert db.execute("SELECT split, exposed, retired FROM input_groups").fetchall() == [
             ("audit", 1, 1)
         ]
+        assert db.execute("SELECT ambiguous FROM input_groups").fetchall() == [(1,)]
         events = db.execute("SELECT kind, detail FROM group_events").fetchall()
         assert ("selection", '{"method":"random"}') in events
         assert ("selection", '{"method":"challenge"}') in events
@@ -157,7 +158,9 @@ def test_changed_mapping_cannot_expose_an_unrecognized_row(project: Project, sou
     project.import_file(replace(BATCH, split="test"), source, lambda _: [ROW])
     remapped = replace(ROW, execution_id="changed", input_id="changed", input="new")
     report = project.import_file(replace(BATCH, mapping="changed"), source, lambda _: [remapped])
-    assert report.unresolved == report.restricted == 1
+    assert report.restricted == 1 and report.unresolved == 0
+    with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        assert db.execute("SELECT ambiguous FROM item_state").fetchall() == [(1,), (1,)]
     assert project.development_ids() == ()
 
 

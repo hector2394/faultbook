@@ -46,7 +46,7 @@ def test_private_project_paths_and_reopen(
     assert Project("two").development_ids() == ()
     assert Project("one", home=tmp_path).development_ids() == ()
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        assert db.execute("PRAGMA user_version").fetchone() == (4,)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert db.execute(
             """SELECT source, filename, file_fingerprint, adapter, mapping, mapping_fingerprint,

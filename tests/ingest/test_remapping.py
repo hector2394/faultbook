@@ -30,10 +30,11 @@ def test_new_pointer_cannot_bypass_a_reservation(
         report = project.import_file(batch, source, lambda _, row=row: [row])
         if reverse and batch.split == "development":
             assert project.read(1) is not None
-    assert report is not None and report.restricted == report.unresolved == 1
+    assert report is not None and report.restricted == 1 and report.unresolved == 0
     assert project.development_ids() == ()
     assert project.read(1) is None and project.read(2) is None
     with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        assert db.execute("SELECT ambiguous FROM item_state").fetchall() == [(1,), (1,)]
         assert db.execute("SELECT DISTINCT retired FROM item_state").fetchall() == [(int(reverse),)]
 
 
@@ -71,7 +72,7 @@ def test_replay_preserves_changed_provenance_without_reclassifying_original(
     )
     for _ in range(2):
         report = project.import_file(changed, source, lambda _: pytest.fail("reader called"))
-        assert report.replay and report.restricted == report.unchanged == 1
+        assert report.replay and report.restricted == 1 and report.unchanged == 0
     with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
         assert db.execute("SELECT origin,selection FROM batches").fetchall() == [
             ("unknown", '"challenge"')
@@ -86,6 +87,7 @@ def test_replay_preserves_changed_provenance_without_reclassifying_original(
             ("synthetic", '{"model":"v2"}', '"random"', "test"),
         ]
         assert db.execute("SELECT count(*) FROM fragments").fetchone() == (1,)
+        assert db.execute("SELECT revision,conflicting FROM item_state").fetchall() == [(1, 0)]
 
 
 def test_merged_group_id_never_points_to_a_new_input(project: Project, source: Path) -> None:

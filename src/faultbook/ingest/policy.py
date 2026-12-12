@@ -49,13 +49,15 @@ def share_policy(db: sqlite3.Connection, groups: set[int]) -> None:
     for other in policies - {target}:
         db.execute("UPDATE input_groups SET policy_id = ? WHERE policy_id = ?", (target, other))
     rows = db.execute(
-        "SELECT split, exposed, retired FROM input_groups WHERE policy_id = ?", (target,)
+        "SELECT id, split, exposed, retired FROM input_groups WHERE policy_id = ?", (target,)
     ).fetchall()
-    db.execute(
-        "UPDATE input_groups SET exposed = ?, retired = ? WHERE policy_id = ?",
-        (max(row[1] for row in rows), max(row[2] for row in rows), target),
-    )
-    strictest = max((row[0] for row in rows), key=SPLITS.index)
+    if any(exposed for _, _, exposed, _ in rows):
+        db.execute("UPDATE input_groups SET exposed = 1 WHERE policy_id = ?", (target,))
+    if any(retired for _, _, _, retired in rows):
+        for member, _, _, retired in rows:
+            if not retired:
+                _retire(db, member, "linked input")
+    strictest = max((split for _, split, _, _ in rows), key=SPLITS.index)
     reserve(db, min(groups), strictest, "linked input")
 
 
