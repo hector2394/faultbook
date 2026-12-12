@@ -16,7 +16,7 @@ The judge report shows observed counts for paired verdicts. A missing verdict me
 
 ## Try a simulated import
 
-Open **Items** and choose **Import examples**. The tab holds the simulated executions and mappings until reload. No files are read, uploaded or saved. Validation, matching and conflict counts follow scripted examples. They do not measure importer performance.
+Open **Items** and choose **Import examples**. The tab holds the simulated executions, mappings and decisions until reload. No files are read, uploaded or saved. Validation, matching and conflict counts follow scripted examples. They do not measure importer performance.
 
 1. Choose `spans.jsonl`, a source and a sampling role. Keep **Development** to browse the results. **Validate full file** skips mapping for OTLP spans and logs, including exports with a `.jsonl` extension. Choose **Simulate import**, then **View items**.
 2. Search for `Delta`. Use `J` and `K` or the arrow keys to move and `Enter` to open a trace. Both runs answer 38 MWh. Open the second tool span in each run to see which retry found a row. **Locate span** returns to the tree. Arrows scroll a focused pane. Use `J` and `K` to move between traces from there. A tool error says nothing about a human verdict.
@@ -27,9 +27,18 @@ Open **Items** and choose **Import examples**. The tab holds the simulated execu
 ### Review a second import
 
 - **Changed fields.** Choose `extended.jsonl` with the same source. New nested fields show their types in the preview. Confirm you reviewed them. Their values stay private.
-- **Corrected mapping.** Reimport `meters.jsonl` with **Input ID** set to `/input/id` and **Ordered evidence** unmapped. Filter Items by **Conflict**. Open the first execution to compare versions. **Inspect version 1** still opens the original call. **Previous values** shows what changed. Both input IDs are searchable. The simulation leaves conflicts unresolved.
+- **Corrected mapping.** Reimport `meters.jsonl` with **Input ID** set to `/input/id` and **Ordered evidence** unmapped. Filter Items by **Conflict**. Open the first execution to compare versions. **Inspect version 1** still opens the original call. **Previous values** shows what changed. Both input IDs are searchable.
 - **Exact replay.** Restore `/input.id` and `/calls` on that file. The same source, example and field choices count as unchanged, even after another mapping. Replaying a previous mapping preserves the last saved one. Switch the role to **Challenge** and inspect **Batch · role** to see both sampling roles.
-- **Unknown execution IDs.** With **Execution ID** unmapped, import `meters.jsonl` and then `extended.jsonl` from the same source. The fixture uses the synthetic prompt to suggest possible matches. Choose a replay or a separate execution for each one. Only confirmed replays share a trace. Cancel to leave the existing list intact.
+- **Unknown execution IDs.** Changing **Execution ID** on the same example keeps each row linked to its original execution. To try matching across files, import `meters.jsonl` and then `extended.jsonl` from the same source with **Execution ID** unmapped. The synthetic prompt suggests candidates. Choose a replay or a separate execution for each row. Cancel to leave the existing list intact.
+- **Reserved replay.** Under a reserved role, choose **Finish simulation**. The tab remembers the catalog choice and role only. Repeating the example from the same source counts as unchanged. Cancelling leaves no receipt. Neither operation changes Items.
+
+### Compare sources and resolve conflicts
+
+Import `spans.jsonl` under both `grid` and `harbor`. Filter by **Shared input** and search for `Delta`. The four runs share an input group. Each execution keeps its own source, ID and evidence. For ordinary JSONL, selecting the whole conversation includes the system context in the group. Selecting the user message alone can produce a different group.
+
+Open a conflict and choose **Resolve conflict**. Select a mapping version or OTLP batch and enter a fictional reason. **Record decision** keeps both versions available and marks the chosen evidence. **Edit decision** lets you revise it. An exact replay preserves the choice. A changed JSONL projection shows the previous reason and asks for a fresh review. These decisions never set a human verdict or change Practice.
+
+### Open an evidence link
 
 The list lives at `#/items` and the wizard at `#/import`. A trace link uses `#/items/{execution}` with an optional `/steps/{step}`. Each ID is URL-encoded separately. For example, after importing spans from `grid`, open `#/items/grid%2Frun-001/steps/span-read-2`. On reload the same URL shows **Example unavailable** because the tab has lost its simulated executions.
 
@@ -41,8 +50,8 @@ Replace the [fixture adapter](src/ingest/fixture.ts) at the [entry point](src/ma
 
 - The server must clear previews and record exposure before returning development fields, even if the user later cancels. Omit restricted records and unreleased predictions from every response. A reserved preview needs only totals. Keep paths and line diagnostics out of reserved errors.
 - Send confirmed JSON Pointers with the source and sampling role. The two development choices represent different selection methods. Acknowledging changed fields leaves them private. Save mappings by source and version only after success.
-- Return possible matches with safe candidate IDs. Require a decision per row before combining runs or counting new ones. Compare the mapped evidence again after a correction. Keep earlier versions, their sources and sampling roles available for review.
-- Resolve replay identity on the server. Each example in [the simulation](src/ingest/staging.ts) represents one fixed file. Its in-memory replay keys, match hints and mapping history are fixture details. The UI needs cleared version links, structured evidence and safe summaries.
+- Return possible matches with safe candidate IDs. Require a decision per ambiguous row before combining runs or counting new ones. Compare mapped evidence again after a correction. Keep earlier versions, their sources and sampling roles available for review. Record the chosen evidence and reason against the reviewed revision.
+- Resolve replay identity, input grouping across sources and reservations on the server. Each example in [the simulation](src/ingest/staging.ts) represents one fixed file. Its row positions apply only to that file and source. Replace the fixture's input keys and in-memory replay history with cleared group IDs and safe summaries.
 - Replace the simulated delay with job status and cancellation. Refresh Items only after the server confirms the whole batch. Keep failed responses, missing results, empty rows and truncated returns distinct.
 
 [TraceExplorer](src/items/TraceExplorer.tsx) connects [TraceNavigation](src/trace/TraceNavigation.tsx) and [Transcript](src/trace/Transcript.tsx) to the filtered executions. It uses [hash navigation](src/layout/navigation.ts) for evidence links and resets call state on each execution. Imported items supply neither Practice decisions nor study results. Keep report calculations in Python.
@@ -68,7 +77,7 @@ From `frontend/`, install the browser binaries once after `npm ci`. The binaries
 PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install --no-shell chromium webkit
 ```
 
-Run the checks in order. Playwright starts its own production preview on port 4174.
+Run the checks in order. [Playwright](playwright.config.ts) starts its own production preview.
 
 ```sh
 npm run lint
@@ -82,6 +91,7 @@ npm run test:browser
 | --- | --- |
 | Source-specific mappings, large IDs, cancellation and synthetic stress cases | [Fixture adapter](tests/ingest/fixture.test.ts) |
 | Replay order, disputed mappings, role history and old evidence links | [Replay tests](tests/ingest/replay.test.ts) and [browser walkthrough](tests/browser/replay.spec.ts) |
+| Same-file corrections, reserved replay, shared inputs and conflict decisions | [Identity tests](tests/ingest/identity.test.ts) and [decision walkthrough](tests/browser/decisions.spec.ts) |
 | Invalid routes and missing records | [Route tests](tests/ingest/navigation.test.ts) |
 | JSONL mapping, retry, cancellation and reserved summaries | [Import walkthrough](tests/browser/import.spec.ts) |
 | OTLP, filtering, navigation history, evidence and offline isolation | [Items walkthrough](tests/browser/items.spec.ts) |
