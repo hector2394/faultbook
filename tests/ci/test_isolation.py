@@ -31,3 +31,46 @@ def test_distributions_reject_unexpected_members(path: str) -> None:
         check_members([f"faultbook-0.0.0/{path}"], source=True)
     with pytest.raises(ValueError):
         check_members([path], source=False)
+
+
+def test_release_packaging_accepts_checkout_metadata() -> None:
+    check_members(["faultbook-0.0.0/LICENSE", "faultbook-0.0.0/.gitignore"], source=True)
+    check_members(["faultbook-0.0.0.dist-info/licenses/LICENSE"], source=False)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["another.dist-info/METADATA", "faultbook-0.0.0.dist-info/extra/WHEEL", "faultbook/extra.py"],
+)
+def test_foreign_metadata_and_extra_modules_are_rejected(name: str) -> None:
+    with pytest.raises(ValueError):
+        check_members([name], source=False)
+
+
+@pytest.mark.parametrize("state", ["missing", "changed"])
+def test_public_check_rejects_missing_or_changed_questions(tmp_path: Path, state: str) -> None:
+    source, copy = tmp_path / "source", tmp_path / "copy"
+    (source / "questions").mkdir(parents=True)
+    for name in ("pyproject.toml", "uv.lock"):
+        (source / name).write_text("permitted")
+    if state == "changed":
+        (source / "questions/main.jsonl").write_text("private-marker")
+    copy.mkdir()
+    with pytest.raises(ValueError, match=r"main\.jsonl") as error:
+        prepare_copy(source, copy, verify_public=True)
+    assert "private-marker" not in str(error.value)
+
+
+@pytest.mark.parametrize("source", [False, True])
+def test_packaged_license_must_match_checkout(source: bool) -> None:
+    name = "faultbook-0.0.0/LICENSE" if source else "faultbook-0.0.0.dist-info/licenses/LICENSE"
+    with pytest.raises(ValueError, match="LICENSE"):
+        check_members([name], source=source, read=lambda _: b"different terms")
+
+
+def test_duplicate_and_incomplete_wheels_fail_even_with_valid_metadata() -> None:
+    metadata = "faultbook-0.0.0.dist-info/METADATA"
+    with pytest.raises(ValueError, match="duplicate"):
+        check_members([metadata, metadata], source=False)
+    with pytest.raises(ValueError, match="Missing"):
+        check_members([metadata], source=False, read=lambda _: b"metadata")

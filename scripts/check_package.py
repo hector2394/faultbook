@@ -1,11 +1,12 @@
 """Build both distributions, then test each install from outside the checkout."""
 
-import shutil
 import subprocess
 import sys
 import tarfile
+import tomllib
 import venv
-from pathlib import Path, PurePosixPath
+from collections.abc import Callable
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
@@ -22,25 +23,60 @@ assert assess(Proportion(0, 17), .2).decision == 'meets'
 """
 
 
-def check_members(names: list[str], *, source: bool) -> None:
+def _package_files(*, source: bool) -> dict[str, Path | None]:
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    project = config["project"]
+    stem = f"{project['name']}-{project['version']}"
+    files: dict[str, Path | None] = {}
+    if source:
+        for name in ("README.md", "pyproject.toml", ".gitignore", "LICENSE"):
+            files[f"{stem}/{name}"] = ROOT / name
+        files[f"{stem}/PKG-INFO"] = None
+    else:
+        for name in ("METADATA", "WHEEL", "RECORD"):
+            files[f"{stem}.dist-info/{name}"] = None
+        files[f"{stem}.dist-info/licenses/LICENSE"] = ROOT / "LICENSE"
+    for module in (ROOT / "src/faultbook").rglob("*.py"):
+        path = module.relative_to(ROOT / "src").as_posix()
+        files[f"{stem}/src/{path}" if source else path] = module
+    return files
+
+
+def check_members(
+    names: list[str], *, source: bool, read: Callable[[str], bytes] | None = None
+) -> None:
+    expected = _package_files(source=source)
+    if len(names) != len(set(names)) or any(name not in expected for name in names):
+        raise ValueError("Unexpected or duplicate distribution member")
+    if read is None:
+        return
     for name in names:
-        path = PurePosixPath(name)
-        if path.is_absolute() or ".." in path.parts:
-            raise ValueError(f"Unsafe distribution path: {name}")
-        if source:
-            path = PurePosixPath(*path.parts[1:])
-            if str(path) in ("pyproject.toml", "README.md", "PKG-INFO"):
-                continue
-        elif path.parts[0].endswith(".dist-info") and path.name in ("METADATA", "WHEEL", "RECORD"):
-            continue
-        prefix = "src/faultbook" if source else "faultbook"
-        if path.suffix != ".py" or not path.is_relative_to(prefix):
-            raise ValueError(f"Unexpected distribution member: {name}")
+        path = expected[name]
+        if path is not None and read(name) != path.read_bytes():
+            raise ValueError(f"Changed distribution member: {name}")
+    if set(names) != expected.keys():
+        raise ValueError("Missing distribution members")
+
+
+def check_source(source: Path) -> None:
+    with tarfile.open(source) as archive:
+
+        def read(name: str) -> bytes:
+            stream = archive.extractfile(name)
+            if stream is None:
+                raise ValueError(f"Missing archive member: {name}")
+            return stream.read()
+
+        members = archive.getmembers()
+        if any(not (entry.isfile() or entry.isdir()) for entry in members):
+            raise ValueError("Unsupported distribution entry")
+        names = [entry.name for entry in members if entry.isfile()]
+        check_members(names, source=True, read=read)
 
 
 def install_and_test(wheel: Path, directory: Path) -> None:
     with ZipFile(wheel) as archive:
-        check_members(archive.namelist(), source=False)
+        check_members(archive.namelist(), source=False, read=archive.read)
     venv.create(directory, with_pip=False)
     python = directory / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
     subprocess.run(
@@ -55,23 +91,13 @@ def main() -> None:
     build = ["uv", "build", "--offline", "--no-build-isolation", "--python", sys.executable]
     with TemporaryDirectory() as directory:
         work = Path(directory)
-        project = work / "project"
-        shutil.copytree(
-            ROOT / "src/faultbook",
-            project / "src/faultbook",
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
-        for name in ("pyproject.toml", "README.md"):
-            shutil.copyfile(ROOT / name, project / name)
-        # Hatchling picks up an ancestor's .gitignore, including one created by uv.
         dist = work / "dist"
         subprocess.run(
-            [*build, "--sdist", "--wheel", "--out-dir", dist, project], cwd=work, check=True
+            [*build, "--sdist", "--wheel", "--out-dir", dist, ROOT], cwd=work, check=True
         )
         (source,) = dist.glob("*.tar.gz")
         (wheel,) = dist.glob("*.whl")
-        with tarfile.open(source) as archive:
-            check_members([file.name for file in archive if file.isfile()], source=True)
+        check_source(source)
         install_and_test(wheel, work / "direct")
         rebuilt = work / "rebuilt"
         subprocess.run([*build, "--wheel", "--out-dir", rebuilt, source], cwd=work, check=True)
