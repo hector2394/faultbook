@@ -95,11 +95,10 @@ def flag_anonymous_matches(db: sqlite3.Connection, batch: int) -> None:
              SELECT i.group_id FROM items i JOIN fragments f ON f.item_id = i.id
              WHERE f.batch_id = ?
         ) AND EXISTS (
-             SELECT 1 FROM items WHERE group_id = input_groups.id AND execution_id IS NULL
-        ) AND EXISTS (
              SELECT 1 FROM items i JOIN fragments f ON f.item_id = i.id
              JOIN batches b ON b.id = f.batch_id WHERE i.group_id = input_groups.id
-             GROUP BY b.source, b.file_fingerprint LIMIT 1 OFFSET 1
+             GROUP BY i.source HAVING count(DISTINCT b.file_fingerprint) > 1
+                 AND count(i.execution_id) < count(*)
         )""",
         (batch,),
     )

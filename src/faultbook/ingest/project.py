@@ -4,11 +4,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from faultbook.ingest import policy, raw, storage
+from faultbook.ingest import decisions, policy, raw, storage
+from faultbook.ingest import matches as identity_matches
 from faultbook.ingest.config import resolve_default_home
 from faultbook.ingest.database import prepare_project, transaction
 from faultbook.ingest.evidence import Fact, read_facts
-from faultbook.ingest.records import Batch, Identity, canonical
+from faultbook.ingest.records import Batch, Identity
 
 
 @dataclass(frozen=True)
@@ -23,7 +24,16 @@ class Item:
     conflicting: bool
     retired: bool
     facts: tuple[Fact, ...]
-    resolutions: tuple[tuple[Fact, str], ...] = ()
+    resolution_history: tuple[decisions.Resolution, ...] = ()
+    match_history: tuple[identity_matches.Match, ...] = ()
+
+    @property
+    def matches(self) -> tuple[identity_matches.Match, ...]:
+        return tuple(match for match in self.match_history if match.current)
+
+    @property
+    def resolutions(self) -> tuple[tuple[Fact, str], ...]:
+        return tuple((r.fact, r.reason) for r in self.resolution_history if r.current)
 
 
 class Project:
@@ -48,6 +58,21 @@ class Project:
         """A trusted adapter may acknowledge submission without disclosing any counts."""
         self.import_file(batch, path, read)
 
+    def exposures(self, item: int) -> tuple[decisions.Exposure, ...]:
+        with transaction(self._database) as db:
+            return decisions.exposures(db, item)
+
+    def confirm_match(self, first: Item, second: Item, decision: str, reason: str) -> None:
+        with transaction(self._database) as db:
+            identity_matches.confirm(
+                db, (first.id, first.revision), (second.id, second.revision), decision, reason
+            )
+
+    def execution_groups(self) -> tuple[tuple[int, ...], ...]:
+        """Group confirmed development replays and omit pending matches."""
+        with transaction(self._database) as db:
+            return identity_matches.execution_groups(db)
+
     def development_ids(self) -> tuple[int, ...]:
         with transaction(self._database) as db:
             rows = db.execute("SELECT id FROM item_state WHERE split = 'development' ORDER BY id")
@@ -56,8 +81,8 @@ class Project:
     def read(self, item: int) -> Item | None:
         with transaction(self._database) as db:
             row = db.execute(
-                """SELECT group_id, source, execution_id, revision, provisional, ambiguous,
-                          conflicting, retired FROM item_state
+                """SELECT group_id, source, execution_id, revision, provisional, needs_confirmation,
+                          conflicting, retired FROM reviewed_items
                    WHERE id = ? AND split = 'development'""",
                 (item,),
             ).fetchone()
@@ -77,7 +102,8 @@ class Project:
                 bool(conflicting),
                 bool(retired),
                 facts,
-                _resolutions(db, item, revision, facts),
+                decisions.history(db, item, facts),
+                identity_matches.history(db, item),
             )
 
     def resolve(self, item: int, revision: int, selected: Fact, reason: str) -> None:
@@ -85,10 +111,10 @@ class Project:
         if type(reason) is not str or not reason.strip() or type(revision) is not int:
             raise ValueError("Expected a revision and a reason")
         with transaction(self._database) as db:
-            group, current = _development_revision(db, item)
+            group, current = decisions.development_revision(db, item)
             if revision != current:
                 raise ValueError("Evidence has changed")
-            _record_resolution(db, item, revision, selected, reason)
+            decisions.resolve(db, item, revision, selected, reason)
             policy.expose(db, group, item, revision)
 
     def reserve(self, item: int, split: Literal["test", "audit"], reason: str) -> None:
@@ -105,48 +131,3 @@ def _group(db: sqlite3.Connection, item: int) -> int:
     if row is None:
         raise LookupError("Item unavailable")
     return row[0]
-
-
-def _development_revision(db: sqlite3.Connection, item: int) -> tuple[int, int]:
-    row = db.execute(
-        "SELECT group_id, revision FROM item_state WHERE id = ? AND split = 'development'",
-        (item,),
-    ).fetchone()
-    if row is None:
-        raise LookupError("Item unavailable")
-    return row[0], row[1]
-
-
-def _record_resolution(
-    db: sqlite3.Connection, item: int, revision: int, selected: Fact, reason: str
-) -> None:
-    result = db.execute(
-        """INSERT INTO resolutions(item_id, revision, field, fact_id, reason)
-           SELECT item_id, ?, field, id, ? FROM effective_facts
-           JOIN unresolved_fields USING (item_id, field)
-           WHERE item_id = ? AND field = ? AND value = ? AND first_batch = ?""",
-        (
-            revision,
-            reason,
-            item,
-            canonical(list(selected.field)),
-            canonical(selected.value),
-            selected.first_batch,
-        ),
-    )
-    if result.rowcount != 1:
-        raise ValueError("Expected an unresolved conflicting observation")
-
-
-def _resolutions(
-    db: sqlite3.Connection, item: int, revision: int, facts: tuple[Fact, ...]
-) -> tuple[tuple[Fact, str], ...]:
-    choices = db.execute(
-        """SELECT f.field, f.value, r.reason FROM resolutions r JOIN facts f ON f.id = r.fact_id
-           WHERE r.item_id = ? AND r.revision = ? ORDER BY f.field""",
-        (item, revision),
-    ).fetchall()
-    if not choices:
-        return ()
-    by_value = {(canonical(list(f.field)), canonical(f.value)): f for f in facts}
-    return tuple((by_value[field, value], reason) for field, value, reason in choices)

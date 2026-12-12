@@ -59,7 +59,7 @@ def test_private_project_paths_and_reopen(
     assert Project("two").development_ids() == ()
     assert Project("one", home=tmp_path).development_ids() == ()
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (6,)
+        assert db.execute("PRAGMA user_version").fetchone() == (7,)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert db.execute(
             """SELECT source, filename, file_fingerprint, adapter, mapping, mapping_fingerprint,
@@ -106,9 +106,10 @@ def test_upgrade_preserves_reservation_and_selection(tmp_path: Path) -> None:
         Project("old", home=tmp_path)
 
 
+@pytest.mark.parametrize("legacy", ["v4", "v5", "uncertain"])
 @pytest.mark.parametrize("reverse", [True, False])
 def test_upgrade_reclassifies_partial_errors_without_rewriting_history(
-    tmp_path: Path, reverse: bool
+    tmp_path: Path, reverse: bool, legacy: str
 ) -> None:
     directory = tmp_path / "existing"
     directory.mkdir(mode=0o700)
@@ -145,10 +146,35 @@ def test_upgrade_reclassifies_partial_errors_without_rewriting_history(
             db.commit()
         assert db.execute("SELECT revision FROM item_state").fetchone() == (2,)
         before = db.execute("SELECT * FROM facts ORDER BY id").fetchall()
+        if legacy != "v4":
+            db.executescript(migrations.joinpath("005_partial_errors.sql").read_text())
+            if legacy == "uncertain":
+                db.executescript("""
+                    INSERT INTO group_events(group_id, batch_id, item_id, kind, detail)
+                    VALUES (1,1,1,'exposure','development');
+                    PRAGMA user_version = 5;
+                """)
+            else:
+                db.executescript("""
+                INSERT INTO group_events(group_id, batch_id, item_id, kind, detail)
+                VALUES (1,1,1,'exposure','development'),
+                       (1,2,NULL,'selection','null'),
+                       (1,1,1,'exposure','development');
+                PRAGMA user_version = 5;
+            """)
     project = Project("existing", home=tmp_path)
     item = project.read(1)
     assert item is not None and not item.conflicting and item.revision == 2
     assert {fact.batches for fact in item.facts} == {(1,), (2,)}
+    if legacy == "uncertain":
+        unknown, current = project.exposures(1)
+        assert unknown.legacy and unknown.uncertain and unknown.revision == 1
+        assert not current.uncertain and current.revision == 2
+    if legacy == "v5":
+        early, late, current = project.exposures(1)
+        assert early.revision == 1 and early.legacy
+        assert late.revision == 2 and late.recorded_revision == 1 and late.legacy
+        assert current.revision == 2 and not current.legacy
     with closing(sqlite3.connect(database)) as db:
         assert db.execute("SELECT * FROM facts ORDER BY id").fetchall() == before
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []

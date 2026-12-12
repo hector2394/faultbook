@@ -322,3 +322,33 @@ def test_resolve_conflict_preserves_sources_and_reopens_on_new_evidence(
         assert db.execute("SELECT reason FROM resolutions").fetchall() == [
             ("validated against source",)
         ]
+
+
+def test_unrelated_metadata_keeps_decision_and_distinguishes_exposures(
+    project: Project, source: Path
+) -> None:
+    project.import_file(BATCH, source, lambda _: [ROW])
+    source.write_text("second")
+    other = replace(ROW, outcome=Outcome("response", "b"))
+    project.import_file(BATCH, source, lambda _: [other])
+    item = _read(project)
+    choice = next(f for f in item.facts if f.field == ("outcome",) and f.first_batch == 1)
+    project.resolve(item.id, item.revision, choice, "checked original")
+    assert not _read(project).conflicting
+    source.write_text("third")
+    report = project.import_file(BATCH, source, lambda _: [replace(ROW, metadata={"extra": 0})])
+    assert report.enriched == 1 and not report.conflicting
+    current = _read(project)
+    assert not current.conflicting and current.resolutions[0][1] == "checked original"
+    history = project.exposures(1)
+    assert history[0].revision == history[1].revision == 2
+    assert history[0].decisions == () and history[1].decisions
+    source.write_text("fourth")
+    project.import_file(BATCH, source, lambda _: [replace(ROW, outcome=Outcome("response", "c"))])
+    changed = _read(project)
+    assert changed.conflicting and not changed.resolutions
+    assert changed.resolution_history[0].reason == "checked original"
+    assert changed.resolution_history[0].revision == 2
+    project.reserve(1, "test", "hidden")
+    with pytest.raises(LookupError):
+        project.exposures(1)

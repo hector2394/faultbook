@@ -27,6 +27,10 @@ class Fact:
     first_batch: int
     batches: tuple[int, ...]
 
+    @property
+    def key(self) -> tuple[str, str]:
+        return canonical(list(self.field)), canonical(self.value)
+
 
 def read_facts(db: sqlite3.Connection, item: int) -> Iterator[Fact]:
     for key, value, first, fact in db.execute(
