@@ -1,6 +1,8 @@
 import hashlib
 import os
 import stat
+import subprocess
+import sys
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -83,6 +85,71 @@ def test_existing_database_must_stay_private(project: Project, source: Path, pro
         Project("sample", home=source.parent)
     with pytest.raises(ValueError):
         project.import_file(BATCH, source, lambda _: [ROW])
+
+
+@pytest.mark.parametrize("kind", ["file", "parent", "shared ancestor"])
+def test_redirectable_source_is_rejected_before_copy(
+    project: Project, source: Path, kind: str
+) -> None:
+    alias = source.parent / "incoming"
+    if kind == "file":
+        alias.symlink_to(source)
+    elif kind == "parent":
+        alias.symlink_to(source.parent, target_is_directory=True)
+        alias = alias / source.name
+    else:
+        alias.mkdir()
+        alias.chmod(0o777)
+        alias = source.rename(alias / source.name)
+    with pytest.raises(ImportRejected):
+        project.import_file(BATCH, alias, lambda _: pytest.fail("reader called"))
+    assert not list((project.directory / "raw").iterdir())
+    assert project.development_ids() == ()
+
+
+def test_source_swapped_for_link_after_inspection_is_rejected(
+    project: Project, source: Path
+) -> None:
+    target = source.with_name("another")
+    target.write_bytes(b"synthetic alternative")
+
+    class SwappedPath(Path):
+        def lstat(self) -> os.stat_result:
+            info = super().lstat()
+            if self == source:
+                self.rename(source.with_name("original"))
+                self.symlink_to(target)
+            return info
+
+    with pytest.raises(ImportRejected):
+        project.import_file(BATCH, SwappedPath(source), lambda _: pytest.fail("reader called"))
+    assert source.is_symlink()
+    assert not list((project.directory / "raw").iterdir())
+    assert project.development_ids() == ()
+
+
+@pytest.mark.parametrize("component", ["workspace", "project", "database", "raw"])
+def test_extra_grants_block_reopening_existing_project(
+    project: Project, source: Path, component: str
+) -> None:
+    paths = {
+        "workspace": project.directory.parent,
+        "project": project.directory,
+        "database": project.directory / "faultbook.db",
+        "raw": project.directory / "raw",
+    }
+    path = paths[component]
+    if sys.platform == "darwin":
+        before = path.stat().st_mode
+        access = "read" if path.is_file() else "list,search"
+        subprocess.run(["/bin/chmod", "+a", f"everyone allow {access}", path], check=True)
+        assert path.stat().st_mode == before
+    else:
+        path.chmod(0o770 if path.is_dir() else 0o660)
+    with pytest.raises(ValueError):
+        project.development_ids()
+    with pytest.raises(ValueError):
+        Project("sample", home=source.parent)
 
 
 def test_nonregular_source_rejected_before_copy(project: Project, source: Path) -> None:

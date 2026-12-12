@@ -27,7 +27,7 @@ Tool errors give the model a short explanation without the underlying exception 
 
 ## Run locally
 
-Needs [uv](https://docs.astral.sh/uv/), the gcloud CLI and a Google Cloud project with Vertex AI enabled.
+Needs [uv](https://docs.astral.sh/uv/), the gcloud CLI and a Google Cloud project with Vertex AI enabled. Run from this directory in a checkout that preserves the [shared workspace helper](src/_workspace.py) link. The example uses its own lockfile.
 
 ```sh
 gcloud auth application-default login
@@ -40,9 +40,13 @@ uv run src/main.py run questions/main.jsonl
 
 Use a `data/` directory you own where other accounts cannot write. Keep `runs/` private (mode `0700`) because run names include the input filename stem. The runner refuses a shared folder and leaves its permissions unchanged. Parent directories must belong to you or the system. If others can write to a parent, it must protect its entries with the sticky bit, as a system temporary directory does.
 
+Choose paths without extended access grants. The runner checks macOS permission grants and Linux access and default ACLs, including on parent directories. The CLI reports a rejected path without printing a traceback.
+
 `prepare` checks the path before downloading, after each fetch and before rebuilding the database. It verifies each CSV and replaces any existing link at that filename without writing through it. The previous database stays in place until both tables have been built successfully. The new CSVs and database are readable and writable only by your account.
 
 Before creating a run folder or calling the model, `run` rechecks the database path. The database must be a regular file you own. The runner rejects symbolic links, hard links and files writable by other accounts.
+
+Use the database built by `prepare`. The runner checks that `main.emissions` and `main.indicators` are the only user tables and that there are no extra views. A database with unrelated tables, even in a different schema, fails before the model can query it.
 
 `run` prints the run folder and exits with 1 if any question failed. The manifest records the exception type or `ModelResponseError` for an error event such as a blocked reply. If saving the session also fails, the same error field lists both types in order, for example `RuntimeError, OSError`. The remaining questions still run.
 

@@ -25,6 +25,18 @@ def test_adk_copy_uses_only_python_and_locked_dependencies(tmp_path: Path) -> No
     )
 
 
+def test_adk_copy_rejects_unexpected_python_links(tmp_path: Path) -> None:
+    source, copy = tmp_path / "source", tmp_path / "copy"
+    (source / "src").mkdir(parents=True)
+    copy.mkdir()
+    for name in ("pyproject.toml", "uv.lock", "other.py"):
+        (source / name).write_text("fixture")
+    (source / "src" / "_workspace.py").symlink_to(source / "other.py")
+    with pytest.raises(ValueError, match="link"):
+        prepare_copy(source, copy)
+    assert not (copy / "src" / "_workspace.py").exists()
+
+
 @pytest.mark.parametrize("path", ["questions/private.jsonl", "other/file.py", ".env", "src/x.log"])
 def test_distributions_reject_unexpected_members(path: str) -> None:
     with pytest.raises(ValueError):

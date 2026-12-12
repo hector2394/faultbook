@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
+WORKSPACE = ROOT / "src/faultbook/_workspace.py"
 
 
 def prepare_copy(source: Path, destination: Path, *, verify_public: bool = False) -> None:
@@ -17,7 +18,12 @@ def prepare_copy(source: Path, destination: Path, *, verify_public: bool = False
         for path in (source / folder).rglob("*.py"):
             target = destination / path.relative_to(source)
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, target)
+            if path.is_symlink():
+                if path != source / "src/_workspace.py" or path.resolve(strict=True) != WORKSPACE:
+                    raise ValueError("Unexpected Python source link")
+                shutil.copyfile(WORKSPACE, target)
+            else:
+                shutil.copyfile(path, target)
     questions = destination / "questions"
     questions.mkdir()
     for name, count in (("main", 200), ("fresh", 100)):

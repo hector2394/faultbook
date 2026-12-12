@@ -2,6 +2,8 @@ import asyncio
 import json
 import os
 import stat
+import subprocess
+import sys
 from collections.abc import AsyncGenerator, Callable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -9,6 +11,7 @@ from pathlib import Path
 from threading import get_ident
 from typing import Never
 
+import duckdb
 import pytest
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
@@ -424,6 +427,57 @@ def test_run_rechecks_the_database_before_output_or_model_calls(
 
     assert model.call_count == 0
     assert not batch.runs_dir.exists()
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "CREATE TABLE unrelated AS SELECT 1 AS n",
+        "CREATE VIEW unrelated AS SELECT 1 AS n",
+        "CREATE SCHEMA other; CREATE TABLE other.emissions AS SELECT 1 AS n",
+    ],
+)
+def test_custom_database_cannot_expose_an_extra_relation(
+    batch: BatchRequest, model: ScriptedLlm, statement: str
+) -> None:
+    with duckdb.connect(str(batch.db_path)) as db:
+        db.execute(statement)
+    with pytest.raises(ValueError, match="database") as exc:
+        asyncio.run(run_batch(model, batch))
+    assert "unrelated" not in str(exc.value)
+    assert model.call_count == 0
+    assert not batch.runs_dir.exists()
+
+
+@pytest.mark.parametrize("target", ["runs", "ancestor", "database"])
+def test_extra_grants_block_a_run_before_output(
+    batch: BatchRequest, model: ScriptedLlm, target: str
+) -> None:
+    batch.runs_dir.mkdir(mode=0o700)
+    paths = {"runs": batch.runs_dir, "ancestor": batch.runs_dir.parent, "database": batch.db_path}
+    path = paths[target]
+    if sys.platform == "darwin":
+        before = path.stat().st_mode
+        access = "write" if path.is_file() else "list,search,directory_inherit"
+        subprocess.run(["/bin/chmod", "+a", f"everyone allow {access}", path], check=True)
+        assert path.stat().st_mode == before
+    else:
+        path.chmod(0o770 if path.is_dir() else 0o660)
+    with pytest.raises(ValueError, match=r"directory|database"):
+        asyncio.run(run_batch(model, batch))
+    assert model.call_count == 0
+    assert not list(batch.runs_dir.iterdir())
+
+
+def test_cli_explains_unsafe_storage_without_a_traceback(
+    batch: BatchRequest, model: ScriptedLlm
+) -> None:
+    batch.runs_dir.mkdir()
+    batch.runs_dir.chmod(0o755)
+    with pytest.raises(SystemExit, match="directory") as error:
+        _run_cli(batch, model)
+    assert str(batch.runs_dir) not in str(error.value)
+    assert model.call_count == 0
 
 
 @pytest.mark.parametrize("mode", [0o755, 0o740, 0o701])

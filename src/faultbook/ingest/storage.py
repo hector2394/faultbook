@@ -8,6 +8,7 @@ from io import BufferedReader
 from pathlib import Path
 from typing import IO
 
+from faultbook._workspace import check_access_list, ensure_workspace
 from faultbook.ingest import evidence, identity, policy
 from faultbook.ingest.database import transaction
 from faultbook.ingest.records import SPLITS, Batch, Record, canonical
@@ -25,7 +26,7 @@ def import_file(directory: Path, batch: Batch, path: Path, read: Reader) -> Summ
     raw = directory / "raw"
     try:
         with (
-            _regular_file(path) as source,
+            _regular_file(ensure_workspace(path.parent) / path.name) as source,
             transaction(directory / "faultbook.db") as db,
         ):
             with _snapshot(source, raw) as (snapshot, digest):
@@ -52,9 +53,10 @@ def import_file(directory: Path, batch: Batch, path: Path, read: Reader) -> Summ
 
 @contextmanager
 def _regular_file(path: Path) -> Generator[BufferedReader]:
-    if not path.is_file():
+    if not stat.S_ISREG(path.lstat().st_mode):
         raise ImportRejected("Expected a regular file")
-    with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as source:
+    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+    with open(os.open(path, flags), "rb") as source:
         if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
             raise ImportRejected("Expected a regular file")
         yield source
@@ -110,6 +112,7 @@ def _sync_directory(directory: Path) -> None:
 def _verify(path: Path, digest: str) -> None:
     if path.is_symlink():
         raise ImportRejected("Invalid raw storage entry")
+    check_access_list(path)
     with _regular_file(path) as stream:
         info = os.fstat(stream.fileno())
         if (
