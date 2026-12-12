@@ -98,3 +98,17 @@ test('long traces keep labels in view and return to the correct evidence', async
   await expect(page.getByRole('textbox')).toHaveValue('Keep j and k in the note')
   await expect(page.getByRole('button', { name: /01 list_sites/ })).toBeInViewport()
 })
+
+test('number shortcuts keep the current practice item selected', async ({ page }) => {
+  await page.goto('/')
+  await page.getByText('Review trace').click()
+  await page.getByRole('link', { name: 'Practice' }).click()
+  await expect(page.getByRole('heading', { name: 'try-001' })).toBeVisible()
+  const practiceUrl = page.url()
+  await page.keyboard.press('2')
+  await page.keyboard.press('f')
+  await expect(page.getByRole('textbox', { name: /Failure note/ })).toBeFocused()
+  await page.keyboard.type('2nd call')
+  await expect(page.getByRole('textbox')).toHaveValue('2nd call')
+  await expect(page).toHaveURL(practiceUrl)
+})

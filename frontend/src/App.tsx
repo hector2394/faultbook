@@ -50,6 +50,7 @@ export function App({ sample }: { sample: Sample }) {
         open('Commands')
       } else if (event.key === '?') open('Shortcuts')
       else {
+        if (route.page === 'review' && route.practice) return
         const mode = sample.reports[Number(event.key) - 1]
         if (!mode) return
         window.location.hash = href(page, mode.id, page === 'review' ? mode.exampleId : undefined)

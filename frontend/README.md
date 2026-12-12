@@ -11,7 +11,7 @@ The judge report shows observed counts for paired verdicts. If validation is inc
 ![Practice labels stay in Review. Development traces supply the report preview and transcript. Only aggregate counts and intervals feed the study figures.](assets/architecture.svg)
 
 - **[Sample](src/fixtures/sample.ts)** supplies precomputed results. The 100 locked inputs, 400 rate-sample inputs, 100 human-only labels and 50 fresh observations describe separate samples. Only totals and intervals appear for those samples.
-- **[Review](src/review/ReviewPage.tsx)** shows saved development decisions or an editable practice queue. Press `?` for shortcuts. A failed answer needs a note. Defer leaves the run unresolved. Reveal the judge only after labeling every run for the same input.
+- **[Review](src/review/ReviewPage.tsx)** shows saved development decisions or an editable practice queue. Press `?` for shortcuts. Number keys switch modes outside Practice. In Practice they leave the current item selected. A failed answer needs a note. Defer leaves the run unresolved. Reveal the judge only after labeling every run for the same input.
 - **[Practice history](src/review/labels.ts)** stays in the current tab until reload or **Reset practice**. Undo records a reversal. Editing after reveal marks a decision as informed. Practice never changes the reports.
 
 For Step 2, replace the fixture input at [the entry point](src/main.tsx) with a mapping from generated OpenAPI types to the [trace fields](src/model.ts). Keep the input ID for grouping, the execution ID for selection and the call ID for the evidence link. Preserve missing responses, errors, empty rows and truncated returns separately.

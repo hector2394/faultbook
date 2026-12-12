@@ -11,7 +11,7 @@ const shortcuts = [
   ['⌘ / Ctrl + Enter', 'Save the failure note'],
   ['U', 'Undo the last practice label'],
   ['Esc', 'Leave the note or close a dialog'],
-  ['1 – 3', 'Select a failure mode in sidebar order'],
+  ['1 – 3', 'Select a failure mode in sidebar order outside Practice'],
   ['⌘ / Ctrl + K', 'Open commands'],
   ['?', 'Show shortcuts'],
 ]
