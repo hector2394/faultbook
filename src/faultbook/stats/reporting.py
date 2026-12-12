@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from math import isfinite, sqrt
 from types import MappingProxyType
 
@@ -15,6 +15,8 @@ class Evidence:
     returned_fraction: float
     coverage: float | None
     simulated_coverage: Proportion | None = None
+    _: KW_ONLY
+    plan: StudyPlan | None = None
 
     def __post_init__(self) -> None:
         if not 0 <= self.returned_fraction <= 1:
@@ -27,11 +29,13 @@ class Evidence:
             raise ValueError("Coverage disagrees with the simulation counts")
 
     @classmethod
-    def simulated(cls, trials: int, returned: int, covered: int) -> Evidence:
+    def simulated(
+        cls, trials: int, returned: int, covered: int, *, plan: StudyPlan | None = None
+    ) -> Evidence:
         if trials <= 0 or returned > trials:
             raise ValueError("Invalid simulation size")
         counts = Proportion(covered, returned)
-        return cls(returned / trials, counts.value, counts)
+        return cls(returned / trials, counts.value, counts, plan=plan)
 
 
 @dataclass(frozen=True)
@@ -69,12 +73,31 @@ class Requirement:
 
 @dataclass(frozen=True)
 class StudyPlan:
-    """Snapshot the scenario requirements before collecting validation evidence."""
+    """Freeze sizes and requirements. Omit fixed_failures for random calibration."""
 
     requirements: Mapping[str, Requirement]
+    _: KW_ONLY
+    calibration_size: int | None = None
+    target_size: int | None = None
+    fixed_failures: int | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "requirements", MappingProxyType(dict(self.requirements)))
+        if (
+            self.calibration_size is None
+            and self.target_size is None
+            and self.fixed_failures is None
+        ):
+            return
+        if type(self.calibration_size) is not int or self.calibration_size < 1:
+            raise ValueError("Specify a positive calibration size")
+        if type(self.target_size) is not int or self.target_size < 1:
+            raise ValueError("Specify a positive target size")
+        if self.fixed_failures is not None and (
+            type(self.fixed_failures) is not int
+            or not 0 < self.fixed_failures < self.calibration_size
+        ):
+            raise ValueError("A stratified calibration needs both failures and passes")
 
 
 @dataclass(frozen=True)
@@ -87,6 +110,7 @@ class Study:
         object.__setattr__(self, "evidence", MappingProxyType(dict(self.evidence)))
 
     def supports_correction(self) -> bool:
+        """Check scenario coverage. The report also checks the plan and observed samples."""
         if not self.requirements or self.requirements.keys() != self.evidence.keys():
             return False
         return all(rule.met(self.evidence[name]) for name, rule in self.requirements.items())
@@ -121,7 +145,8 @@ def report(
         return Report(raw, None, "shared inputs")
     if raw.total != len(target.rows):
         return Report(raw, None, "omitted predictions")
-    trial = screen(calibration.calibration, raw)
+    rates = calibration.calibration
+    trial = screen(rates, raw)
     if trial.reason:
         return Report(raw, None, trial.reason)
     if not study or not study.supports_correction():
@@ -130,4 +155,15 @@ def report(
         return Report(raw, None, "missing study plan")
     if study.requirements != plan.requirements:
         return Report(raw, None, "study plan mismatch")
+    if plan.calibration_size is None:
+        return Report(raw, None, "missing sample sizes")
+    fixed_failures = rates.sensitivity.total if calibration.selection == "stratified" else None
+    if (
+        len(calibration.rows) != plan.calibration_size
+        or raw.total != plan.target_size
+        or fixed_failures != plan.fixed_failures
+    ):
+        return Report(raw, None, "sample design mismatch")
+    if any(result.plan != plan for result in study.evidence.values()):
+        return Report(raw, None, "coverage plan mismatch")
     return Report(raw, trial.reference, None)

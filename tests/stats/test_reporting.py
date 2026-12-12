@@ -4,22 +4,25 @@ import pytest
 
 from faultbook.stats.intervals import Proportion
 from faultbook.stats.reporting import Evidence, Requirement, Study, StudyPlan, report
-from faultbook.stats.scoring import Observation, Sample
+from faultbook.stats.scoring import Observation, Sample, Selection
 
-CALIBRATION = Sample(
-    tuple(
-        Observation(str(i), "fail" if i < 40 else "pass", "fail" if i < 40 else "pass")
-        for i in range(80)
-    ),
-    "stratified",
-    independent_labels=True,
-)
+
+def _make_perfect_calibration(failures: int, selection: Selection) -> Sample:
+    return Sample(
+        tuple(Observation(str(i), "fail", "fail") for i in range(failures))
+        + tuple(Observation(str(i), "pass", "pass") for i in range(failures, 80)),
+        selection,
+        independent_labels=True,
+    )
+
+
+CALIBRATION = _make_perfect_calibration(40, "stratified")
 TARGET = Sample(
     tuple(Observation(f"t{i}", None, "fail" if i < 10 else "pass") for i in range(100)), "random"
 )
 PLAN = {"baseline": Requirement(0.95), "shift": Requirement(0.95)}
-FROZEN_PLAN = StudyPlan(PLAN)
-OK = Evidence(0.96, 0.98)
+FROZEN_PLAN = StudyPlan(PLAN, calibration_size=80, target_size=100, fixed_failures=40)
+OK = Evidence(0.96, 0.98, plan=FROZEN_PLAN)
 STUDY = Study(PLAN, {"baseline": OK, "shift": OK})
 
 
@@ -42,6 +45,119 @@ def test_show_only_when_every_prespecified_scenario_supports_the_result() -> Non
         )
         assert withheld.estimate is None and withheld.reason == "coverage unsupported"
         assert withheld.raw == shown.raw
+
+
+@pytest.mark.parametrize(
+    ("calibration", "target"),
+    [
+        (CALIBRATION, replace(TARGET, rows=TARGET.rows[:50])),
+        (CALIBRATION, replace(TARGET, rows=(*TARGET.rows, Observation("t100", None, "pass")))),
+        (replace(CALIBRATION, rows=CALIBRATION.rows[:-5]), TARGET),
+        (replace(CALIBRATION, selection="random"), TARGET),
+        (_make_perfect_calibration(39, "stratified"), TARGET),
+    ],
+    ids=[
+        "smaller-target",
+        "larger-target",
+        "calibration-size",
+        "sampling-method",
+        "class-allocation",
+    ],
+)
+def test_changed_samples_keep_only_the_raw_rate(calibration: Sample, target: Sample) -> None:
+    result = report(
+        calibration, target, current=True, transferable=True, study=STUDY, plan=FROZEN_PLAN
+    )
+
+    assert result.raw == target.raw
+    assert result.estimate is None and result.reason == "sample design mismatch"
+
+
+def test_three_predictions_cannot_reuse_coverage_for_one_hundred() -> None:
+    calibration = Sample(
+        tuple(Observation(f"f{i}", "fail", "fail" if i < 36 else "pass") for i in range(40))
+        + tuple(Observation(f"p{i}", "pass", "pass" if i < 38 else "fail") for i in range(40)),
+        "stratified",
+        independent_labels=True,
+    )
+    target = replace(TARGET, rows=(TARGET.rows[0], *TARGET.rows[-2:]))
+
+    result = report(
+        calibration, target, current=True, transferable=True, study=STUDY, plan=FROZEN_PLAN
+    )
+
+    assert result.raw == Proportion(1, 3)
+    assert result.estimate is None and result.reason == "sample design mismatch"
+
+
+def test_legacy_plan_without_sample_sizes_keeps_the_raw_rate() -> None:
+    legacy = StudyPlan(PLAN)
+    evidence = Evidence(0.96, 0.98)
+    study = Study(PLAN, {"baseline": evidence, "shift": evidence})
+
+    result = report(CALIBRATION, TARGET, current=True, transferable=True, study=study, plan=legacy)
+
+    assert result.raw == TARGET.raw
+    assert result.estimate is None and result.reason == "missing sample sizes"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        None,
+        replace(FROZEN_PLAN, target_size=50),
+        replace(FROZEN_PLAN, calibration_size=81),
+        replace(FROZEN_PLAN, fixed_failures=None),
+        replace(FROZEN_PLAN, fixed_failures=39),
+    ],
+    ids=["unknown", "target", "calibration", "random", "class-allocation"],
+)
+def test_every_coverage_result_must_come_from_the_planned_samples(source: StudyPlan | None) -> None:
+    study = Study(PLAN, {"baseline": OK, "shift": Evidence(0.96, 0.98, plan=source)})
+
+    result = report(
+        CALIBRATION, TARGET, current=True, transferable=True, study=study, plan=FROZEN_PLAN
+    )
+
+    assert result.raw == TARGET.raw
+    assert result.estimate is None and result.reason == "coverage plan mismatch"
+
+
+@pytest.mark.parametrize("failures", [35, 40])
+def test_random_calibration_does_not_require_a_fixed_class_split(failures: int) -> None:
+    rules = {"baseline": Requirement(0.95, min_returns=2500, max_standard_error=0.01)}
+    plan = StudyPlan(rules, calibration_size=80, target_size=100)
+    evidence = Evidence.simulated(5000, 2500, 2450, plan=plan)
+    study = Study(rules, {"baseline": evidence})
+    calibration = _make_perfect_calibration(failures, "random")
+
+    result = report(calibration, TARGET, current=True, transferable=True, study=study, plan=plan)
+
+    assert result.estimate is not None and result.reason is None
+
+
+@pytest.mark.parametrize(
+    ("calibration_size", "target_size", "fixed_failures"),
+    [
+        (0, 100, None),
+        (80, -1, None),
+        (80, True, None),
+        (None, 100, None),
+        (80, None, None),
+        (80, 100, 0),
+        (80, 100, 80),
+    ],
+)
+def test_plan_rejects_unusable_sample_sizes(
+    calibration_size: int | None, target_size: int | None, fixed_failures: int | None
+) -> None:
+    with pytest.raises(ValueError):
+        StudyPlan(
+            PLAN,
+            calibration_size=calibration_size,
+            target_size=target_size,
+            fixed_failures=fixed_failures,
+        )
 
 
 def test_simulation_needs_enough_returns_and_a_conclusive_lower_bound() -> None:
@@ -150,7 +266,7 @@ def test_rebuilding_a_study_cannot_hide_a_failed_scenario() -> None:
 
 def test_dropping_both_a_scenario_and_its_evidence_does_not_restore_the_estimate() -> None:
     requirements = PLAN.copy()
-    plan = StudyPlan(requirements)
+    plan = replace(FROZEN_PLAN, requirements=requirements)
     evidence = {"baseline": OK, "shift": Evidence(0.9928, 0.8921)}
     original = Study(requirements, evidence)
     assert not original.supports_correction()

@@ -54,7 +54,11 @@ Coverage is the share of returned intervals that contain the true failure rate. 
 
 The weak judge passes the numerical checks mainly when calibration happens to look unusually good. In 250,000 simulated trials, the rule returned 3,952 intervals and 2,666 covered the true rate. With the specificity shift, the rule returned almost every interval and still fell short of 95% coverage.
 
-**The correction stays provisional.** Before validation, save `plan = StudyPlan(requirements)`. Keep that snapshot separate from the results. Pass the original snapshot as `plan=plan` and the completed study as `study=study` to [`report()`](src/faultbook/stats/reporting.py). The study must match the frozen scenarios and thresholds, with evidence for exactly those scenarios. Without the plan, or if the study differs, the report keeps the raw rate and gives a reason for withholding the correction.
+**The correction stays provisional.** Sample size matters. With just three target predictions, the baseline checks return an interval in 43.35% of trials. Coverage among those intervals drops from 98.49% to 90.02%, below a 95% target.
+
+Before validation, freeze the scenarios, thresholds and sample sizes. The balanced example uses `plan = StudyPlan(requirements, calibration_size=80, target_size=100, fixed_failures=40)`. That fixes the calibration sample at 40 human failures and 40 human passes. Omit `fixed_failures` for random calibration, where the class split can vary.
+
+Record the plan that produced each result with `Evidence(..., plan=plan)` or `Evidence.simulated(..., plan=plan)`. Keep the original plan and pass it alongside the completed study to [`report(..., study=study, plan=plan)`](src/faultbook/stats/reporting.py). If any required evidence is missing, the plans differ or the samples do not match, the report keeps the raw rate and explains why it withheld the correction. Older calls without sample sizes or evidence plans also keep the raw rate.
 
 The report also withholds corrections when validation is stale, inputs overlap, calibration labels or predictions are missing, or error rates cannot transfer. For simulations, specify the minimum returns and maximum standard error in advance. The current conservative rule uses the worst-case standard error and the lower endpoint of a 95% exact coverage interval. These examples establish no universal threshold. If the weak judge or the shift is plausible and the target is 95%, the report withholds every correction.
 
