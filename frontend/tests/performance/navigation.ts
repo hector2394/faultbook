@@ -16,18 +16,28 @@ const benchmark = {
 }
 
 const groups = [
-  { name: 'Typical', start: 1, calls: 2, evidence: ['0 rows', '1 row'] },
-  { name: 'Long', start: 5, calls: 80, evidence: ['cluster 5?', 'cluster 6?'] },
+  {
+    name: 'Typical',
+    ids: ['grid/run-001', 'grid/run-002'],
+    calls: 2,
+    evidence: ['0 rows', '1 row'],
+  },
+  {
+    name: 'Long',
+    ids: ['grid/run-005', 'grid/run-006'],
+    calls: 80,
+    evidence: ['cluster 5?', 'cluster 6?'],
+  },
 ] as const
 
 async function trial(page: Page, group: (typeof groups)[number], actions: number) {
   return page.evaluate(
-    async ({ start, calls, evidence, actions, settings }) => {
+    async ({ ids, calls, evidence, actions, settings }) => {
       const frame = () => new Promise(requestAnimationFrame)
       const timings: number[] = []
       for (let i = 0; i < actions; i++) {
         const offset = i % 2 === 0 ? 1 : 0
-        const id = 'grid/run-00' + (start + offset)
+        const id = ids[offset]
         const button = document.getElementById(offset ? 'next' : 'previous')
         if (!button) throw new Error('Missing trace navigation')
         const before = performance.now()
@@ -101,7 +111,7 @@ async function run(origin: string) {
     }, benchmark.memoryIntervalMs)
     try {
       for (const group of groups) {
-        const id = 'grid/run-00' + group.start
+        const id = group.ids[0]
         await page.getByText(id, { exact: true }).click()
         await page.getByRole('heading', { name: id }).waitFor()
         await trial(page, group, benchmark.warmup)
