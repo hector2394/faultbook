@@ -498,6 +498,32 @@ def test_reviewed_input_reopens_only_for_new_disagreement(project: Project, sour
     assert _items(reopened)[0].ambiguous and not reopened.execution_groups()
 
 
+def test_remap_withdraws_replay_without_blocking_another_review(
+    project: Project, source: Path
+) -> None:
+    batch = replace(BATCH, line_delimited=True)
+    first = replace(ROW, execution_id=None)
+    second = replace(ROW, location=Location(2))
+    source.write_text("A")
+    project.import_file(batch, source, lambda _: [first])
+    source.write_text("B")
+    project.import_file(batch, source, lambda _: [second])
+    left, right = _items(project)
+    project.confirm_match(left, right, "replay", "original")
+    assert project.execution_groups() == ((1, 2),)
+    source.write_text("A")
+    project.import_file(replace(batch, mapping="expanded"), source, lambda _: [first, second])
+    other = replace(first, input_id="other", input="different")
+    for name in ("C", "D"):
+        source.write_text(name)
+        project.import_file(batch, source, lambda _: [other])
+    left, right, third, fourth = _items(project)
+    project.confirm_match(third, fourth, "separate", "independent")
+    assert not left.matches and not right.matches
+    assert left.match_history[0].reason == "original"
+    assert project.execution_groups() == ((1,), (2,), (3,), (4,))
+
+
 def test_review_different_runs_with_one_input_id(project: Project, source: Path) -> None:
     project.import_file(BATCH, source, lambda _: [ROW])
     source.write_text("second export")

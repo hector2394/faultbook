@@ -4,7 +4,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
-from faultbook.ingest import policy
+from faultbook.ingest import policy, replays
 from faultbook.ingest.decisions import development_revision
 
 type Decision = Literal["replay", "separate"]
@@ -65,6 +65,7 @@ def confirm(
         raise ValueError("Expected a match decision and a reason")
     _validate_pair(db, left.id, right.id)
     _record(db, left, right, decision, reason)
+    replays.validate(db, left_group, left.id, right.id)
     policy.expose(db, left_group, *left)
     policy.expose(db, right_group, *right)
 
@@ -85,16 +86,6 @@ def _record(
            VALUES(?,?,?,?,?,?)""",
         (left.id, right.id, left.revision, right.revision, decision, reason),
     )
-    if db.execute(
-        """SELECT 1 FROM replay_links l JOIN independent_rows r
-           ON l.start=r.candidate AND l.peer=r.other LIMIT 1"""
-    ).fetchone():
-        raise ValueError("Independent observations cannot be replays")
-    if db.execute(
-        """SELECT 1 FROM current_matches m JOIN replay_links l
-           ON l.start=m.left_id AND l.peer=m.right_id WHERE m.decision='separate' LIMIT 1"""
-    ).fetchone():
-        raise ValueError("Contradictory execution decisions")
 
 
 def _validate_pair(db: sqlite3.Connection, left: int, right: int) -> None:
@@ -109,7 +100,9 @@ def _validate_pair(db: sqlite3.Connection, left: int, right: int) -> None:
 
 
 def execution_groups(db: sqlite3.Connection) -> tuple[tuple[int, ...], ...]:
-    roots = dict(db.execute("SELECT start,min(peer) FROM replay_links GROUP BY start"))
+    roots: dict[int, int] = {}
+    for members in replays.components(db):
+        roots.update(dict.fromkeys(members, min(members)))
     groups: dict[int, list[int]] = {}
     pending: set[int] = set()
     for item, ambiguous in db.execute(
