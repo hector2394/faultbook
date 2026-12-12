@@ -19,7 +19,7 @@ uv run --offline --locked python scripts/check_package.py
 
 The test runner calls pytest and requires every collected case to pass once. For a single local test file, use `uv run --offline --locked pytest tests/stats/test_intervals.py`. The package check builds a wheel and source archive directly from the checkout. It checks every archive entry and compares the packaged code, license and source files with the originals. It tests the wheel and a second wheel built from the archive in separate, empty environments outside the checkout.
 
-[CI](.github/workflows/ci.yml) runs the full Python suite on 3.12 and 3.15. Run `actionlint .github/workflows/ci.yml` to check workflow syntax locally. The `required` job checks both test runs, the package installs and the separate ADK results. A rerun can help diagnose a failure. The gate requires a first-attempt pass.
+[CI](.github/workflows/ci.yml) runs the full Python suite on 3.12 and 3.15. Run `actionlint .github/workflows/ci.yml` to check workflow syntax locally. The `required` job checks both test runs, the package installs and the separate ADK results. A rerun can help diagnose a failure. The gate requires a first-attempt pass and rejects malformed job results. The Python suite checks coverage separately for a random sample and a fixed batch with ten failures.
 
 ### ADK example
 

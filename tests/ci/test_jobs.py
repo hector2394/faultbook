@@ -46,3 +46,20 @@ def test_versions_must_run_the_same_suite() -> None:
     jobs["python315"]["outputs"] = {"tests": "7"}
     with pytest.raises(ValueError):
         check_jobs(jobs, "1")
+
+
+@pytest.mark.parametrize("outputs", [None, [], {"tests": 7}, {"tests": ["1"]}])
+def test_malformed_job_outputs_fail_with_job_name(outputs: object) -> None:
+    jobs = passed()
+    jobs["python312"]["outputs"] = outputs
+    with pytest.raises(ValueError, match="python312"):
+        check_jobs(jobs, "1")
+
+
+def test_non_object_job_can_never_report_success() -> None:
+    jobs: dict[str, object] = dict(passed())
+    jobs["adk"] = ["success"]
+    with pytest.raises(ValueError, match="adk"):
+        check_jobs(jobs, "1")
+    with pytest.raises(ValueError, match="Expected"):
+        check_jobs(list(jobs), "1")
