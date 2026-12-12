@@ -133,37 +133,59 @@ def report(
     plan: StudyPlan | None = None,
 ) -> Report:
     raw = target.raw
-    if not current:
-        return Report(raw, None, "stale validation")
-    if not transferable:
-        return Report(raw, None, "nontransferable error rates")
-    if not calibration.can_validate:
-        return Report(raw, None, "unsupported calibration")
-    if target.selection != "random":
-        return Report(raw, None, "unrepresentative target")
-    if calibration.inputs & target.inputs:
-        return Report(raw, None, "shared inputs")
-    if raw.total != len(target.rows):
-        return Report(raw, None, "omitted predictions")
+    reason = _ineligible(calibration, target, raw, current=current, transferable=transferable)
+    if reason:
+        return Report(raw, None, reason)
     rates = calibration.calibration
     trial = screen(rates, raw)
     if trial.reason:
         return Report(raw, None, trial.reason)
-    if not study or not study.supports_correction():
-        return Report(raw, None, "coverage unsupported")
-    if plan is None:
-        return Report(raw, None, "missing study plan")
-    if study.requirements != plan.requirements:
-        return Report(raw, None, "study plan mismatch")
-    if plan.calibration_size is None:
-        return Report(raw, None, "missing sample sizes")
     fixed_failures = rates.sensitivity.total if calibration.selection == "stratified" else None
+    reason = _unsupported_design(study, plan, len(calibration.rows), raw.total, fixed_failures)
+    if reason:
+        return Report(raw, None, reason)
+    return Report(raw, trial.reference, None)
+
+
+def _ineligible(
+    calibration: Sample, target: Sample, raw: Proportion, *, current: bool, transferable: bool
+) -> str | None:
+    if not current:
+        return "stale validation"
+    if not transferable:
+        return "nontransferable error rates"
+    if not calibration.can_validate:
+        return "unsupported calibration"
+    if target.selection != "random":
+        return "unrepresentative target"
+    if calibration.inputs & target.inputs:
+        return "shared inputs"
+    if raw.total != len(target.rows):
+        return "omitted predictions"
+    return None
+
+
+def _unsupported_design(
+    study: Study | None,
+    plan: StudyPlan | None,
+    calibration_size: int,
+    target_size: int,
+    fixed_failures: int | None,
+) -> str | None:
+    if not study or not study.supports_correction():
+        return "coverage unsupported"
+    if plan is None:
+        return "missing study plan"
+    if study.requirements != plan.requirements:
+        return "study plan mismatch"
+    if plan.calibration_size is None:
+        return "missing sample sizes"
     if (
-        len(calibration.rows) != plan.calibration_size
-        or raw.total != plan.target_size
+        calibration_size != plan.calibration_size
+        or target_size != plan.target_size
         or fixed_failures != plan.fixed_failures
     ):
-        return Report(raw, None, "sample design mismatch")
+        return "sample design mismatch"
     if any(result.plan != plan for result in study.evidence.values()):
-        return Report(raw, None, "coverage plan mismatch")
-    return Report(raw, trial.reference, None)
+        return "coverage plan mismatch"
+    return None
