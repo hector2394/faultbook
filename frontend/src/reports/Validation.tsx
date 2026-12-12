@@ -37,7 +37,7 @@ function columns(max: number): ColumnDef<ErrorRate>[] {
       {ticks.map((tick) => (
         <span
           className="absolute -translate-x-1/2"
-          style={{ left: tick * fullMaximum + '%' }}
+          style={{ left: `calc(100% * ${tick})` }}
           key={tick}
         >
           {max * tick}%
