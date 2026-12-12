@@ -1,5 +1,7 @@
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { cpus, totalmem } from 'node:os'
+import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import { chromium, type Page } from '@playwright/test'
 import { preview } from 'vite'
 
@@ -18,26 +20,30 @@ const benchmark = {
 const groups = [
   {
     name: 'Typical',
-    ids: ['grid/run-001', 'grid/run-002'],
+    runs: [
+      { id: 'grid/run-001', evidence: '0 rows' },
+      { id: 'grid/run-002', evidence: '1 row' },
+    ],
     calls: 2,
-    evidence: ['0 rows', '1 row'],
   },
   {
     name: 'Long',
-    ids: ['grid/run-005', 'grid/run-006'],
+    runs: [
+      { id: 'grid/run-005', evidence: 'cluster 5?' },
+      { id: 'grid/run-006', evidence: 'cluster 6?' },
+    ],
     calls: 80,
-    evidence: ['cluster 5?', 'cluster 6?'],
   },
 ] as const
 
 async function trial(page: Page, group: (typeof groups)[number], actions: number) {
   return page.evaluate(
-    async ({ ids, calls, evidence, actions, settings }) => {
+    async ({ runs, calls, actions, settings }) => {
       const frame = () => new Promise(requestAnimationFrame)
       const timings: number[] = []
       for (let i = 0; i < actions; i++) {
         const offset = i % 2 === 0 ? 1 : 0
-        const id = ids[offset]
+        const { id, evidence } = runs[offset]
         const button = document.getElementById(offset ? 'next' : 'previous')
         if (!button) throw new Error('Missing trace navigation')
         const before = performance.now()
@@ -51,7 +57,7 @@ async function trial(page: Page, group: (typeof groups)[number], actions: number
         const rows = transcript?.querySelectorAll('button[id^="call-"]')
         if (
           rows?.length !== calls ||
-          !transcript?.textContent?.includes(evidence[offset]) ||
+          !transcript?.textContent?.includes(evidence) ||
           rows[0]!.getBoundingClientRect().top >= innerHeight ||
           document.querySelectorAll('[aria-label="Span tree"] a').length !==
             calls + settings.structuralSpans
@@ -70,6 +76,34 @@ async function trial(page: Page, group: (typeof groups)[number], actions: number
     },
     { ...group, actions, settings: benchmark },
   )
+}
+
+const runProcess = promisify(execFile)
+
+async function sampleMemory(pids: number[], signal: AbortSignal) {
+  let peak = 0
+  while (!signal.aborted) {
+    await delay(benchmark.memoryIntervalMs)
+    if (signal.aborted) break
+    const { stdout } = await runProcess('ps', ['-o', 'rss=', '-p', pids.join(',')])
+    peak = Math.max(peak, ...stdout.trim().split(/\s+/).map(Number))
+  }
+  return peak
+}
+
+async function measureNavigation(page: Page) {
+  for (const group of groups) {
+    const { id } = group.runs[0]
+    await page.getByText(id, { exact: true }).click()
+    await page.getByRole('heading', { name: id }).waitFor()
+    await trial(page, group, benchmark.warmup)
+    for (let i = 1; i <= benchmark.trials; i++) {
+      const elapsed = await trial(page, group, benchmark.actions)
+      console.log(group.name, i, `p${benchmark.percentile} (ms)`, elapsed.toFixed(1))
+      if (elapsed > benchmark.limitMs) process.exitCode = 1
+    }
+    await page.getByText('Back to items').click()
+  }
 }
 
 async function run(origin: string) {
@@ -104,27 +138,11 @@ async function run(origin: string) {
     await page.context().setOffline(true)
     const { processInfo } = await session.send('SystemInfo.getProcessInfo')
     const pids = processInfo.filter((row) => row.type === 'renderer').map((row) => row.id)
-    let peak = 0
-    const sample = setInterval(() => {
-      const rss = execFileSync('ps', ['-o', 'rss=', '-p', pids.join(',')], { encoding: 'utf8' })
-      peak = Math.max(peak, ...rss.trim().split(/\s+/).map(Number))
-    }, benchmark.memoryIntervalMs)
-    try {
-      for (const group of groups) {
-        const id = group.ids[0]
-        await page.getByText(id, { exact: true }).click()
-        await page.getByRole('heading', { name: id }).waitFor()
-        await trial(page, group, benchmark.warmup)
-        for (let i = 1; i <= benchmark.trials; i++) {
-          const elapsed = await trial(page, group, benchmark.actions)
-          console.log(group.name, i, `p${benchmark.percentile} (ms)`, elapsed.toFixed(1))
-          if (elapsed > benchmark.limitMs) process.exitCode = 1
-        }
-        await page.getByText('Back to items').click()
-      }
-    } finally {
-      clearInterval(sample)
-    }
+    const sampling = new AbortController()
+    const [, peak] = await Promise.all([
+      measureNavigation(page).finally(() => sampling.abort()),
+      sampleMemory(pids, sampling.signal),
+    ])
     console.log('Peak sampled renderer RSS (MiB)', (peak / 1024).toFixed(1))
   } finally {
     await browser.close()
