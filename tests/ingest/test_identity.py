@@ -82,10 +82,45 @@ def test_anonymous_duplicates_and_reordered_export_remain_separate(
     reverse = [replace(row, location=Location(i)) for i, row in enumerate(reversed(rows), 1)]
     report = project.import_file(BATCH, source, lambda _: reverse)
     assert report.unresolved == 3
+    assert report.new == report.unchanged == report.enriched == report.conflicting == 0
     items = _items(project)
     assert len(items) == 6 and all(item.ambiguous for item in items)
     assert items[0].group_id == items[-1].group_id != items[2].group_id
     assert all(i.execution_id is None and i.provisional for i in items)
+
+
+@pytest.mark.parametrize("input_id", [None, "id"])
+def test_possible_anonymous_replay_keeps_evidence_without_counting_a_run(
+    project: Project, source: Path, input_id: str | None
+) -> None:
+    anonymous = replace(ROW, execution_id=None, input_id=input_id)
+    batch = replace(BATCH, line_delimited=True)
+    assert project.import_file(batch, source, lambda _: [anonymous]).new == 1
+    source.write_bytes(b"overlapping file")
+    distinct = replace(ROW, location=Location(2), input_id="other", input="different")
+    result = project.import_file(batch, source, lambda _: [anonymous, distinct])
+    assert result.new == result.unresolved == 1
+    assert result.unchanged == result.enriched == result.conflicting == result.restricted == 0
+    first, possible, other = _items(project)
+    assert first.ambiguous and possible.ambiguous and not other.ambiguous
+    assert first.id != possible.id and first.group_id == possible.group_id
+    assert {fact.batches for fact in first.facts} == {(1,)}
+    assert {fact.batches for fact in possible.facts} == {(2,)}
+    replay = project.import_file(batch, source, lambda _: pytest.fail("reader called"))
+    assert replay.replay and replay.new == 0 and replay.unchanged == 2
+    assert replay.unresolved == 1
+
+
+def test_identified_rerun_still_counts_in_group_with_anonymous_match(
+    project: Project, source: Path
+) -> None:
+    project.import_file(BATCH, source, lambda _: [ROW])
+    source.write_bytes(b"overlap and rerun")
+    anonymous = replace(ROW, execution_id=None)
+    rerun = replace(ROW, location=Location(2), execution_id="again")
+    result = project.import_file(BATCH, source, lambda _: [anonymous, rerun])
+    assert result.new == 1 and result.unresolved == 2
+    assert [item.execution_id for item in _items(project)] == ["run", None, "again"]
 
 
 @pytest.mark.parametrize("reverse", [False, True])
