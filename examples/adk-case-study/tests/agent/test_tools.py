@@ -144,3 +144,14 @@ def test_indicator_must_be_an_existing_column(db_path: Path) -> None:
             warehouse.country_series("World", 'a"b', 2020, 2021)
         db.execute('ALTER TABLE emissions ADD COLUMN "a""b" INTEGER DEFAULT 2')
         assert warehouse.country_series("World", 'a"b', 2020, 2021)[1] == [(2021, 2.0)]
+
+
+def test_sql_worker_memory_limit_isolated_from_next_call(
+    tools: AnalystTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataset import warehouse
+
+    with monkeypatch.context() as patch:
+        patch.setattr(warehouse, "WORKER_BYTES", 1, raising=False)
+        assert "error" in tools.run_sql("SELECT 1")
+    assert tools.run_sql("SELECT 2")["rows"] == [[2]]

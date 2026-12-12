@@ -1,6 +1,5 @@
-from collections.abc import Callable, Mapping, Sequence
-from decimal import Decimal
-from typing import Any, cast
+from collections.abc import Callable
+from typing import Any
 
 import duckdb
 
@@ -86,7 +85,7 @@ class AnalystTools:
             result = self._warehouse.select(query, MAX_ROWS)
             response = {
                 "columns": result.columns,
-                "rows": [[_json_value(value) for value in row] for row in result.rows],
+                "rows": result.rows,
                 "row_count": len(result.rows),
                 "truncated": result.truncated,
             }
@@ -133,19 +132,3 @@ class AnalystTools:
             "points": [{"year": year, "value": value} for year, value in series],
             "count": len(series),
         }
-
-
-def _json_value(value: Any) -> Any:
-    # DuckDB returns Decimal, dates and the like, which ADK cannot serialize into a tool result.
-    if value is None or isinstance(value, bool | int | float | str):
-        return value
-    if isinstance(value, Decimal):
-        return float(value)
-    if isinstance(value, list | tuple):
-        return [_json_value(item) for item in cast("Sequence[object]", value)]
-    if isinstance(value, dict):
-        items = cast("Mapping[object, object]", value).items()
-        return {str(key): _json_value(item) for key, item in items}
-    if hasattr(value, "isoformat"):
-        return value.isoformat()
-    return str(value)

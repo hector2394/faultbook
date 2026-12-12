@@ -46,7 +46,7 @@ Before creating a run folder or calling the model, `run` rechecks the database p
 
 Use the database built by `prepare`. The runner checks that `main.emissions` and `main.indicators` are the only user tables and that there are no extra views. A database with unrelated tables, even in a different schema, fails before the model can query it.
 
-The SQL tool requests cancellation after five seconds and rejects serialized replies over 256 KiB. DuckDB uses a 256 MB memory limit and two threads. These limits reduce resource use, but cancellation depends on DuckDB and the memory limit does not cover every allocation. The country series tool checks each indicator against the database columns and quotes the column name.
+The SQL tool runs each query and converts its results in a separate process. The batch stops the worker after five seconds or when sampled resident memory exceeds 512 MiB. Memory can peak between samples. DuckDB uses a 256 MB memory setting and two threads. The tool rejects serialized replies over 256 KiB. The country series tool checks each indicator against the database columns and quotes the column name.
 
 `run` prints the run ID and completion count and exits with 1 if any question failed. The manifest records the exception type or `ModelResponseError` for an error event such as a blocked reply. If saving the session also fails, the same error field lists both types in order, for example `RuntimeError, OSError`. The remaining questions still run.
 
