@@ -42,13 +42,17 @@ export type Interval = {
   upper: number
 }
 
-export type ErrorRate = Interval & {
+export type PointOnly = { rate: number; lower?: never; upper?: never }
+
+export type ErrorRate = {
   name: 'Misses' | 'False alarms'
   count: number
   total: number
   limit: number
-  conclusion: 'Inconclusive' | 'Meets limit' | 'Exceeds limit'
-}
+} & (
+  | (Interval & { conclusion: 'Inconclusive' | 'Meets limit' | 'Exceeds limit' })
+  | (PointOnly & { conclusion: 'Inconclusive' })
+)
 
 export type Report = {
   id: ModeId

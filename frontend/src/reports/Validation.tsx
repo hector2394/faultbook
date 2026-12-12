@@ -69,7 +69,11 @@ function columns(max: number): ColumnDef<ErrorRate>[] {
     {
       id: 'interval',
       header: '95% interval',
-      cell: ({ row }) => <span className="font-mono">{intervalText(row.original)}</span>,
+      cell: ({ row }) => (
+        <span className="font-mono">
+          {row.original.lower === undefined ? 'Unavailable' : intervalText(row.original)}
+        </span>
+      ),
     },
     {
       accessorKey: 'limit',
@@ -85,7 +89,7 @@ function columns(max: number): ColumnDef<ErrorRate>[] {
 }
 
 function RateTable({ rates }: { rates: ErrorRate[] }) {
-  const max = rates.every((rate) => rate.upper <= 50 && rate.limit <= 50) ? 50 : 100
+  const max = rates.every((rate) => (rate.upper ?? rate.rate) <= 50 && rate.limit <= 50) ? 50 : 100
   const table = useReactTable({
     data: rates,
     columns: columns(max),
@@ -190,6 +194,12 @@ export function Validation({ validation }: { validation: Report['validation'] })
           <span>{validation.failed} failed</span>
         </p>
       </div>
+      {validation.valid !== validation.requested || validation.deferred > 0 ? (
+        <p className="mb-3 text-[13px] text-secondary">
+          Rates use paired verdicts only. Incomplete validation prevents a reliable interval or
+          decision.
+        </p>
+      ) : null}
       <div className="panel">
         <RateTable rates={validation.rates} />
         <Breakdown validation={validation} />

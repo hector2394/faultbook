@@ -40,6 +40,13 @@ describe.each(sample.reports)('$name report', (report) => {
     expect(rates.reduce((sum, item) => sum + item.total, 0)).toBe(valid)
     for (const item of rates) {
       expect(item.rate).toBeCloseTo((item.count * 100) / item.total, 1)
+      if (valid !== requested || deferred !== 0) {
+        expect(item.conclusion).toBe('Inconclusive')
+        expect(item.lower).toBeUndefined()
+        expect(item.upper).toBeUndefined()
+        continue
+      }
+      if (item.lower === undefined) throw new Error('Missing complete validation interval')
       expect(item.lower).toBeLessThanOrEqual(item.rate)
       expect(item.upper).toBeGreaterThanOrEqual(item.rate)
       if (item.upper <= item.limit) expect(item.conclusion).toBe('Meets limit')

@@ -15,7 +15,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/')
     await expect(page.getByText('Fictional data')).toBeVisible()
     await expect(
-      page.getByRole('img', { name: /20%, 95% confidence interval 5.7%–43.7%, preset limit 15%/ }),
+      page.getByRole('img', { name: /20%, interval unavailable, preset limit 15%/ }),
     ).toBeVisible()
     await expect(page.getByText('Correction withheld')).toBeVisible()
     await page.getByText('Verdict breakdown').click()
@@ -87,4 +87,20 @@ test('navigation between different rubrics keeps the sidebar and return route in
   await page.getByRole('link', { name: 'Review trace' }).click()
   await expect(page.getByText(/Binder error:/)).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Human outcome Pass' })).toBeVisible()
+})
+
+test('incomplete verdicts show paired counts without claiming reliability', async ({ page }) => {
+  await page.goto('/')
+  const table = page.getByRole('table', { name: /Error rates/ })
+  await expect(table.getByText('4 / 20')).toBeVisible()
+  await expect(table.getByText('3 / 76')).toBeVisible()
+  await expect(table.getByText('Inconclusive')).toHaveCount(2)
+  await expect(table.getByText('Unavailable')).toHaveCount(2)
+  await expect(table.getByRole('img', { name: /confidence interval/ })).toHaveCount(0)
+  await page.keyboard.press('2')
+  await expect(
+    table.getByRole('img', { name: /60%, 95% confidence interval 26.2%–87.8%, preset limit 20%/ }),
+  ).toBeVisible()
+  await expect(table.getByText('Exceeds limit')).toBeVisible()
+  await expect(table.getByText('Meets limit')).toBeVisible()
 })
