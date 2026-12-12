@@ -357,8 +357,22 @@ def test_bundled_files_default_to_synthetic(
     assert model.call_count == 1
 
 
-def test_batch_io_does_not_run_on_event_loop(batch: BatchRequest, model: ScriptedLlm) -> None:
+def test_batch_io_does_not_run_on_event_loop(
+    batch: BatchRequest, model: ScriptedLlm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typing import Any
+
+    from google.adk.sessions import Session
+
     event_thread = get_ident()
+    dump = Session.model_dump_json
+    serialized: list[int] = []
+
+    def checked_dump(session: Session, **kwargs: Any) -> str:
+        serialized.append(get_ident())
+        return dump(session, **kwargs)
+
+    monkeypatch.setattr(Session, "model_dump_json", checked_dump)
 
     class WorkerPath(Path):
         def __fspath__(self) -> str:
@@ -374,6 +388,7 @@ def test_batch_io_does_not_run_on_event_loop(batch: BatchRequest, model: Scripte
     manifest = asyncio.run(run_batch(model, request))
     assert manifest.failed_count() == 0
     assert len(list(batch.runs_dir.glob("*/sessions/*.json"))) == 2
+    assert len(serialized) >= 2 and event_thread not in serialized
 
 
 @pytest.mark.parametrize("field", ["google_cloud_project", "google_cloud_location", "model"])

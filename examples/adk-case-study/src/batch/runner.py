@@ -5,7 +5,7 @@ from pathlib import Path
 
 from google.adk.agents import RunConfig
 from google.adk.runners import Runner
-from google.adk.sessions import BaseSessionService
+from google.adk.sessions import BaseSessionService, Session
 from google.genai import types
 from opentelemetry import trace
 
@@ -54,19 +54,22 @@ class QuestionRunner:
         with self._tracer.start_as_current_span(
             QUESTION_SPAN, attributes=_question_attributes(question)
         ) as span:
-            create = self._session_service.create_session(
-                app_name=self._runner.app_name, user_id=USER_ID, session_id=session_id
-            )
-            error = await _run_for_error_type(create)
-            save_error = None
-            if error is None:
-                try:
-                    error = await _run_for_error_type(self._stream_response(question, session_id))
-                finally:
-                    save = self._save_session(session_id, question.id)
-                    save_error = await _run_for_error_type(save)
-            failures = [name for name in (error, save_error) if name is not None]
+            failures = await self._run_session(question, session_id)
             return _record_outcome(span, question.id, session_id, failures)
+
+    async def _run_session(self, question: Question, session_id: str) -> list[str]:
+        create = self._session_service.create_session(
+            app_name=self._runner.app_name, user_id=USER_ID, session_id=session_id
+        )
+        error = await _run_for_error_type(create)
+        save_error = None
+        if error is None:
+            try:
+                error = await _run_for_error_type(self._stream_response(question, session_id))
+            finally:
+                save = self._save_session(session_id, question.id)
+                save_error = await _run_for_error_type(save)
+        return [name for name in (error, save_error) if name is not None]
 
     async def _stream_response(self, question: Question, session_id: str) -> None:
         message = types.Content(role="user", parts=[types.Part(text=question.question)])
@@ -89,13 +92,14 @@ class QuestionRunner:
         if session is None:
             raise RuntimeError("Session unavailable")
         path = self._sessions_dir / session_filename(question_id)
-        await asyncio.to_thread(
-            path.write_text,
-            session.model_dump_json(
-                exclude_none=True, exclude={"events": {"__all__": {"error_message"}}}, indent=2
-            ),
-            encoding="utf-8",
-        )
+        await asyncio.to_thread(_write_session, path, session)
+
+
+def _write_session(path: Path, session: Session) -> None:
+    data = session.model_dump_json(
+        exclude_none=True, exclude={"events": {"__all__": {"error_message"}}}, indent=2
+    )
+    path.write_text(data, encoding="utf-8")
 
 
 async def _run_for_error_type(step: Awaitable[object]) -> str | None:

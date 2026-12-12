@@ -18,9 +18,15 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 SPANS_FILE = "spans.otlp.jsonl"
 LOGS_FILE = "logs.otlp.jsonl"
 
+
 # ADK caches its tracer and logger, so resolve the active batch on each use.
-_tracers = ContextVar[trace.TracerProvider]("batch_tracers")
-_loggers = ContextVar[_logs.LoggerProvider]("batch_loggers")
+@dataclass(frozen=True)
+class Providers:
+    tracers: trace.TracerProvider
+    loggers: _logs.LoggerProvider
+
+
+type ActiveBatch = ContextVar[Providers]
 
 
 @dataclass(frozen=True)
@@ -34,10 +40,12 @@ class _RunTracer(trace.Tracer):
         return self.resolve().start_as_current_span(*args, **kwargs)
 
 
+@dataclass(frozen=True)
 class _RunTracerProvider(trace.TracerProvider):
+    active: ActiveBatch
+
     def get_tracer(self, *args: Any, **kwargs: Any) -> trace.Tracer:
-        fallback = trace.NoOpTracerProvider()
-        return _RunTracer(lambda: _tracers.get(fallback).get_tracer(*args, **kwargs))
+        return _RunTracer(lambda: self.active.get().tracers.get_tracer(*args, **kwargs))
 
 
 @dataclass(frozen=True)
@@ -51,26 +59,31 @@ class _RunLogger(_logs.Logger):
         return self.resolve().enabled(**kwargs)
 
 
+@dataclass(frozen=True)
 class _RunLoggerProvider(_logs.LoggerProvider):
+    active: ActiveBatch
+
     def get_logger(self, *args: Any, **kwargs: Any) -> _logs.Logger:
-        fallback = _logs.NoOpLoggerProvider()
-        return _RunLogger(lambda: _loggers.get(fallback).get_logger(*args, **kwargs))
+        return _RunLogger(lambda: self.active.get().loggers.get_logger(*args, **kwargs))
 
 
-def _hide_exception_text(record: logging.LogRecord) -> bool:
-    if _tracers.get(None) is not None and record.exc_info:
-        record.msg = "ADK operation failed"
-        record.args = ()
-        record.exc_info = None
-        record.exc_text = None
-    return True
+def install_providers() -> ActiveBatch:
+    fallback = Providers(trace.NoOpTracerProvider(), _logs.NoOpLoggerProvider())
+    active = ContextVar("active_batch", default=fallback)
 
+    def hide_exception_text(record: logging.LogRecord) -> bool:
+        if active.get() is not fallback and record.exc_info:
+            record.msg = "ADK operation failed"
+            record.args = ()
+            record.exc_info = None
+            record.exc_text = None
+        return True
 
-def install_providers() -> None:
     for module in ("runners", "workflow._node_runner"):
-        logging.getLogger(f"google_adk.google.adk.{module}").addFilter(_hide_exception_text)
-    trace.set_tracer_provider(_RunTracerProvider())
-    _logs.set_logger_provider(_RunLoggerProvider())
+        logging.getLogger(f"google_adk.google.adk.{module}").addFilter(hide_exception_text)
+    trace.set_tracer_provider(_RunTracerProvider(active))
+    _logs.set_logger_provider(_RunLoggerProvider(active))
+    return active
 
 
 class TelemetryFiles:
@@ -78,16 +91,14 @@ class TelemetryFiles:
         self._tracer_provider = tracers
         self._logger_provider = loggers
 
-    def install(self) -> None:
-        self._tracer_token = _tracers.set(self._tracer_provider)
-        self._logger_token = _loggers.set(self._logger_provider)
+    def install(self, active: ActiveBatch) -> None:
+        self._token = active.set(Providers(self._tracer_provider, self._logger_provider))
 
     def tracer(self) -> trace.Tracer:
         return self._tracer_provider.get_tracer("adk_case_study")
 
     async def shutdown(self) -> None:
-        _tracers.reset(self._tracer_token)
-        _loggers.reset(self._logger_token)
+        self._token.var.reset(self._token)
         try:
             await asyncio.to_thread(self._tracer_provider.shutdown)
         finally:
