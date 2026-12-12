@@ -3,6 +3,11 @@ import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tan
 import type { ErrorRate, Report } from '@/model'
 import { IntervalPlot, intervalText } from './IntervalPlot'
 
+const axisDivisions = 5
+const compactMaximum = 50
+const fullMaximum = 100
+const ticks = Array.from({ length: axisDivisions + 1 }, (_, index) => index / axisDivisions)
+
 function Conclusion({ result }: { result: ErrorRate['conclusion'] }) {
   if (result === 'Meets limit')
     return (
@@ -29,9 +34,13 @@ function Conclusion({ result }: { result: ErrorRate['conclusion'] }) {
 function columns(max: number): ColumnDef<ErrorRate>[] {
   const scale = (
     <div className="relative h-4 font-mono text-[11px] font-normal text-secondary" aria-hidden>
-      {[0, 1, 2, 3, 4, 5].map((tick) => (
-        <span className="absolute -translate-x-1/2" style={{ left: tick * 20 + '%' }} key={tick}>
-          {(max * tick) / 5}%
+      {ticks.map((tick) => (
+        <span
+          className="absolute -translate-x-1/2"
+          style={{ left: tick * fullMaximum + '%' }}
+          key={tick}
+        >
+          {max * tick}%
         </span>
       ))}
     </div>
@@ -89,7 +98,10 @@ function columns(max: number): ColumnDef<ErrorRate>[] {
 }
 
 function RateTable({ rates }: { rates: ErrorRate[] }) {
-  const max = rates.every((rate) => (rate.upper ?? rate.rate) <= 50 && rate.limit <= 50) ? 50 : 100
+  const fitsCompactAxis = rates.every(
+    (rate) => (rate.upper ?? rate.rate) <= compactMaximum && rate.limit <= compactMaximum,
+  )
+  const max = fitsCompactAxis ? compactMaximum : fullMaximum
   const table = useReactTable({
     data: rates,
     columns: columns(max),
