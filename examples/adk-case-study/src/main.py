@@ -35,7 +35,7 @@ from dataset.source import (
     fetch_url,
 )
 from dataset.warehouse import Warehouse, open_read_only
-from tracing.export import TelemetryFiles, install_providers, open_telemetry
+from tracing.export import ActiveBatch, TelemetryFiles, install_providers, open_telemetry
 from workspace import ensure_directory
 
 logger = logging.getLogger(__name__)
@@ -84,10 +84,10 @@ def utc_now() -> datetime:
 
 
 @cache
-def _configure_telemetry() -> None:
+def _configure_telemetry() -> ActiveBatch:
     # ADK caches the process providers, so install the run-aware pair once.
     os.environ["ADK_TELEMETRY_SCHEMA_VERSION_OPT_IN"] = TELEMETRY_SCHEMA
-    install_providers()
+    return install_providers()
 
 
 def _build_question_runner(
@@ -113,7 +113,7 @@ def _build_question_runner(
 async def _open_runner(
     model: BaseLlm, request: BatchRequest, started_at: datetime, version: str, origin: str
 ) -> AsyncGenerator[tuple[Path, QuestionRunner]]:
-    _configure_telemetry()
+    active = _configure_telemetry()
     async with AsyncExitStack() as stack:
         connection = await asyncio.to_thread(open_read_only, request.db_path)
         stack.push_async_callback(asyncio.to_thread, connection.close)
@@ -128,7 +128,7 @@ async def _open_runner(
             "case_study.adk_version": adk_version,
         }
         telemetry = await asyncio.to_thread(open_telemetry, run_dir, attributes)
-        telemetry.install()
+        telemetry.install(active)
         stack.push_async_callback(telemetry.shutdown)
         runner = _build_question_runner(
             model, request.instruction, Warehouse(connection), telemetry, run_dir
