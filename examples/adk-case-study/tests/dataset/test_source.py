@@ -1,5 +1,6 @@
 import hashlib
 import os
+import stat
 from pathlib import Path
 
 import duckdb
@@ -133,16 +134,16 @@ def test_published_csvs_remain_protected_with_a_permissive_umask(
     finally:
         os.umask(previous)
     for name in ("data.csv", "codebook.csv"):
-        assert (data / name).stat().st_mode & 0o022 == 0
+        assert stat.S_IMODE((data / name).stat().st_mode) == 0o600
 
 
-def test_rebuilt_database_is_not_writable_by_other_accounts(db_path: Path) -> None:
+def test_rebuilt_database_is_owner_only_with_a_permissive_umask(db_path: Path) -> None:
     previous = os.umask(0)
     try:
         build_database(db_path.parent / "source", db_path)
     finally:
         os.umask(previous)
-    assert db_path.stat().st_mode & 0o022 == 0
+    assert stat.S_IMODE(db_path.stat().st_mode) == 0o600
 
 
 @pytest.mark.parametrize("unsafe", ["input", "output"])

@@ -3,8 +3,8 @@ import asyncio
 import logging
 import os
 import sys
-from collections.abc import Callable
-from contextlib import AsyncExitStack
+from collections.abc import AsyncGenerator, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
@@ -34,8 +34,8 @@ from dataset.source import (
     fetch_url,
 )
 from dataset.warehouse import Warehouse, open_read_only
-from tracing.export import install_providers, open_telemetry
-from workspace import protected_directory
+from tracing.export import TelemetryFiles, install_providers, open_telemetry
+from workspace import ensure_directory
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +65,7 @@ def _validate_run_options(concurrency: int, limit: int | None) -> None:
 
 
 def _reserve_run_dir(request: BatchRequest, started_at: datetime) -> Path:
-    runs_dir = protected_directory(request.runs_dir, create=True)
+    runs_dir = ensure_directory(request.runs_dir, create=True, private=True)
     base = f"{started_at:%Y%m%dT%H%M%SZ}-{request.questions_path.stem}"
     directory = runs_dir / base
     number = 1
@@ -89,6 +89,52 @@ def _configure_telemetry() -> None:
     install_providers()
 
 
+def _build_question_runner(
+    model: BaseLlm, instruction: str, warehouse: Warehouse, telemetry: TelemetryFiles, run_dir: Path
+) -> QuestionRunner:
+    agent = build_agent(model, instruction, AnalystTools(warehouse).as_list())
+    sessions = InMemorySessionService()
+    config = RunConfig(
+        max_llm_calls=MAX_LLM_CALLS,
+        telemetry=TelemetryConfig(capture_message_content=ContentCapturingMode.SPAN_AND_EVENT),
+    )
+    return QuestionRunner(
+        Runner(app_name=AGENT_NAME, agent=agent, session_service=sessions),
+        sessions,
+        config,
+        telemetry.tracer(),
+        run_dir.name,
+        run_dir / "sessions",
+    )
+
+
+@asynccontextmanager
+async def _open_runner(
+    model: BaseLlm, request: BatchRequest, started_at: datetime, version: str, origin: str
+) -> AsyncGenerator[tuple[Path, QuestionRunner]]:
+    _configure_telemetry()
+    async with AsyncExitStack() as stack:
+        connection = await asyncio.to_thread(open_read_only, request.db_path)
+        stack.push_async_callback(asyncio.to_thread, connection.close)
+        run_dir = await asyncio.to_thread(_reserve_run_dir, request, started_at)
+        attributes = {
+            "service.name": AGENT_NAME,
+            "service.version": version,
+            "case_study.run_id": run_dir.name,
+            "case_study.model": model.model,
+            "case_study.prompt_version": version,
+            "case_study.input_origin": origin,
+            "case_study.adk_version": adk_version,
+        }
+        telemetry = await asyncio.to_thread(open_telemetry, run_dir, attributes)
+        telemetry.install()
+        stack.push_async_callback(telemetry.shutdown)
+        runner = _build_question_runner(
+            model, request.instruction, Warehouse(connection), telemetry, run_dir
+        )
+        yield run_dir, runner
+
+
 async def run_batch(
     model: BaseLlm, request: BatchRequest, *, clock: Callable[[], datetime] = utc_now
 ) -> RunManifest:
@@ -99,44 +145,12 @@ async def run_batch(
         load_questions, request.questions_path, require_fixture=request.input_origin is None
     )
     origin = request.input_origin or "synthetic"
-    _configure_telemetry()
     started_at = clock()
-    run_dir = await asyncio.to_thread(_reserve_run_dir, request, started_at)
-    run_id = run_dir.name
     version = prompt_version(request.instruction)
-    attributes = {
-        "service.name": AGENT_NAME,
-        "service.version": version,
-        "case_study.run_id": run_id,
-        "case_study.model": model.model,
-        "case_study.prompt_version": version,
-        "case_study.input_origin": origin,
-        "case_study.adk_version": adk_version,
-    }
-    async with AsyncExitStack() as stack:
-        connection = await asyncio.to_thread(open_read_only, request.db_path)
-        stack.push_async_callback(asyncio.to_thread, connection.close)
-        telemetry = await asyncio.to_thread(open_telemetry, run_dir, attributes)
-        telemetry.install()
-        stack.push_async_callback(telemetry.shutdown)
-        tools = AnalystTools(Warehouse(connection))
-        agent = build_agent(model, request.instruction, tools.as_list())
-        session_service = InMemorySessionService()
-        run_config = RunConfig(
-            max_llm_calls=MAX_LLM_CALLS,
-            telemetry=TelemetryConfig(capture_message_content=ContentCapturingMode.SPAN_AND_EVENT),
-        )
-        question_runner = QuestionRunner(
-            Runner(app_name=AGENT_NAME, agent=agent, session_service=session_service),
-            session_service,
-            run_config,
-            telemetry.tracer(),
-            run_id,
-            run_dir / "sessions",
-        )
-        outcomes = await question_runner.run_all(questions[: request.limit], request.concurrency)
+    async with _open_runner(model, request, started_at, version, origin) as (run_dir, runner):
+        outcomes = await runner.run_all(questions[: request.limit], request.concurrency)
     manifest = RunManifest(
-        run_id=run_id,
+        run_id=run_dir.name,
         started_at=started_at,
         finished_at=clock(),
         model=model.model,
@@ -148,9 +162,7 @@ async def run_batch(
         dataset=f"{ATTRIBUTION}, owid/co2-data@{OWID_COMMIT}",
         outcomes=outcomes,
     )
-    await asyncio.to_thread(
-        (run_dir / "manifest.json").write_text, manifest.model_dump_json(indent=2), encoding="utf-8"
-    )
+    await asyncio.to_thread(manifest.write, run_dir)
     return manifest
 
 
