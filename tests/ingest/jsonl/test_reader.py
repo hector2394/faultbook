@@ -397,3 +397,23 @@ def test_long_pointer_rejected_before_selecting_private_details() -> None:
     report = preview_jsonl([raw], BATCH)
     assert report["errors"] == {"pointer_too_long": 1}
     assert "private" not in records.canonical(report)
+
+
+@pytest.mark.parametrize(
+    ("key", "count"),
+    [("🧪" * 1024, 2048), ("\ud800" * 1024, 1500)],
+    ids=["utf8", "escaped-surrogate"],
+)
+def test_expanded_evidence_paths_keep_small_arrays_and_reject_large_ones(
+    key: str, count: int
+) -> None:
+    template: dict[str, records.Json] = {"q": "q", "actual": "a", key: [0]}
+    mapping = confirm_mapping(template, {**OPTIONS, "evidence": "/" + key})
+    batch = replace(BATCH, mapping=mapping.to_dict())
+    (row,) = read_jsonl([json.dumps(template).encode()], batch)
+    assert row.parts == (records.Part(f"/{key}/0", "evidence", 0),)
+
+    large = json.dumps({**template, key: [0] * count}).encode()
+    with pytest.raises(JsonlError) as caught:
+        list(read_jsonl([large], batch))
+    assert caught.value.report["errors"] == {"evidence_paths_too_large": 1}

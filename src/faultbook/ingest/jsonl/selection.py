@@ -6,6 +6,8 @@ from ..records import ABSENT, Absent, Batch, Identity, Json, Location, Outcome, 
 from .mapping import ADAPTER, FieldMapping
 from .pointers import Problem, kind, resolve, walk
 
+_MAX_EVIDENCE_PATH_BYTES = 8 * 1024 * 1024
+
 
 def _identity(value: Json | Absent, path: str) -> Identity | None:
     if value is ABSENT or value is None:
@@ -84,6 +86,15 @@ def _private_metadata(
     return metadata
 
 
+def _evidence_parts(path: str, items: list[Json]) -> tuple[Part, ...]:
+    # The source contains the path once, but each stored part repeats it.
+    size = (len(path.encode("utf-8", errors="backslashreplace")) + 1) * len(items)
+    size += sum(len(str(i)) for i in range(len(items)))
+    if size > _MAX_EVIDENCE_PATH_BYTES:
+        raise Problem("evidence_paths_too_large", path)
+    return tuple(Part(f"{path}/{i}", "evidence", item) for i, item in enumerate(items))
+
+
 def build_record(row: dict[str, Json], mapping: FieldMapping, line: int) -> Record:
     selected = _validated_fields(row, mapping)
     paths = mapping.paths
@@ -102,9 +113,7 @@ def build_record(row: dict[str, Json], mapping: FieldMapping, line: int) -> Reco
         outcome=outcome,
         reference=values.get("reference", ABSENT),
         metadata=_private_metadata(selected, mapping, outcome),
-        parts=tuple(
-            Part(f"{paths['evidence']}/{i}", "evidence", part) for i, part in enumerate(evidence)
-        ),
+        parts=_evidence_parts(paths["evidence"], evidence) if evidence else (),
     )
 
 
