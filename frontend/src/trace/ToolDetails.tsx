@@ -3,30 +3,24 @@ import { Check, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { ToolCall, ToolResult } from '@/model'
 
-export function resultLabel(result: ToolResult) {
+function describeResult(result: ToolResult) {
   switch (result.kind) {
     case 'error':
-      return 'Error'
+      return { label: 'Error', text: () => result.message }
     case 'missing':
-      return 'No result'
+      return { label: 'No result', text: () => 'No tool response recorded.' }
     case 'text':
-      return result.truncated ? 'Truncated' : 'Success'
+      return { label: result.truncated ? 'Truncated' : 'Success', text: () => result.text }
     case 'rows':
-      return result.rows.length === 1 ? '1 row' : `${result.rows.length} rows`
+      return {
+        label: result.rows.length === 1 ? '1 row' : `${result.rows.length} rows`,
+        text: () => JSON.stringify(result.rows, null, 2),
+      }
   }
 }
 
-function renderResult(result: ToolResult) {
-  switch (result.kind) {
-    case 'error':
-      return result.message
-    case 'missing':
-      return 'No tool response recorded.'
-    case 'text':
-      return result.text
-    case 'rows':
-      return JSON.stringify(result.rows, null, 2)
-  }
+export function resultLabel(result: ToolResult) {
+  return describeResult(result).label
 }
 
 export function CodeBlock({ title, text }: { title: string; text: string }) {
@@ -72,7 +66,7 @@ export function ToolDetails({ call }: { call: ToolCall }) {
   return (
     <div className="space-y-2 border-t px-4 pb-4 pt-2">
       <CodeBlock title="Arguments" text={JSON.stringify(call.arguments, null, 2)} />
-      <CodeBlock title="Tool result" text={renderResult(call.result)} />
+      <CodeBlock title="Tool result" text={describeResult(call.result).text()} />
     </div>
   )
 }
