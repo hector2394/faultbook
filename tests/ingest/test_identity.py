@@ -134,6 +134,58 @@ def test_ambiguous_input_ids_in_one_file_still_count_both_anonymous_rows(
     assert len(project.development_ids()) == 4
 
 
+@pytest.mark.parametrize("line_delimited", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("new_input", [False, True])
+def test_remapping_an_anonymous_fragment_does_not_count_another_execution(
+    project: Project, source: Path, line_delimited: bool, reverse: bool, new_input: bool
+) -> None:
+    batch = replace(BATCH, line_delimited=line_delimited)
+    first = replace(ROW, location=Location(1, "/entry"), execution_id=None)
+    moved = replace(first, location=Location(1, "/entry/answer"))
+    if new_input:
+        moved = replace(moved, input_id=None, input="mapped differently")
+    if reverse:
+        first, moved = moved, first
+    assert project.import_file(batch, source, lambda _: [first]).new == 1
+    remap = replace(batch, mapping="changed")
+    result = project.import_file(remap, source, lambda _: [moved])
+    assert result.new == 0 and result.unresolved == 1
+    assert result.unchanged == result.enriched == result.conflicting == 0
+    older, newer = _items(project)
+    assert older.ambiguous and newer.ambiguous and older.id != newer.id
+    assert {fact.batches for fact in older.facts} == {(1,)}
+    assert {fact.batches for fact in newer.facts} == {(2,)}
+    replay = project.import_file(remap, source, lambda _: pytest.fail("reader called"))
+    assert replay.replay and replay.unchanged == 1 and replay.new == 0
+
+
+def test_independent_new_lines_still_count_on_remap(project: Project, source: Path) -> None:
+    batch = replace(BATCH, line_delimited=True)
+    original = replace(ROW, execution_id=None)
+    project.import_file(batch, source, lambda _: [original])
+    moved = replace(original, location=Location(1, "/answer"))
+    fresh = replace(original, location=Location(2), input_id="other", input="different")
+    other = replace(fresh, location=Location(3), input_id="third")
+    result = project.import_file(
+        replace(batch, mapping="more"), source, lambda _: [moved, fresh, other]
+    )
+    assert result.new == 2 and result.unresolved == 3
+
+
+def test_remap_can_reveal_a_new_independent_line_with_the_same_input(
+    project: Project, source: Path
+) -> None:
+    batch = replace(BATCH, line_delimited=True)
+    original = replace(ROW, execution_id=None)
+    extra = replace(original, location=Location(2), input_id="different")
+    project.import_file(batch, source, lambda _: [original])
+    result = project.import_file(replace(batch, mapping="two"), source, lambda _: [original, extra])
+    assert result.new == result.unchanged == 1
+    assert result.unresolved == 2
+    assert all(item.ambiguous for item in _items(project))
+
+
 def test_only_cross_file_matches_are_pending_in_a_mixed_anonymous_batch(
     project: Project, source: Path
 ) -> None:
