@@ -1,0 +1,61 @@
+"""Run the case study on disposable synthetic inputs."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def prepare_copy(source: Path, destination: Path) -> None:
+    for name in ("pyproject.toml", "uv.lock"):
+        shutil.copyfile(source / name, destination / name)
+    for folder in ("src", "tests"):
+        for path in (source / folder).rglob("*.py"):
+            target = destination / path.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+    questions = destination / "questions"
+    questions.mkdir()
+    for name, count in (("main", 200), ("fresh", 100)):
+        with (questions / f"{name}.jsonl").open("x", encoding="utf-8") as file:
+            for index in range(count):
+                print(_synthetic_question(f"{name}-{index}", index), file=file)
+
+
+def _synthetic_question(key: str, index: int) -> str:
+    dimensions = {
+        "question_type": ("lookup", "comparison", "trend", "ranking"),
+        "entity": ("country", "region", "aggregate", "misspelled", "nonexistent"),
+        "time": ("single_year", "range", "out_of_range", "unspecified"),
+        "wording": ("precise", "vague"),
+    }
+    return json.dumps(
+        {
+            "id": key,
+            "question": f"Synthetic fixture {key}?",
+            "dimensions": {
+                name: values[index % len(values)] for name, values in dimensions.items()
+            },
+        }
+    )
+
+
+def main() -> None:
+    with TemporaryDirectory() as directory:
+        work = Path(directory)
+        prepare_copy(ROOT / "examples/adk-case-study", work)
+        subprocess.run(["uv", "sync", "--locked", "--python", "3.13"], cwd=work, check=True)
+        for command in (
+            ["ruff", "format", "--check", "."],
+            ["ruff", "check", "."],
+            ["pyright"],
+            ["python", str(ROOT / "scripts/check_tests.py")],
+        ):
+            subprocess.run(["uv", "run", "--offline", "--locked", *command], cwd=work, check=True)
+
+
+if __name__ == "__main__":
+    main()
