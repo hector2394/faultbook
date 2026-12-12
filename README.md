@@ -46,6 +46,10 @@ Use `project.development_ids()` for the individual observations. Use `project.ex
 
 Use `project.exposures(item.id)` to check the revision and decisions associated with each development read. SQLite migration 007 retains the original revision for older reads. When a selection event proves a later observation was already present, the recovered revision includes it. Check `legacy` and `uncertain` before using that history. Older reads lack decision snapshots.
 
+When known executions have different input IDs but share one complete input, each execution counts separately. Anonymous executions, conflicting IDs on a single execution and incomplete inputs still need review.
+
+The importer checks input messages on records and steps against reservations, even when only a log contains the prompt. For later model calls, it also compares the complete opening request before the first model reply or tool result. The request keeps its original system context. A match shares the stricter restriction and keeps each run’s evidence separate. Opening an older project applies the same check to saved evidence before the first read.
+
 ### Import visibility
 
 Use `project.import_file(batch, path, read)` for owner imports, including enrichment, remapping and retries. Only the owner should see the summary.

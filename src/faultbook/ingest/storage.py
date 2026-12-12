@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from faultbook.ingest import evidence, identity, policy, replays
+from faultbook.ingest import evidence, identity, input_protection, policy, replays
 from faultbook.ingest.errors import ImportRejected as ImportRejected
 from faultbook.ingest.raw import publish, snapshot_file, sync_directory
 from faultbook.ingest.records import Batch, Record, canonical
@@ -80,6 +80,7 @@ def _ingest(
         db.execute("SELECT coalesce(max(id),0) FROM group_ids").fetchone()[0] if submission else 0
     )
     _stage(db, batch_id, batch.source, digest, rows, prior)
+    input_protection.link_inputs(db, batch=batch_id, prior=prior)
     for groups in remap_groups(db, batch_id, line_delimited=batch.line_delimited):
         policy.protect_matches(db, groups)
     identity.flag_anonymous_matches(db, batch_id)

@@ -1,0 +1,159 @@
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
+from importlib.resources import files
+from pathlib import Path
+
+import pytest
+
+from faultbook.ingest.database import MIGRATIONS
+from faultbook.ingest.project import Project
+from faultbook.ingest.records import Batch, Json, Location, Outcome, Part, Record, Step, canonical
+
+PROMPT: list[Json] = [{"role": "user", "content": "Which meter?"}]
+LOG = Record(
+    Location(1),
+    "run",
+    steps=(Step("model", parts=(Part("gen_ai.input.messages", "messages", PROMPT),)),),
+)
+HISTORY: list[Json] = [
+    *PROMPT,
+    {"role": "assistant", "content": "Checking."},
+    {"role": "tool", "content": "South"},
+]
+TOOL_REPLY: list[Json] = [
+    *PROMPT,
+    {"role": "user", "parts": [{"type": "tool_call_response", "content": "South"}]},
+]
+INPUT_PART = LOG.steps[0].parts[0]
+OBSERVATIONS = (
+    LOG,
+    replace(LOG, parts=(INPUT_PART,), steps=()),
+    replace(LOG, steps=(Step("later", parts=(replace(INPUT_PART, value=HISTORY),)),)),
+    replace(LOG, parts=(replace(INPUT_PART, value=TOOL_REPLY),), steps=()),
+)
+ROW = Record(Location(1), "separate", "alpha", PROMPT, Outcome("response", "meter"))
+AUDIT = Batch("reference", "rows", split="audit")
+TRACE = Batch("telemetry", "otlp")
+
+
+@pytest.mark.parametrize("observation", OBSERVATIONS)
+@pytest.mark.parametrize("logs_first", [False, True])
+def test_log_messages_inherit_a_reservation_without_becoming_input_facts(
+    project: Project, source: Path, logs_first: bool, observation: Record
+) -> None:
+    if logs_first:
+        project.import_file(TRACE, source, lambda _: [observation])
+        trace = project.read(1)
+        assert trace and all(f.field != ("input",) for f in trace.facts)
+    source.write_bytes(b"reserved")
+    project.import_file(AUDIT, source, lambda _: [ROW])
+    if not logs_first:
+        source.write_bytes(b"logs")
+        result = project.import_file(TRACE, source, lambda _: [observation])
+        assert result.restricted == 1
+    assert project.development_ids() == ()
+    assert project.read(1) is None and project.read(2) is None
+    with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        groups = db.execute("SELECT split,retired FROM input_groups").fetchall()
+        assert groups == [("audit", int(logs_first))] * 2
+
+
+@pytest.mark.parametrize("observation", OBSERVATIONS)
+def test_a_delegated_log_cannot_change_existing_input_policy(
+    project: Project, source: Path, observation: Record
+) -> None:
+    project.import_file(replace(AUDIT, split="development"), source, lambda _: [ROW])
+    source.write_bytes(b"separate log")
+    project.submit_file(replace(TRACE, split="audit"), source, lambda _: [observation])
+    assert project.development_ids() == (1,)
+    with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        assert db.execute("SELECT accepted FROM submissions").fetchall() == [(0,)]
+
+
+def test_a_reply_is_not_a_candidate_input(project: Project, source: Path) -> None:
+    project.import_file(AUDIT, source, lambda _: [ROW])
+    answer = Step("model", parts=(Part("gen_ai.output.messages", "messages", PROMPT),))
+    project.import_file(TRACE, source, lambda _: [replace(LOG, steps=(answer,))])
+    assert project.development_ids() == (2,)
+
+
+def test_different_system_context_stays_independent(project: Project, source: Path) -> None:
+    project.import_file(AUDIT, source, lambda _: [ROW])
+    context: list[Json] = [{"role": "system", "content": "Different site."}, *HISTORY]
+    part = replace(INPUT_PART, value=context)
+    project.import_file(TRACE, source, lambda _: [replace(LOG, parts=(part,), steps=())])
+    assert project.development_ids() == (2,)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        '["steps","model","parts","gen_ai.input.messages"]',
+        '["parts","gen_ai.input.messages"]',
+    ],
+)
+@pytest.mark.parametrize("messages", [PROMPT, HISTORY])
+def test_upgrade_protects_existing_message_evidence_before_a_read(
+    tmp_path: Path, field: str, messages: list[Json]
+) -> None:
+    workspace = tmp_path / "legacy"
+    workspace.mkdir(mode=0o700)
+    db_path = workspace / "faultbook.db"
+    db_path.touch(mode=0o600)
+    migrations = files("faultbook.ingest").joinpath("migrations")
+    with closing(sqlite3.connect(db_path)) as db:
+        for name in MIGRATIONS[:9]:
+            db.executescript(migrations.joinpath(name).read_text(encoding="utf-8"))
+        db.executescript("""
+            INSERT INTO batches VALUES
+                (1,'app','file','first','v1','{}','mapping',NULL,'{}','null','audit',1),
+                (2,'api','more','other','v1','{}','mapping',NULL,'{}','null','development',1);
+            INSERT INTO group_ids VALUES (1,NULL),(2,NULL);
+            INSERT INTO input_groups VALUES (1,'audit',0,0,0,1),(2,'development',0,0,0,2);
+            INSERT INTO items VALUES (1,1,'app','1',NULL),(2,2,'api','2',NULL);
+            INSERT INTO fragments VALUES (1,1,1,1,''),(2,2,2,1,'');
+            PRAGMA user_version=9;
+        """)
+        from faultbook.ingest.records import fingerprint
+
+        part: Json = {"kind": "messages", "value": messages, "truncated": False}
+        db.execute(
+            "INSERT INTO facts VALUES (1,1,?,?,?,1),(2,2,?,?,?,2)",
+            (
+                '["input"]',
+                canonical(PROMPT),
+                fingerprint(PROMPT),
+                field,
+                canonical(part),
+                fingerprint(part),
+            ),
+        )
+        db.commit()
+    assert Project("legacy", home=tmp_path).development_ids() == ()
+
+
+def test_known_reruns_with_different_input_ids_can_share_the_same_content(
+    project: Project, source: Path
+) -> None:
+    project.import_file(TRACE, source, lambda _: [ROW])
+    alias = replace(ROW, input_id="beta", execution_id="other")
+    source.write_bytes(b"new")
+    result = project.import_file(replace(AUDIT, split="development"), source, lambda _: [alias])
+    first, second = project.read(1), project.read(2)
+    assert first and second and first.group_id == second.group_id
+    assert result.new == 1 and not result.unresolved
+    assert project.execution_groups() == ((1,), (2,))
+    project.reserve(first.id, "test", "holdout")
+    assert project.development_ids() == ()
+
+
+def test_different_input_ids_on_one_execution_still_require_review(
+    project: Project, source: Path
+) -> None:
+    project.import_file(TRACE, source, lambda _: [ROW])
+    source.write_bytes(b"changed")
+    project.import_file(TRACE, source, lambda _: [replace(ROW, input_id="beta")])
+    item = project.read(1)
+    assert item and item.ambiguous and item.conflicting
+    assert project.execution_groups() == ()
