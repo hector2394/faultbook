@@ -91,6 +91,10 @@ test('navigation between different rubrics keeps the sidebar and return route in
 
 test('incomplete verdicts show paired counts without claiming reliability', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByText('0 missing', { exact: true })).toBeVisible()
+  await expect(page.getByText('4 failed', { exact: true })).toBeVisible()
+  await page.getByText('Verdict breakdown').click()
+  await expect(page.getByText(/Three empty replies and one invalid verdict/)).toBeVisible()
   const table = page.getByRole('table', { name: /Error rates/ })
   await expect(table.getByText('4 / 20')).toBeVisible()
   await expect(table.getByText('3 / 76')).toBeVisible()

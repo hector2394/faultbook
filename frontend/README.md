@@ -4,7 +4,7 @@ Why did the judge pass an answer with no supporting evidence? Open **Review trac
 
 All traces, verdicts and study figures are fictional. The app serves its own fonts and assets. It makes no model calls and needs no credentials.
 
-The judge report shows observed counts for paired verdicts. If validation is incomplete, both error rates stay inconclusive and the plots omit confidence intervals. Complete examples show each interval against its own preset limit.
+The judge report shows observed counts for paired verdicts. A missing verdict means no response was recorded. Empty replies and invalid verdicts count as failures. If validation is incomplete, both error rates stay inconclusive and the plots omit confidence intervals. Complete examples show each interval against its own preset limit.
 
 ## Architecture
 

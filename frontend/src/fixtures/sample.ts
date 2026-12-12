@@ -31,8 +31,8 @@ export const sample: Sample = {
       validation: {
         requested: 100,
         valid: 96,
-        missing: 3,
-        failed: 1,
+        missing: 0,
+        failed: 4,
         deferred: 0,
         exclusions:
           'Three empty replies and one invalid verdict all came from failed lookups. Only paired verdicts count toward the error rates.',
@@ -61,7 +61,7 @@ export const sample: Sample = {
         human: { count: 19, rate: 19, lower: 12.5, upper: 27.8, width: 15.3 },
         fresh: { count: 9, rate: 18 },
         withheld:
-          'All four unavailable verdicts came from failed lookups. Check those omissions before drawing conclusions about either error rate.',
+          'All four failed verdicts came from failed lookups. Check those omissions before drawing conclusions about either error rate.',
       },
     },
     {
