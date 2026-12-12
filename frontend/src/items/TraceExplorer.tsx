@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { selectedVersion, type Evidence, type Item, type Span } from '@/ingest/display'
-import { inputSummary } from '@/ingest/inputReview'
 import { useTraceKeys } from '@/trace/useTraceKeys'
 import { useEvidence } from './useEvidence'
 import { ExecutionDetails } from './ExecutionDetails'
@@ -27,8 +26,11 @@ export function TraceExplorer({
   const item = evidence ? { ...execution, ...evidence } : execution
   const { trace } = item
   const chosen = selectedVersion(execution)
-  const queue = filtered.includes(execution) ? filtered : [execution]
-  const position = queue.indexOf(execution)
+  const index = filtered.indexOf(execution)
+  const inList = index >= 0
+  const queue = inList ? filtered : [execution]
+  const position = inList ? index : 0
+  const review = groups.reviews.get(trace.id)
   const { calls, open, locate } = useEvidence(item, step)
 
   function move(position: number) {
@@ -38,7 +40,9 @@ export function TraceExplorer({
     return true
   }
 
-  useEffect(() => select(trace.id), [trace.id, select])
+  useEffect(() => {
+    if (inList) select(trace.id)
+  }, [inList, trace.id, select])
   useTraceKeys(position, move, calls.toggleAll)
 
   return (
@@ -53,7 +57,7 @@ export function TraceExplorer({
         <TraceNavigation id={trace.id} total={queue.length} position={position} onMove={move} />
       </div>
       {!evidence ? (
-        <MappingComparison item={execution} resolve={resolve} />
+        <MappingComparison item={execution} resolve={resolve} review={review} />
       ) : (
         <>
           {(item.revisions || evidence.batch) && (
@@ -120,12 +124,8 @@ export function TraceExplorer({
             >
               <ExecutionDetails
                 item={item}
-                group={
-                  inputSummary(execution).group === item.inputGroupId
-                    ? groups.forItem(execution)
-                    : undefined
-                }
-                review={groups.reviews.get(execution.trace.id)}
+                group={groups.forItem(execution, evidence)}
+                review={review}
               />
               <SpanTree item={item} active={step} inspect={open} />
             </div>

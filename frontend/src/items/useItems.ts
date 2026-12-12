@@ -7,6 +7,7 @@ import {
   type Resolution,
   type Workspace,
 } from '@/ingest/display'
+import { inputConflictSignal } from '@/ingest/inputReview'
 import { groupInputs, type InputGroups } from './inputs'
 
 const emptyFilters = { search: '', batch: '', outcome: '', mode: '', signal: '' }
@@ -20,7 +21,7 @@ export function itemSignals(item: Item, groups: InputGroups) {
   const signals = evidenceVersions(item).flatMap(({ trace }) => trace.signals ?? [])
   if (shared) signals.push('Shared input')
   if (conflict) signals.unshift(selectedVersion(item) ? 'Resolved conflict' : 'Conflict')
-  if (review) signals.unshift('Input ID conflict')
+  if (review) signals.unshift(inputConflictSignal)
   return [...new Set(signals)]
 }
 

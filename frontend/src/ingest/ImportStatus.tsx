@@ -1,6 +1,6 @@
 import { Check, CircleAlert } from 'lucide-react'
 import type { Summary, Validation } from './display'
-import { inputReviews } from './inputReview'
+import { inputConflictSignal, inputReviews } from './inputReview'
 
 function Counts({ summary }: { summary: Summary }) {
   return (
@@ -57,7 +57,7 @@ export function ImportStatus({
             <p className="font-medium text-warning">{pending} executions need input ID review</p>
             <p>
               This count includes earlier runs in Items. Different inputs share an ID, so these runs
-              stay outside input groups. Filter by <strong>Input ID conflict</strong> to compare
+              stay outside input groups. Filter by <strong>{inputConflictSignal}</strong> to compare
               them.
             </p>
           </div>

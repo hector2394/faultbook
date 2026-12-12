@@ -4,14 +4,17 @@ import { evidenceVersions, selectedVersion, type Item } from '@/ingest/display'
 import { itemLink } from '@/layout/navigation'
 import { CodeBlock } from '@/trace/ToolDetails'
 import { ConflictDecision } from './ConflictDecision'
+import { InputWarning } from './ExecutionDetails'
 import type { ItemsState } from './useItems'
 
 export function MappingComparison({
   item,
   resolve,
+  review,
 }: {
   item: Item
   resolve: ItemsState['resolve']
+  review?: Item[]
 }) {
   const selected = selectedVersion(item)
   return (
@@ -33,6 +36,7 @@ export function MappingComparison({
         These mappings describe the same execution. Compare the inputs and tool calls before
         choosing which evidence to use.
       </p>
+      {review && <InputWarning item={item} review={review} />}
       <ConflictDecision item={item} resolve={resolve} />
       <div className="grid gap-4 md:grid-cols-2">
         {evidenceVersions(item).map(({ projection, trace, reference, error, metadata }) => {

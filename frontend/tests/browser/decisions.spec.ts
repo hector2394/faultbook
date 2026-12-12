@@ -2,11 +2,10 @@ import type { Page } from '@playwright/test'
 import { checkLayout, expect, test } from './checks'
 import {
   chooseExample,
-  openPicker,
+  importDisputedInputs,
   importAndView,
   importMeters,
   validateFile,
-  confirmImport,
   viewItems,
 } from './importFlow'
 
@@ -161,25 +160,7 @@ test('OTLP decision survives navigation, can be edited and keeps both answers', 
 test('different inputs under the same ID require review even for separate runs', async ({
   page,
 }) => {
-  await page.goto('/#/items')
-  await meters(page)
-  await openPicker(page, 'extended.jsonl')
-  await page
-    .getByRole('combobox', { name: 'Input', exact: true })
-    .selectOption('/messages/1/content')
-  await page.getByRole('combobox', { name: 'Execution ID' }).selectOption('')
-  await page.getByRole('checkbox', { name: /I reviewed/ }).check()
-  await page.getByRole('checkbox', { name: /I confirm/ }).check()
-  await validateFile(page)
-  const choices = page.getByRole('combobox', { name: /Match for/ })
-  await expect(choices).toHaveCount(3)
-  for (const choice of await choices.all()) await choice.selectOption('separate')
-  await page.getByText('Review import').click()
-  await expect(page.getByText(/6 executions need input ID review/)).toBeVisible()
-  await expect(page.locator('dl dd')).toHaveText(['3', '0', '0', '0'])
-  await checkLayout(page)
-  await confirmImport(page)
-  await viewItems(page)
+  await importDisputedInputs(page)
   await page.getByRole('combobox', { name: 'Filter by signal' }).selectOption('Input ID conflict')
   await page.getByRole('searchbox').fill('North Pier')
   await expect(page.getByText('2 of 6 executions')).toBeVisible()

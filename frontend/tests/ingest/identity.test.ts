@@ -151,6 +151,12 @@ it('clears only the corrected input disagreement and keeps the separate executio
   const corrected = await ingest(imported.workspace, anonymous, 'changed')
   const next = corrected.workspace.items
   expect(next.map((item) => item.trace.id)).toEqual(before.map((item) => item.trace.id))
+  const pendingGroups = groupInputs(next)
+  expect(pendingGroups.reviews.size).toBe(6)
+  for (const run of next) {
+    expect(pendingGroups.forItem(run)).toBeUndefined()
+    expect(pendingGroups.reviews.get(run.trace.id)).toHaveLength(2)
+  }
   const choices = next.map((item) => {
     if (!item.projection || !item.revisions) return item
     const version =
@@ -164,4 +170,21 @@ it('clears only the corrected input disagreement and keeps the separate executio
   expect(groups.forItem(choices[0]!)?.runs).toBe(2)
   expect(groups.reviews.size).toBe(4)
   expect(groups.forItem(choices[1]!)).toBeUndefined()
+})
+
+it('keeps unresolved explicit IDs in review without duplicating runs or counting provisional IDs', async () => {
+  const first = await ingest(empty, mapped)
+  const prompt = { ...anonymous, input: '/messages/1/content' }
+  const remap = await ingest(first.workspace, { ...prompt, inputId: '' })
+  expect(groupInputs(remap.workspace.items).reviews.size).toBe(0)
+  const matches = await run(remap.workspace, prompt, 'changed')
+  if (matches.kind !== 'matches') throw new Error('Missing candidates')
+  const decisions = Object.fromEntries(matches.matches.map(({ id }) => [id, 'separate']))
+  const separate = await ingest(remap.workspace, prompt, 'changed', decisions)
+  const groups = groupInputs(separate.workspace.items)
+  expect(groups.reviews.size).toBe(6)
+  expect(groups.reviews.get('grid/changed-row-1')?.map((row) => row.trace.id)).toEqual([
+    'grid/90071992547409931234',
+    'grid/changed-row-1',
+  ])
 })

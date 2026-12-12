@@ -7,7 +7,7 @@ import type { Item } from '@/ingest/display'
 import { itemLink } from '@/layout/navigation'
 import { canUseShortcut, moveBy } from '@/layout/keys'
 import { itemSignals, type ItemsState } from './useItems'
-import { inputSummary } from '@/ingest/inputReview'
+import { inputConflictSignal } from '@/ingest/inputReview'
 import type { InputGroups } from './inputs'
 
 const pageSize = 25
@@ -17,7 +17,7 @@ function columns(groups: InputGroups): ColumnDef<Item>[] {
     {
       header: 'Input',
       cell: ({ row: { original: item } }) => {
-        const { question } = inputSummary(item)
+        const question = groups.questionFor(item)
         const count = groups.forItem(item)?.runs ?? 0
         return (
           <a
@@ -51,7 +51,7 @@ function columns(groups: InputGroups): ColumnDef<Item>[] {
                     ? 'good'
                     : signal === 'Tool error' ||
                         signal === 'Conflict' ||
-                        signal === 'Input ID conflict'
+                        signal === inputConflictSignal
                       ? 'bad'
                       : 'warn',
                 )}

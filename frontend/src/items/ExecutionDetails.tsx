@@ -1,4 +1,5 @@
 import type { Item } from '@/ingest/display'
+import { inputConflictSignal } from '@/ingest/inputReview'
 import { itemLink } from '@/layout/navigation'
 import type { InputGroup } from './inputs'
 
@@ -13,6 +14,29 @@ function sampling(item: Item) {
     .join('\n')
 }
 
+export function InputWarning({ item, review }: { item: Item; review: Item[] }) {
+  return (
+    <section
+      aria-label={inputConflictSignal}
+      className="mt-3 space-y-1 rounded-md border p-3 text-[13px]"
+    >
+      <p className="font-medium text-warning">Different inputs share this ID.</p>
+      <p>Check the Input and Input ID mappings. These runs stay outside input groups.</p>
+      {review
+        .filter((other) => other.trace.id !== item.trace.id)
+        .map((other) => (
+          <a
+            key={other.trace.id}
+            className="block text-link underline"
+            href={itemLink(other.trace.id)}
+          >
+            Compare with {other.trace.id}
+          </a>
+        ))}
+    </section>
+  )
+}
+
 export function ExecutionDetails({
   item,
   group,
@@ -25,26 +49,7 @@ export function ExecutionDetails({
   return (
     <div className="border-b pb-4">
       <h2>Execution details</h2>
-      {review && (
-        <section
-          aria-label="Input ID conflict"
-          className="mt-3 space-y-1 rounded-md border p-3 text-[13px]"
-        >
-          <p className="font-medium text-warning">Different inputs share this ID.</p>
-          <p>Check the Input and Input ID mappings. These runs stay outside input groups.</p>
-          {review
-            .filter((other) => other.trace.id !== item.trace.id)
-            .map((other) => (
-              <a
-                key={other.trace.id}
-                className="block text-link underline"
-                href={itemLink(other.trace.id)}
-              >
-                Compare with {other.trace.id}
-              </a>
-            ))}
-        </section>
-      )}
+      {review && <InputWarning item={item} review={review} />}
       <dl className="mt-3 space-y-2 text-[13px]">
         {Object.entries({
           'Input ID': item.trace.inputId,

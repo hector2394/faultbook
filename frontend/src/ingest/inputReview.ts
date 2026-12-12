@@ -1,9 +1,15 @@
 import { evidenceVersions, selectedVersion, type Item } from './display'
 
-export function inputSummary(item: Item) {
+export const inputConflictSignal = 'Input ID conflict'
+
+function activeInputs(item: Item) {
   const chosen = selectedVersion(item)
-  const input = chosen ?? item
-  const versions = !chosen && (item.revisions || item.conflict) ? evidenceVersions(item) : []
+  return chosen ? [chosen] : evidenceVersions(item)
+}
+
+export function inputSummary(item: Item) {
+  const versions = activeInputs(item)
+  const input = versions.at(-1)!
   const changed = versions.some((version) => version.inputGroupId !== input.inputGroupId)
   const disputed =
     changed || versions.some((version) => version.trace.inputId !== input.trace.inputId)
@@ -11,27 +17,30 @@ export function inputSummary(item: Item) {
     question: changed ? 'Conflicting inputs' : input.trace.question,
     group: disputed ? undefined : input.inputGroupId,
     inputId: input.trace.inputId,
-    provisional: input.provisionalInput,
   }
 }
 
 // Separate executions can still disagree about the content of a producer's input ID.
 export function inputReviews(items: Item[]) {
-  const byId = new Map<string, { first: string; different: boolean; runs: Item[] }>()
+  const byId = new Map<string, { groups: Set<string>; runs: Set<Item> }>()
   for (const item of items) {
-    const { group, inputId, provisional } = inputSummary(item)
-    if (!group || provisional) continue
-    const key = JSON.stringify([item.source, inputId])
-    const entry = byId.get(key)
-    if (entry) {
-      entry.different ||= entry.first !== group
-      entry.runs.push(item)
-    } else byId.set(key, { first: group, different: false, runs: [item] })
+    for (const input of activeInputs(item)) {
+      if (input.provisionalInput) continue
+      const key = JSON.stringify([item.source, input.trace.inputId])
+      const entry = byId.get(key) ?? { groups: new Set<string>(), runs: new Set<Item>() }
+      entry.groups.add(input.inputGroupId)
+      entry.runs.add(item)
+      byId.set(key, entry)
+    }
   }
   const reviews = new Map<string, Item[]>()
-  for (const { different, runs } of byId.values()) {
-    if (!different) continue
-    for (const run of runs) reviews.set(run.trace.id, runs)
+  for (const { groups, runs } of byId.values()) {
+    if (groups.size < 2 || runs.size < 2) continue
+    const peers = [...runs]
+    for (const { trace } of runs) {
+      const prior = reviews.get(trace.id)
+      reviews.set(trace.id, prior ? [...new Set([...prior, ...peers])] : peers)
+    }
   }
   return reviews
 }

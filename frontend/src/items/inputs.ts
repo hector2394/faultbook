@@ -1,4 +1,4 @@
-import type { Item } from '@/ingest/display'
+import type { Evidence, Item } from '@/ingest/display'
 import { inputReviews, inputSummary } from '@/ingest/inputReview'
 
 export type InputGroup = { runs: number; sources: Set<string>; ids: Set<string> }
@@ -6,8 +6,11 @@ export type InputGroup = { runs: number; sources: Set<string>; ids: Set<string> 
 export function groupInputs(items: Item[]) {
   const reviews = inputReviews(items)
   const groups = new Map<string, InputGroup>()
+  const summaries = new Map<string, ReturnType<typeof inputSummary>>()
   for (const item of items) {
-    const { group, inputId } = inputSummary(item)
+    const summary = inputSummary(item)
+    summaries.set(item.trace.id, summary)
+    const { group, inputId } = summary
     if (!group || reviews.has(item.trace.id)) continue
     const input = groups.get(group) ?? {
       runs: 0,
@@ -21,9 +24,15 @@ export function groupInputs(items: Item[]) {
   }
   return {
     reviews,
-    forItem(item: Item) {
-      const { group } = inputSummary(item)
-      if (group && !reviews.has(item.trace.id)) return groups.get(group)
+    questionFor(item: Item) {
+      return summaries.get(item.trace.id)!.question
+    },
+    forItem(item: Item, evidence?: Evidence) {
+      const { group, inputId } = summaries.get(item.trace.id)!
+      if (!group || reviews.has(item.trace.id)) return
+      if (evidence && (group !== evidence.inputGroupId || inputId !== evidence.trace.inputId))
+        return
+      return groups.get(group)
     },
   }
 }

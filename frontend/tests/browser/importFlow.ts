@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect } from './checks'
+import { checkLayout, expect } from './checks'
 
 export async function chooseExample(page: Page, file = 'spans.jsonl') {
   await page.getByRole('link', { name: 'Import examples' }).click()
@@ -43,4 +43,27 @@ export async function importMeters(page: Page, changes: Record<string, string>) 
   await page.getByRole('checkbox', { name: /I confirm/ }).check()
   await validateFile(page)
   await confirmImport(page)
+}
+
+export async function importDisputedInputs(page: Page) {
+  await page.goto('/#/items')
+  await importMeters(page, {})
+  await viewItems(page)
+  await openPicker(page, 'extended.jsonl')
+  await page
+    .getByRole('combobox', { name: 'Input', exact: true })
+    .selectOption('/messages/1/content')
+  await page.getByRole('combobox', { name: 'Execution ID' }).selectOption('')
+  await page.getByRole('checkbox', { name: /I reviewed/ }).check()
+  await page.getByRole('checkbox', { name: /I confirm/ }).check()
+  await validateFile(page)
+  const choices = page.getByRole('combobox', { name: /Match for/ })
+  await expect(choices).toHaveCount(3)
+  for (const choice of await choices.all()) await choice.selectOption('separate')
+  await page.getByText('Review import').click()
+  await expect(page.getByText(/6 executions need input ID review/)).toBeVisible()
+  await expect(page.locator('dl dd')).toHaveText(['3', '0', '0', '0'])
+  await checkLayout(page)
+  await confirmImport(page)
+  await viewItems(page)
 }
