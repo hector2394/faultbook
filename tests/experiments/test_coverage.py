@@ -8,6 +8,7 @@ from faultbook.stats.intervals import Interval
     ("scenario", "reference_coverage", "returned", "coverage"),
     [
         (Scenario(), 0.9702, 0.9599, 0.9849),
+        (Scenario(predictions=3), 0.9543, 0.4335, 0.9002),
         (Scenario(prevalence=0.01), 0.9820, 0.6259, 0.9846),
         (Scenario(sensitivity=0.55, specificity=0.55), 0.9667, 0.0157, 0.6709),
         (Scenario(target_specificity=0.90), None, 0.9928, 0.8921),
