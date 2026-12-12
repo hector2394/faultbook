@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import BinaryIO, Never, cast
 
 from ..otlp.recognition import is_otlp, probe
-from ..otlp.stream import MAX_ENVELOPE_BYTES, OtlpError, documents
+from ..otlp.stream import MAX_ENVELOPE_BYTES, OtlpError, OtlpReadError, documents
 from ..records import Batch, Json, Record
 from .diagnostics import Expose, Report
 from .mapping import ADAPTER, MAX_PREVIEW_FIELDS, FieldMapping, describe_fields, load_mapping
@@ -109,11 +109,16 @@ def _readable(lines: Iterable[bytes], limit: int = MAX_ROW_BYTES) -> Iterator[by
 def inspect_stream(lines: Iterable[bytes]) -> tuple[bool, Iterator[bytes]]:
     """Return whether to use the OTLP reader and replay the untouched stream."""
     stream = _readable(lines, MAX_ENVELOPE_BYTES)
-    if isinstance(lines, BufferedIOBase | RawIOBase) and lines.seekable():
+    if isinstance(lines, BufferedIOBase | RawIOBase):
         try:
-            return probe(cast(BinaryIO, lines)), stream
+            if lines.seekable():
+                return probe(cast(BinaryIO, lines)), stream
+        except (OtlpReadError, OSError):
+            raise JsonlError({"errors": {"read_error": 1}}) from None
         except OtlpError:
             return False, stream
+        except ValueError:
+            raise JsonlError({"errors": {"read_error": 1}}) from None
 
     pending: list[bytes] = []
     failure: JsonlError | None = None

@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from typing import BinaryIO, cast
 
-from faultbook.ingest.otlp.stream import OtlpError, documents
+from faultbook.ingest.otlp.stream import OtlpError, OtlpReadError, documents
 
 ENVELOPES = (
     ("resourceSpans", "scopeSpans", "spans"),
@@ -47,4 +47,4 @@ def probe(stream: BinaryIO) -> bool:
     except OtlpError:
         raise
     except (OSError, ValueError):
-        raise OtlpError(1, reason="Could not inspect input") from None
+        raise OtlpReadError(1, reason="Could not inspect input") from None

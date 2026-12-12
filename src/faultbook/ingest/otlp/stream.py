@@ -16,6 +16,10 @@ class OtlpError(ValueError):
         super().__init__(f"{reason} at line {line}{' ' + pointer if pointer else ''}")
 
 
+class OtlpReadError(OtlpError):
+    """The source could not be read or restored for another reader."""
+
+
 def _lines(lines: Iterable[bytes | str]) -> Iterator[bytes | str]:
     if isinstance(lines, BufferedIOBase | RawIOBase | TextIOBase):
         while line := lines.readline(MAX_ENVELOPE_BYTES + 1):
@@ -66,7 +70,7 @@ def _text_lines(lines: Iterable[bytes | str]) -> Lines:
         try:
             line = next(stream, None)
         except (OSError, ValueError):
-            raise OtlpError(number, reason="Could not read input") from None
+            raise OtlpReadError(number, reason="Could not read input") from None
         if line is None:
             return
         try:

@@ -417,3 +417,16 @@ def test_expanded_evidence_paths_keep_small_arrays_and_reject_large_ones(
     with pytest.raises(JsonlError) as caught:
         list(read_jsonl([large], batch))
     assert caught.value.report["errors"] == {"evidence_paths_too_large": 1}
+
+
+def test_failed_rewind_never_returns_a_truncated_stream() -> None:
+    from io import BytesIO
+
+    class BrokenRewind(BytesIO):
+        def seek(self, pos: int, whence: int = 0, /) -> int:
+            raise OSError("private-path")
+
+    with pytest.raises(JsonlError) as caught:
+        inspect_stream(BrokenRewind(b'{"q":"first"}\n{"q":"last"}\n'))
+    assert caught.value.report["errors"] == {"read_error": 1}
+    assert "private-path" not in repr(format_exception(caught.value))
