@@ -10,7 +10,7 @@ from google.genai import types
 from opentelemetry import trace
 
 from batch.manifest import QuestionOutcome
-from batch.questions import Question
+from batch.questions import Question, session_filename
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ class QuestionRunner:
         )
         if session is None:
             raise RuntimeError("Session unavailable")
-        path = self._sessions_dir / f"{question_id}.json"
+        path = self._sessions_dir / session_filename(question_id)
         await asyncio.to_thread(self._write_session, path, session)
 
     def _write_session(self, path: Path, session: Session) -> None:

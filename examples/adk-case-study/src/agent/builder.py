@@ -37,7 +37,9 @@ def report_tool_exception(
 ) -> dict[str, Any]:
     # ADK aborts the run on an unhandled tool exception; the case study keeps it in the trace.
     logger.warning("Tool %s raised %s", tool.name, type(error).__name__)
-    return {"error": type(error).__name__}
+    if type(error) in (KeyError, TypeError, ValueError):
+        return {"error": f"{type(error).__name__}: Check the tool arguments and try again."}
+    return {"error": "Tool failed. Try another lookup or report the data as unavailable."}
 
 
 def prompt_version(instruction: str) -> str:

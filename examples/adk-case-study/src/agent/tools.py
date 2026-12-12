@@ -1,3 +1,5 @@
+import json
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -5,7 +7,10 @@ import duckdb
 
 from dataset.warehouse import TABLES, InvalidQueryError, Warehouse
 
+logger = logging.getLogger(__name__)
+
 MAX_ROWS = 50
+MAX_SQL_RESULT_BYTES = 8192
 MAX_INDICATORS = 10
 FIRST_YEAR = 1750
 LAST_YEAR = 2100
@@ -58,7 +63,7 @@ class AnalystTools:
             unknown table.
         """
         if table not in TABLES:
-            return {"error": f"Unknown table '{table}'. Tables: {', '.join(TABLES)}."}
+            return {"error": f"Unknown table. Choose from {', '.join(TABLES)}."}
         columns = self._warehouse.table_columns(table)
         return {
             "table": table,
@@ -78,8 +83,8 @@ class AnalystTools:
 
         Returns:
             {"columns", "rows", "row_count", "truncated"}, with at most 50 rows. `row_count`
-            0 means the query matched nothing. {"error"} if the SQL is invalid or not a
-            single SELECT.
+            0 means the query matched nothing. {"error"} if the SQL is invalid, is not a
+            single SELECT or the result exceeds 8 KiB. Select fewer columns or shorter values.
         """
         try:
             result = self._warehouse.select(query, MAX_ROWS)
@@ -90,9 +95,12 @@ class AnalystTools:
                 "truncated": result.truncated,
             }
             self._warehouse.check_response(response)
-            return response
         except (InvalidQueryError, duckdb.Error) as error:
-            return {"error": f"SQL error: {type(error).__name__}. Check the statement and columns."}
+            logger.warning("run_sql failed with %s", type(error).__name__)
+            return {"error": "SQL error. Check the column names and use one read-only SELECT."}
+        if len(json.dumps(response, ensure_ascii=False).encode("utf-8")) > MAX_SQL_RESULT_BYTES:
+            return {"error": "SQL result too large. Request a smaller set of columns or values."}
+        return response
 
     def get_country_series(
         self,
@@ -120,10 +128,11 @@ class AnalystTools:
         first = FIRST_YEAR if start_year is None else start_year
         last = LAST_YEAR if end_year is None else end_year
         if first > last:
-            return {"error": f"start_year {first} is after end_year {last}."}
+            return {"error": "start_year must be at or before end_year."}
         try:
             indicator_info, series = self._warehouse.country_series(country, indicator, first, last)
-        except InvalidQueryError:
+        except InvalidQueryError as error:
+            logger.warning("get_country_series failed with %s", type(error).__name__)
             return {"error": "Unknown indicator. Use search_indicators to find valid names."}
         return {
             "country": country,

@@ -1,9 +1,12 @@
+import ntpath
 from hashlib import sha256
 from pathlib import Path, PureWindowsPath
 from typing import Literal
 from unicodedata import normalize
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+
+_MAX_FILENAME_BYTES = 255
 
 # Only unchanged public fixtures can be classified without a declaration.
 _FIXTURE_DIGESTS = {
@@ -45,7 +48,16 @@ class Question(BaseModel):
         # Windows path rules recognize both slash styles, even on a Unix host.
         if value in {".", ".."} or "\0" in value or PureWindowsPath(value).name != value:
             raise ValueError("must be a single filename, without a path or drive prefix")
+        filename = session_filename(value)
+        if ntpath.isreserved(filename):
+            raise ValueError("session filename is reserved on Windows")
+        if len(filename.encode("utf-8")) > _MAX_FILENAME_BYTES:
+            raise ValueError(f"session filename exceeds {_MAX_FILENAME_BYTES} UTF-8 bytes")
         return value
+
+
+def session_filename(question_id: str) -> str:
+    return f"{question_id}.json"
 
 
 def load_questions(path: Path, *, require_fixture: bool = False) -> list[Question]:

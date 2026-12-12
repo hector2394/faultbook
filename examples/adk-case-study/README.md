@@ -23,6 +23,8 @@ For a custom file, declare where the questions came from. Use `--input-origin sy
 
 A live run sends questions to Vertex AI. Sessions and telemetry retain prompts and responses on disk. The runner creates owner-only run and session directories. Use only inputs approved for that service and keep the output private.
 
+Tool errors give the model a short explanation without the underlying exception message. `run_sql` returns up to 50 rows. If the result would exceed 8 KiB of JSON, the tool asks for a smaller query.
+
 ## Run locally
 
 Needs [uv](https://docs.astral.sh/uv/), the gcloud CLI and a Google Cloud project with Vertex AI enabled. Run from this directory in a checkout that preserves the [shared workspace helper](src/_workspace.py) link. The example uses its own lockfile.
@@ -46,7 +48,7 @@ Before creating a run folder or calling the model, `run` rechecks the database p
 
 Use the database built by `prepare`. The runner checks that `main.emissions` and `main.indicators` are the only user tables and that there are no extra views. A database with unrelated tables, even in a different schema, fails before the model can query it.
 
-The SQL tool runs each query and converts its results in a separate process. The worker validates each request. The batch checks column names, row widths, row counts and the truncation flag before returning results. The batch stops the worker after five seconds or when sampled resident memory exceeds 512 MiB. Memory can peak between samples. DuckDB uses a 256 MB memory setting and two threads. The tool rejects serialized replies over 256 KiB. The country series tool checks each indicator against the database columns and quotes the column name.
+The SQL tool runs each query and converts its results in a separate process. The worker validates each request. The batch checks column names, row widths, row counts and the truncation flag before returning results. The batch stops the worker after five seconds or when sampled resident memory exceeds 512 MiB. Memory can peak between samples. DuckDB uses a 256 MB memory setting and two threads. The worker rejects intermediate results over 256 KiB. The smaller 8 KiB limit applies to the reply sent to the model. The country series tool checks each indicator against the database columns and quotes the column name.
 
 `run` prints the run ID and completion count and exits with 1 if any question failed. The manifest records the exception type or `ModelResponseError` for an error event such as a blocked reply. If saving the session also fails, the same error field lists both types in order, for example `RuntimeError, OSError`. The remaining questions still run.
 
@@ -91,11 +93,11 @@ Each question line holds an `id`, the `question` and its `dimensions`: question 
 
 Both `id` and `question` must contain at least one non-whitespace character. The runner preserves spacing and punctuation. IDs must be unique within the file, including after case folding and Unicode normalization. You can reuse them in later runs.
 
-The runner uses each ID as a session filename. IDs cannot be `.` or `..`, start with a drive prefix such as `C:`, or contain `/`, `\` or a null byte. These restrictions apply only to IDs.
+The runner saves each session as `<id>.json`. The full filename can use up to 255 UTF-8 bytes, including the five bytes for `.json`. IDs cannot be `.` or `..`, start with a drive prefix such as `C:`, or contain `/`, `\` or a null byte. The runner also rejects filenames reserved on Windows, such as `CON.json` or `sample:alt.json`. These restrictions apply only to IDs.
 
 The runner checks the entire file before applying `--limit`, creating a folder or calling the model. A duplicate ID error gives both line numbers without printing the ID or question text.
 
-Tools report failures with `{"error": ...}`. For an unexpected exception the model receives the exception type and the run can continue. An empty result comes back as data with `row_count` or `count` 0.
+Tools report failures with `{"error": ...}`. The model receives a short hint for argument errors and a generic message for unexpected failures. The run can continue. An empty result comes back as data with `row_count` or `count` 0.
 
 ## Tests
 
