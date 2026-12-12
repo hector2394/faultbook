@@ -79,7 +79,7 @@ Each question line holds an `id`, the `question` and its `dimensions`: question 
 
 Both `id` and `question` must contain at least one non-whitespace character. The runner preserves spacing and punctuation. IDs must be unique within the file, including after case folding and Unicode normalization. You can reuse them in later runs.
 
-The runner uses each ID as a session filename. IDs cannot be `.` or `..`, start with a drive prefix such as `C:`, or contain `/`, `\` or a null byte. These restrictions apply only to IDs.
+The runner saves each session as `<id>.json`. The full filename can use up to 255 UTF-8 bytes, including the five bytes for `.json`. IDs cannot be `.` or `..`, start with a drive prefix such as `C:`, or contain `/`, `\` or a null byte. The runner also rejects filenames reserved on Windows, such as `CON.json` or `sample:alt.json`. These restrictions apply only to IDs.
 
 The runner checks the entire file before applying `--limit`, creating a folder or calling the model. A duplicate ID error gives both line numbers without printing the ID or question text.
 

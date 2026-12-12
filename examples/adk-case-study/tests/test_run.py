@@ -226,6 +226,12 @@ def test_same_second_cli_run_preserves_previous_files(
         "dir/private-id",
         r"dir\private-id",
         "C:private-id",
+        "CON",
+        "nul.txt",
+        "sample:alt",
+        "private-id?",
+        "x" * 251,
+        "é" * 126,
         ".",
         "..",
         "private-id\0",
@@ -238,6 +244,20 @@ def test_rejects_path_ids_beyond_limit(
     batch.questions_path.write_text(f"{_line('one')}\n\n{invalid}\n", encoding="utf-8")
 
     _assert_invalid_file(replace(batch, limit=1), model, "line 3: id")
+
+
+@pytest.mark.parametrize("question_id", ["x" * 250, "é" * 125])
+def test_session_filename_at_the_byte_limit_is_saved(
+    batch: BatchRequest, model: ScriptedLlm, question_id: str
+) -> None:
+    batch.questions_path.write_text(_line(question_id), encoding="utf-8")
+
+    manifest = asyncio.run(run_batch(model, batch))
+
+    run = batch.runs_dir / manifest.run_id
+    assert (run / "sessions" / f"{question_id}.json").is_file()
+    assert (run / "manifest.json").is_file()
+    assert model.call_count == 1
 
 
 def test_rejects_absolute_session_path(batch: BatchRequest, model: ScriptedLlm) -> None:
