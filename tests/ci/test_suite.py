@@ -48,11 +48,24 @@ def test_incomplete_or_online_suite_never_emits_success(
     assert not (tmp_path / "output").exists()
 
 
-def test_green_result_after_a_retry_is_rejected() -> None:
-    suite = check_tests.Suite()
-    suite.expected = ["test_first"]
-    suite.calls = ["test_first", "test_first"]
-    assert not suite.complete()
+def test_green_result_after_a_retry_is_rejected(tmp_path: Path) -> None:
+    (tmp_path / "conftest.py").write_text(
+        """import pytest
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    report = yield
+    if report.when == "call":
+        item.ihook.pytest_runtest_logreport(report=report)
+    return report
+""",
+        encoding="utf-8",
+    )
+    run = run_suite(tmp_path, "def test_success(): assert True")
+    assert "2 passed" in run.stdout
+    assert run.returncode != 0
+    assert "no skips, focus or retries" in run.stderr
+    assert not (tmp_path / "output").exists()
 
 
 def test_module_skipped_during_collection_blocks_the_suite(tmp_path: Path) -> None:
