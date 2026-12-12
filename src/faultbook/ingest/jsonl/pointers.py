@@ -38,15 +38,15 @@ def resolve(
     pointer: str,
     *,
     parents: dict[str, str] | None = None,
-    allow_null_parent: bool = False,
+    response_path: str = "",
 ) -> Json | Absent:
     prefix = ""
     for key in tokens(pointer):
-        if value is None and allow_null_parent:
+        if value is None and response_path.startswith(prefix + "/"):
             return ABSENT
-        if parents is not None:
-            if prefix:
-                parents[prefix] = kind(value)
+        if parents is not None and prefix:
+            parents[prefix] = kind(value)
+        if parents is not None or response_path:
             prefix = _child(prefix, key)
         if isinstance(value, dict):
             if key not in value:

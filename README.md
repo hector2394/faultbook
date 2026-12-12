@@ -101,7 +101,7 @@ Run `python3 scripts/check_adk.py` from the root. It copies only Python sources,
 
 ## Prepare an execution file
 
-The [JSONL reader](src/faultbook/ingest/jsonl/reader.py) expects one UTF-8 object per line. Map the full input and confirm the actual response with JSON Pointers such as `/messages` and `/result/text`. Map reference answers separately. For a nested response such as `/result/text`, a null `result` means the response is absent. A row without a response needs an explicit execution error or a missing flag set to `true`. If any line fails validation, correct the file or mapping and retry the whole import.
+The [JSONL reader](src/faultbook/ingest/jsonl/reader.py) expects one UTF-8 object per line. Map the full input and confirm the actual response with JSON Pointers such as `/messages` and `/result/text`. Map reference answers separately. When mapping `/result/text`, a null `result` leaves the response and its sibling fields absent in both templates and imported rows. A row without a response needs an explicit execution error or a missing flag set to `true`. If any line fails validation, correct the file or mapping and retry the whole import.
 
 Use a synthetic template to pick fields. A development preview requires a verified file and clearance for the exact line. Reserved previews show only counts. Each judge or export field needs approval for that source and mapping. A shared path must distinguish object keys from array indexes at every step. Keep large numeric IDs as integers or strings. The reader rejects decimals that would lose precision in storage.
 

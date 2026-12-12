@@ -309,3 +309,32 @@ def test_new_fields_outside_selected_branches_are_detected_but_not_projected() -
     private, changes = select_record(row, mapping, 1)
     assert changes == ["/other/1/new", "/result/cost", "/top"]
     assert private.metadata == {} and project(row, mapping, purpose="judge") == {}
+
+
+def test_null_result_omits_sibling_fields_on_failure() -> None:
+    options: dict[str, records.Json] = {
+        **CHOICES,
+        "reference": "/result/reference",
+        "metadata": ["/result/model"],
+    }
+    mapping = load_mapping(confirm_mapping(TEMPLATE, options).to_dict())
+    row: dict[str, records.Json] = {**TEMPLATE, "result": None, "error": "failed"}
+    record, _ = select_record(row, mapping, 1)
+    assert record.outcome == records.Outcome("error", "failed")
+    assert record.reference is records.ABSENT and "/result/model" not in record.metadata
+
+
+def test_null_result_template_accepts_later_success_without_authorizing_sharing() -> None:
+    row: dict[str, records.Json] = {**TEMPLATE, "result": None, "error": "failed"}
+    mapping = load_mapping(confirm_mapping(row, CHOICES).to_dict())
+    assert select_record(row, mapping, 1)[0].outcome == records.Outcome("error", "failed")
+    assert select_record(TEMPLATE, mapping, 2)[0].outcome == records.Outcome("response", "12 MW")
+    with pytest.raises(Problem, match="unmapped_field"):
+        confirm_mapping(row, {**CHOICES, "judge": ["/result/text"]})
+
+
+def test_unrelated_null_parent_still_rejects_mapped_fields() -> None:
+    options: dict[str, records.Json] = {**CHOICES, "reference": "/result_extra/reference"}
+    mapping = confirm_mapping(TEMPLATE, options)
+    with pytest.raises(Problem, match="incompatible_type"):
+        select_record({**TEMPLATE, "result_extra": None}, mapping, 1)

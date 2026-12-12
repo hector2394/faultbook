@@ -142,7 +142,7 @@ def _template_schema(
         types[nested].add(field_type)
     parents: dict[str, str] = {}
     for path in mapping.roots:
-        value = resolve(template, path, parents=parents)
+        value = resolve(template, path, parents=parents, response_path=mapping.paths["response"])
         if value is ABSENT:
             if path == mapping.paths["input"]:
                 raise Problem("missing_input", path)
@@ -152,7 +152,7 @@ def _template_schema(
             for _, nested, field_type in walk(value, path):
                 types[nested].add(field_type)
     for path in (*mapping.judge, *mapping.export):
-        value = resolve(template, path, parents=parents)
+        value = resolve(template, path, parents=parents, response_path=mapping.paths["response"])
         if value is ABSENT:
             raise Problem("unmapped_field")
         types[path].add(kind(value))

@@ -34,9 +34,12 @@ def _outcome(values: dict[str, Json], paths: dict[str, str]) -> Outcome:
 
 def _resolve_mapped_field(row: dict[str, Json], path: str, mapping: FieldMapping) -> Json | Absent:
     parents: dict[str, str] = {}
-    value = resolve(row, path, parents=parents, allow_null_parent=path == mapping.paths["response"])
+    response = mapping.paths["response"]
+    value = resolve(row, path, parents=parents, response_path=response)
     for pointer, container in parents.items():
         expected = mapping.schema.get(pointer)
+        if expected == ("null",) and response.startswith(pointer + "/"):
+            continue
         if expected and container not in expected:
             raise Problem("incompatible_type", pointer)
     return value
