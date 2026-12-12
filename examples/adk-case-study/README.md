@@ -23,6 +23,8 @@ For a custom file, declare where the questions came from. Use `--input-origin sy
 
 **Privacy:** A live run sends questions to Vertex AI. Sessions and telemetry retain prompts and responses on disk. Use only inputs approved for that service and keep the output private.
 
+Tool errors give the model a short explanation without the underlying exception message. `run_sql` returns up to 50 rows. If the result would exceed 8 KiB of JSON, the tool asks for a smaller query.
+
 ## Run locally
 
 Needs [uv](https://docs.astral.sh/uv/), the gcloud CLI and a Google Cloud project with Vertex AI enabled.

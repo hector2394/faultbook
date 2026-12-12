@@ -34,6 +34,30 @@ def test_run_sql_reports_invalid_sql_as_error(tools: AnalystTools) -> None:
     assert "error" in tools.run_sql("SELECT no_such_column FROM emissions")
 
 
+def test_lookup_errors_do_not_echo_diagnostics_or_arguments(
+    tools: AnalystTools, caplog: pytest.LogCaptureFixture
+) -> None:
+    marker = "diagnostic_marker"
+    errors = [
+        tools.run_sql(f"SELECT {marker} FROM emissions"),
+        tools.describe_table(marker),
+        tools.get_country_series("Germany", marker),
+    ]
+
+    for result in errors:
+        assert result["error"]
+        assert marker not in result["error"]
+    assert marker not in caplog.text
+
+
+def test_run_sql_rejects_a_wide_result_even_with_one_row(tools: AnalystTools) -> None:
+    result = tools.run_sql("SELECT repeat('x', 8192) AS value")
+
+    assert "smaller" in result["error"]
+    assert "rows" not in result
+    assert tools.run_sql("SELECT 1")["rows"] == [[1]]
+
+
 @pytest.mark.parametrize(
     "query",
     [
