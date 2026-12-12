@@ -35,6 +35,7 @@ from dataset.source import (
 )
 from dataset.warehouse import Warehouse, open_read_only
 from tracing.export import install_providers, open_telemetry
+from workspace import protected_directory
 
 logger = logging.getLogger(__name__)
 
@@ -64,9 +65,9 @@ def _validate_run_options(concurrency: int, limit: int | None) -> None:
 
 
 def _reserve_run_dir(request: BatchRequest, started_at: datetime) -> Path:
-    request.runs_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    runs_dir = protected_directory(request.runs_dir, create=True)
     base = f"{started_at:%Y%m%dT%H%M%SZ}-{request.questions_path.stem}"
-    directory = request.runs_dir / base
+    directory = runs_dir / base
     number = 1
     while True:
         try:
@@ -74,7 +75,7 @@ def _reserve_run_dir(request: BatchRequest, started_at: datetime) -> Path:
             return directory
         except FileExistsError:
             number += 1
-            directory = request.runs_dir / f"{base}-{number}"
+            directory = runs_dir / f"{base}-{number}"
 
 
 def utc_now() -> datetime:

@@ -1,6 +1,4 @@
 import hashlib
-import os
-import stat
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -8,6 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import duckdb
+
+from workspace import protected_directory
 
 OWID_COMMIT = "22d9a01321ddec951b36f2bfc66e05dc6ad50ad8"
 ATTRIBUTION = "Global Carbon Budget (2026) – processed by Our World in Data"
@@ -50,27 +50,28 @@ def fetch_url(url: str) -> bytes:
 
 
 def download_pinned_files(dest_dir: Path, fetch: Callable[[str], bytes]) -> None:
-    dest_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    info = dest_dir.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
-        raise ValueError("Expected a data directory protected from other writers")
+    dest_dir = protected_directory(dest_dir, create=True)
     for pinned in (DATA_FILE, CODEBOOK_FILE):
         content = fetch(f"{_BASE_URL}/{pinned.name}")
         digest = hashlib.sha256(content).hexdigest()
         if digest != pinned.sha256:
             raise ChecksumError(f"{pinned.name}: expected sha256 {pinned.sha256}, got {digest}")
         # Replace the directory entry without opening an existing link for writing.
-        with TemporaryDirectory(dir=dest_dir) as work:
+        with TemporaryDirectory(dir=protected_directory(dest_dir)) as work:
             candidate = Path(work) / pinned.name
             with candidate.open("xb") as stream:
                 stream.write(content)
+            candidate.chmod(0o600)
             candidate.replace(dest_dir / pinned.name)
 
 
 def build_database(source_dir: Path, db_path: Path) -> None:
+    source_dir = protected_directory(source_dir)
+    db_path = protected_directory(db_path.parent) / db_path.name
     with TemporaryDirectory(dir=db_path.parent) as work:
         candidate = Path(work) / db_path.name
         _build_tables(source_dir, candidate)
+        candidate.chmod(0o600)
         candidate.replace(db_path)
 
 

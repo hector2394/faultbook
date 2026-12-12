@@ -375,6 +375,42 @@ def test_private_run_and_session_directories(batch: BatchRequest, model: Scripte
     assert (folder / "sessions").stat().st_mode & 0o077 == 0
 
 
+@pytest.mark.parametrize("unsafe", ["runs", "ancestor", "link"])
+def test_unsafe_run_path_is_rejected_before_output_or_model_calls(
+    batch: BatchRequest, model: ScriptedLlm, unsafe: str
+) -> None:
+    parent = batch.runs_dir.parent / "output"
+    parent.mkdir()
+    runs = parent / "runs"
+    runs.mkdir(mode=0o700)
+    request = replace(batch, runs_dir=runs)
+    if unsafe == "link":
+        batch.runs_dir.symlink_to(runs, target_is_directory=True)
+        request = batch
+    elif unsafe == "runs":
+        runs.chmod(0o770)
+    else:
+        parent.chmod(0o777)
+
+    with pytest.raises(ValueError, match="directory"):
+        asyncio.run(run_batch(model, request))
+
+    assert model.call_count == 0
+    assert not list(runs.iterdir())
+
+
+def test_runs_allow_an_owned_directory_below_a_sticky_temp_folder(
+    batch: BatchRequest, model: ScriptedLlm
+) -> None:
+    shared = batch.runs_dir.parent / "temporary"
+    shared.mkdir()
+    shared.chmod(0o1777)
+    runs = shared / "new" / "runs"
+    manifest = asyncio.run(run_batch(model, replace(batch, runs_dir=runs, limit=1)))
+    assert (runs / manifest.run_id / "sessions" / "one.json").is_file()
+    assert runs.stat().st_mode & 0o077 == 0
+
+
 def test_failed_model_call_hides_message_in_diagnostics(
     batch: BatchRequest, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -408,6 +444,42 @@ def test_session_save_failure_is_private_and_next_question_runs(
     assert successful.status == "completed"
     assert "private-marker" not in caplog.text
     assert (batch.runs_dir / manifest.run_id / "sessions" / "next.json").is_file()
+
+
+@pytest.mark.parametrize("first_error", ["RuntimeError", "ModelResponseError"])
+def test_failed_model_and_failed_save_record_both_types_without_messages(
+    batch: BatchRequest, caplog: pytest.LogCaptureFixture, first_error: str
+) -> None:
+    class FailOnce(ScriptedLlm):
+        attempted: bool = False
+
+        async def generate_content_async(
+            self, llm_request: LlmRequest, stream: bool = False
+        ) -> AsyncGenerator[LlmResponse]:
+            if not self.attempted:
+                self.attempted = True
+                if first_error == "RuntimeError":
+                    raise RuntimeError("private-model-detail")
+                yield LlmResponse(error_code="SAFETY", error_message="private-model-detail")
+                return
+            async for response in super().generate_content_async(llm_request, stream):
+                yield response
+
+    too_long = "private-filename-" + "x" * 300
+    batch.questions_path.write_text(f"{_line(too_long)}\n{_line('next')}\n", encoding="utf-8")
+    model = FailOnce(model="offline", turns=[text_reply("Done")])
+    manifest = asyncio.run(run_batch(model, batch))
+    failed, successful = manifest.outcomes
+    expected = f"{first_error}, OSError"
+    assert failed.status == "failed" and failed.error == expected
+    assert successful.status == "completed" and successful.error is None
+    assert expected in caplog.text
+    assert "private-model-detail" not in caplog.text and "private-filename" not in caplog.text
+    folder = batch.runs_dir / manifest.run_id
+    assert (folder / "sessions" / "next.json").is_file()
+    for path in folder.rglob("*"):
+        if path.is_file():
+            assert b"private-model-detail" not in path.read_bytes(), path.name
 
 
 def test_invalid_tool_arguments_do_not_embed_validation_details(
