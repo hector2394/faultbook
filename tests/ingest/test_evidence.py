@@ -122,6 +122,62 @@ def test_contradictory_tool_results_keep_both_originals_in_either_order(
     assert len(list((project.directory / "raw").iterdir())) == 2
 
 
+def _error_row(outcome: Outcome, step: bool) -> Record:
+    if step:
+        return replace(ROW, steps=(Step("tool", outcome=outcome),))
+    return replace(ROW, outcome=outcome)
+
+
+@pytest.mark.parametrize("step", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("value", ["timeout", None, False, 0])
+def test_partial_errors_are_compatible_and_keep_their_own_sources(
+    project: Project, source: Path, step: bool, reverse: bool, value: Json
+) -> None:
+    bare = _error_row(Outcome("error"), step)
+    detailed = _error_row(Outcome("error", value), step)
+    first, second = (detailed, bare) if reverse else (bare, detailed)
+    project.import_file(BATCH, source, lambda _: [first])
+    source.write_bytes(b"second observation")
+    result = project.import_file(BATCH, source, lambda _: [second])
+    assert result.conflicting == result.unresolved == 0
+    assert (result.enriched, result.unchanged) == ((0, 1) if reverse else (1, 0))
+    item = _read(Project("sample", home=source.parent))
+    assert not item.conflicting
+    assert item.revision == (1 if reverse else 2)
+    field = ("steps", "tool", "outcome") if step else ("outcome",)
+    facts = {canonical(f.value): f.batches for f in item.facts if f.field == field}
+    assert facts == {
+        canonical({"state": "error", "truncated": False}): (2 if reverse else 1,),
+        canonical({"state": "error", "truncated": False, "value": value}): (1 if reverse else 2,),
+    }
+
+
+@pytest.mark.parametrize("step", [False, True])
+@pytest.mark.parametrize(
+    "other", [Outcome("error", 0), Outcome("error", False, True), Outcome("response", False)]
+)
+def test_partial_error_cannot_hide_conflicts(
+    project: Project, source: Path, step: bool, other: Outcome
+) -> None:
+    for index, value in enumerate([Outcome("error"), Outcome("error", False), other]):
+        source.write_bytes(str(index).encode())
+        row = _error_row(value, step)
+        project.import_file(BATCH, source, lambda _, row=row: [row])
+    assert _read(project).conflicting
+
+
+def test_error_shaped_attributes_still_conflict(project: Project, source: Path) -> None:
+    for index in range(2):
+        source.write_bytes(str(index).encode())
+        payload: dict[str, Json] = {"state": "error", "truncated": False}
+        if index:
+            payload["value"] = "timeout"
+        row = replace(ROW, steps=(Step("s", attributes={"outcome": payload}),))
+        project.import_file(BATCH, source, lambda _, row=row: [row])
+    assert _read(project).conflicting
+
+
 def test_round_trip_distinct_states_and_large_ids(project: Project, source: Path) -> None:
     values: list[Json] = [None, "", [], {}, 0, False]
     outcomes = [Outcome("response", x) for x in values] + [

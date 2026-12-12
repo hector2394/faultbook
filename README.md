@@ -22,6 +22,8 @@ Use a workspace path owned by your account or the system. Faultbook checks the d
 
 Use the same source name across exports. Renaming a file has no effect. If a replay changes the origin, versions, selection or split, faultbook records that history and keeps the original batch. Changing the adapter or mapping makes faultbook compare the evidence again. Matching execution IDs within a source let later files fill gaps. Conflicting values keep their own file links.
 
+An error can arrive before its detail. A later matching error with a detail enriches the execution or step. Receiving the shorter version last leaves the result unchanged. Explicit nulls count as supplied details. Different supplied details or truncation flags remain conflicts. Opening a project upgrades the SQLite views automatically and keeps the original observations and their file links.
+
 If a reader fails or you interrupt an import, retry the whole file. Faultbook validates the batch and syncs the raw file and its directory before SQLite commits. If the last step fails, the next attempt checks and reuses the saved copy.
 
 A rerun gets its own evidence and shares its input group's reservation. Without an input ID, faultbook compares the full input, including context. Without an execution ID, it stores each row separately.
