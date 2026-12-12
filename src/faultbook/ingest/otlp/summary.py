@@ -24,6 +24,7 @@ from faultbook.ingest.otlp.values import INPUT, OUTPUT, RESULT, Fields, Value, c
 
 MAX_TRACE_BYTES = 64 * 1024**2
 MAX_TRACE_FRAGMENTS = 50_000
+_LOG_FIELDS = {"model": MODEL_FIELDS, "tool": TOOL_FIELDS}
 
 
 @dataclass(frozen=True)
@@ -131,32 +132,43 @@ def _tool_flags(
     return frozenset(flags)
 
 
-def _combine(spans: list[Fragment], logs: list[Fragment]) -> SpanEvidence:
+def _span_kind(spans: list[Fragment]) -> Operation:
     kinds: set[Operation] = {operation(span) for span in spans}
     kinds.discard("span")
-    kind: Operation = next(iter(kinds)) if len(kinds) == 1 else "span"
+    return next(iter(kinds)) if len(kinds) == 1 else "span"
+
+
+def _combine(spans: list[Fragment], logs: list[Fragment]) -> SpanEvidence:
+    kind = _span_kind(spans)
     on_span = _variants(spans)
-    log_keys = MODEL_FIELDS if kind == "model" else TOOL_FIELDS if kind == "tool" else ()
-    linked = _variants(logs, log_keys)
+    linked = _variants(logs, _LOG_FIELDS.get(kind, ()))
     fields, conflicts = _resolve(on_span, linked)
     flags: frozenset[str] = frozenset()
     if kind == "tool":
         flags = _tool_flags(
             chain(spans, logs), RESULT in linked and RESULT not in on_span, conflicts
         )
+    start = _agreed_value("startTimeUnixNano", (s.start_ns for s in spans), conflicts)
+    end = _agreed_value("endTimeUnixNano", (s.end_ns for s in spans), conflicts)
+    status = _agreed_value("status", (s.status for s in spans), conflicts)
+    name = _agreed_value("name", (s.name for s in spans), conflicts)
+    parent = _agreed_value("parentSpanId", (s.parent_id for s in spans), conflicts)
+    preferred = _preferred_messages(on_span, linked) if kind == "model" else {}
+    from_logs = frozenset(fields.keys() - on_span.keys())
+
     return SpanEvidence(
         span_id=spans[0].span_id,
         operation=kind,
         fields=fields,
         conflicts=conflicts,
-        from_logs=frozenset(fields.keys() - on_span.keys()),
-        preferred_messages=_preferred_messages(on_span, linked) if kind == "model" else {},
+        from_logs=from_logs,
+        preferred_messages=preferred,
         tool_flags=flags,
-        start_ns=_agreed_value("startTimeUnixNano", (s.start_ns for s in spans), conflicts),
-        end_ns=_agreed_value("endTimeUnixNano", (s.end_ns for s in spans), conflicts),
-        status=_agreed_value("status", (s.status for s in spans), conflicts),
-        name=_agreed_value("name", (s.name for s in spans), conflicts),
-        parent_id=_agreed_value("parentSpanId", (s.parent_id for s in spans), conflicts),
+        start_ns=start,
+        end_ns=end,
+        status=status,
+        name=name,
+        parent_id=parent,
     )
 
 
