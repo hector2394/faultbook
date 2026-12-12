@@ -177,3 +177,30 @@ def test_open_tool_can_gain_a_result_without_a_stale_missing_signal(tmp_path: Pa
     assert not summary.spans[0].conflicts
     (partial,) = summarize_stored(_facts([opened]), source="api").spans
     assert "missing" not in partial.tool_flags
+
+
+def test_excess_shared_metadata_fails_before_emitting_the_scope(tmp_path: Path) -> None:
+    path = tmp_path / "synthetic"
+    spans = [
+        {"name": "synthetic", "traceId": "a" * 32, "spanId": f"{n:016x}"} for n in range(1, 65)
+    ]
+    resource = {"resource": {"tag": "x" * 16384}, "scopeSpans": [{"spans": spans}]}
+    path.write_text(json.dumps({"resourceSpans": [resource]}), encoding="utf-8")
+    with pytest.raises(OtlpError, match="limit") as error:
+        next(reader(Capture(), source="api")(path))
+    assert error.value.line == 1 and error.value.pointer == "/resourceSpans/0/scopeSpans/0"
+
+
+def test_repeated_context_is_bounded_across_scopes_and_traces(tmp_path: Path) -> None:
+    path = tmp_path / "synthetic"
+    scopes = [
+        {"scope": {"tag": "s" * 1024}, "spans": [{"traceId": f"{j:032x}"} for j in range(1, 11)]}
+        for _ in range(7)
+    ]
+    data = {"extra": "x" * (1024**2), "resourceSpans": [{"scopeSpans": scopes}]}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    rows = reader(Capture(), source="api")(path)
+    assert next(rows).execution_id == f"{1:032x}"
+    with pytest.raises(OtlpError, match="limit") as failure:
+        list(rows)
+    assert failure.value.pointer == "/resourceSpans/0/scopeSpans/1"

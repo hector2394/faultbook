@@ -3,17 +3,20 @@ from dataclasses import dataclass
 from string import hexdigits
 
 from faultbook.ingest.otlp.recognition import ENVELOPES
+from faultbook.ingest.otlp.stream import MAX_ENVELOPE_BYTES, Document, documents
 from faultbook.ingest.otlp.stream import OtlpError as OtlpError
-from faultbook.ingest.otlp.stream import documents
 from faultbook.ingest.otlp.values import (
     Fields,
     Value,
     as_list,
     as_object,
     attributes,
+    canonical,
     decode_value,
-    integer,
+    parse_int64,
 )
+
+MAX_CONTEXT_EXPANSION = 16
 
 
 @dataclass(frozen=True)
@@ -78,7 +81,7 @@ def _identifier(record: Fields, key: str, width: int, issues: list[str]) -> str 
 
 
 def _time(record: Fields, key: str) -> int | None:
-    return integer(record[key]) if key in record else None
+    return parse_int64(record[key]) if key in record else None
 
 
 def _status(record: Fields) -> str | None:
@@ -133,44 +136,81 @@ def decode_fragment(
     )
 
 
-def _children(parent: Fields, key: str, path: str) -> Iterator[tuple[str, Value]]:
-    if path and key not in parent:
-        raise ValueError("Missing signal array")
-    for index, value in enumerate(as_list(parent.get(key, []))):
-        yield f"{path}/{key}/{index}", value
-
-
 def _without(fields: Fields, *keys: str) -> Fields:
     return {k: v for k, v in fields.items() if k not in keys}
 
 
-def _unpack(source: str, line: int, envelope: Fields) -> Iterator[Fragment]:
-    metadata = _without(envelope, "resourceSpans", "resourceLogs")
-    path = ""
-    try:
+def _metadata_size(fields: Fields) -> int:
+    return len(canonical(fields)) if fields else 0
+
+
+class _Envelope:
+    def __init__(self, document: Document, source: str) -> None:
+        self.line = document.line
+        self.source = source
+        self.remaining = min(MAX_ENVELOPE_BYTES, document.size * MAX_CONTEXT_EXPANSION)
+        self.fields = as_object(document.value)
+        self.metadata = _without(self.fields, "resourceSpans", "resourceLogs")
+        self.header_size = _metadata_size(self.metadata)
+
+    def _objects(self, items: list[Value], path: str) -> Iterator[tuple[str, Fields]]:
+        for index, value in enumerate(items):
+            pointer = f"{path}/{index}"
+            if not isinstance(value, dict):
+                raise OtlpError(self.line, pointer)
+            yield pointer, value
+
+    def _scopes(
+        self, group: Fields, path: str, scopes: str, records: str
+    ) -> Iterator[tuple[str, ScopeContext, list[Value]]]:
+        resource = _without(group, scopes)
+        size = self.header_size + _metadata_size(resource)
+        decoded = attributes(as_object(resource.get("resource", {})))
+        for pointer, section in self._objects(as_list(group.get(scopes)), f"{path}/{scopes}"):
+            try:
+                scope = _without(section, records)
+                attributes(as_object(scope.get("scope", {})))
+                items = as_list(section.get(records))
+            except (ValueError, RecursionError, OverflowError):
+                raise OtlpError(self.line, pointer) from None
+            # Charge repeated context before the adapter hashes and stores each observation.
+            self.remaining -= (size + _metadata_size(scope)) * len(items)
+            if self.remaining < 0:
+                raise OtlpError(self.line, pointer, reason="OTLP metadata exceeds expansion limit")
+            yield pointer, ScopeContext(self.metadata, resource, scope, decoded), items
+
+    def _records(
+        self, pointer: str, context: ScopeContext, items: list[Value], records: str
+    ) -> Iterator[Fragment]:
+        for path, raw in self._objects(items, f"{pointer}/{records}"):
+            try:
+                yield decode_fragment(
+                    self.source, self.line, path, records == "logRecords", raw, context
+                )
+            except (ValueError, RecursionError, OverflowError):
+                raise OtlpError(self.line, path) from None
+
+    def fragments(self) -> Iterator[Fragment]:
         for resources, scopes, records in ENVELOPES:
             path = f"/{resources}"
-            for group_path, item in _children(envelope, resources, ""):
-                path = group_path
-                group = as_object(item)
-                resource = _without(group, scopes)
-                decoded = attributes(as_object(resource.get("resource", {})))
-                for scope_path, entry in _children(group, scopes, group_path):
-                    path = scope_path
-                    section = as_object(entry)
-                    scope = _without(section, records)
-                    attributes(as_object(scope.get("scope", {})))
-                    context = ScopeContext(metadata, resource, scope, decoded)
-                    for path, raw in _children(section, records, scope_path):
-                        yield decode_fragment(
-                            source, line, path, records == "logRecords", as_object(raw), context
-                        )
-    except (ValueError, RecursionError, OverflowError):
-        raise OtlpError(line, path) from None
+            try:
+                groups = as_list(self.fields.get(resources, []))
+                for path, group in self._objects(groups, f"/{resources}"):
+                    for pointer, context, items in self._scopes(group, path, scopes, records):
+                        yield from self._records(pointer, context, items, records)
+            except OtlpError:
+                raise
+            except (ValueError, RecursionError, OverflowError):
+                raise OtlpError(self.line, path) from None
 
 
 def read_fragments(lines: Iterable[bytes | str], *, source: str) -> Iterator[Fragment]:
-    for start, envelope in documents(lines):
-        if not isinstance(envelope, dict) or not any(key in envelope for key, _, _ in ENVELOPES):
-            raise OtlpError(start)
-        yield from _unpack(source, start, envelope)
+    for document in documents(lines):
+        fields = document.value
+        if not isinstance(fields, dict) or not any(key in fields for key, _, _ in ENVELOPES):
+            raise OtlpError(document.line)
+        try:
+            envelope = _Envelope(document, source)
+        except (ValueError, RecursionError, OverflowError):
+            raise OtlpError(document.line) from None
+        yield from envelope.fragments()

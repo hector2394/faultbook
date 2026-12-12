@@ -8,20 +8,22 @@ ENVELOPES = (
 )
 
 
-def is_otlp(record: object) -> bool:
-    """Inspect an already decoded first object. Leave input and iteration to the router."""
-    if not isinstance(record, dict):
+def _has_array(parent: object, key: str, *children: str) -> bool:
+    if not isinstance(parent, dict):
         return False
-    for resources, scopes, _ in ENVELOPES:
-        groups = cast(dict[str, object], record).get(resources)
-        if isinstance(groups, list) and (
-            not groups
-            or any(
-                isinstance(group, dict) and scopes in group for group in cast(list[object], groups)
-            )
-        ):
-            return True
-    return False
+    values = cast(dict[str, object], parent).get(key)
+    if not isinstance(values, list):
+        return False
+    if not values or not children:
+        return True
+    return any(
+        _has_array(child, children[0], *children[1:]) for child in cast(list[object], values)
+    )
+
+
+def is_otlp(record: object) -> bool:
+    """Check all three array levels, accepting empty batches at any level."""
+    return any(_has_array(record, *keys) for keys in ENVELOPES)
 
 
 def probe(stream: BinaryIO) -> bool:
@@ -30,7 +32,7 @@ def probe(stream: BinaryIO) -> bool:
         position = stream.tell()
         try:
             head = next(documents(stream), None)
-            return head is not None and is_otlp(head[1])
+            return head is not None and is_otlp(head.value)
         finally:
             stream.seek(position)
     except OtlpError:
