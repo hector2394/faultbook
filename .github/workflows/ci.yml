@@ -58,6 +58,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts
+            src/faultbook
             examples/adk-case-study/src
             examples/adk-case-study/tests
             examples/adk-case-study/questions

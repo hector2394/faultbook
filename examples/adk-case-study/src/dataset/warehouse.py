@@ -1,11 +1,13 @@
 import os
 import stat
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import duckdb
 
+from _workspace import WorkspaceError, check_access_list
 from workspace import ensure_directory
 
 TABLES = ("emissions", "indicators")
@@ -38,9 +40,20 @@ def open_read_only(db_path: Path) -> duckdb.DuckDBPyConnection:
         or info.st_uid != os.getuid()
         or info.st_mode & 0o022
     ):
-        raise ValueError("Expected a regular database file you own with no links or other writers")
-    # No file or network access, so a model-written query can only read the two tables.
-    return duckdb.connect(str(db_path), read_only=True, config={"enable_external_access": False})
+        raise WorkspaceError("Expected an owned database file with no links or other writers")
+    check_access_list(db_path)
+    with ExitStack() as stack:
+        connection = duckdb.connect(
+            str(db_path), read_only=True, config={"enable_external_access": False}
+        )
+        stack.callback(connection.close)
+        relations = connection.execute(
+            "SELECT table_schema, table_name, table_type FROM information_schema.tables"
+        ).fetchall()
+        if set(relations) != {("main", name, "BASE TABLE") for name in TABLES}:
+            raise WorkspaceError("Expected a database containing only emissions and indicators")
+        stack.pop_all()
+        return connection
 
 
 class Warehouse:

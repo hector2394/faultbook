@@ -6,6 +6,7 @@ from contextlib import closing, contextmanager
 from importlib.resources import files
 from pathlib import Path
 
+from faultbook._workspace import check_access_list, ensure_workspace
 from faultbook.ingest.remapping import remap_groups_v3
 
 MIGRATIONS = (
@@ -20,7 +21,7 @@ MIGRATIONS = (
 def prepare_project(name: str, home: Path) -> Path:
     if name in ("", ".", "..") or "/" in name or "\\" in name:
         raise ValueError("Expected a single project name")
-    home = _check_workspace(home.absolute(), create=True)
+    home = ensure_workspace(home, create=True)
     directory = home / name
     raw = directory / "raw"
     database = directory / "faultbook.db"
@@ -36,28 +37,6 @@ def prepare_project(name: str, home: Path) -> Path:
     return directory
 
 
-def _check_workspace(home: Path, *, create: bool = False) -> Path:
-    # Validate from the root so another account cannot replace a checked child.
-    for folder in (*reversed(home.parents), home):
-        try:
-            info = folder.lstat()
-        except FileNotFoundError:
-            if not create:
-                raise
-            folder.mkdir(mode=0o700, exist_ok=True)
-            info = folder.lstat()
-        if create and stat.S_ISLNK(info.st_mode) and info.st_uid == 0:
-            target = folder.resolve(strict=True) / home.relative_to(folder)
-            return _check_workspace(target, create=True)
-        if (
-            not stat.S_ISDIR(info.st_mode)
-            or info.st_uid not in (0, os.getuid())
-            or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)
-        ):
-            raise ValueError("Expected a workspace protected from other writers")
-    return home
-
-
 def _check_private(path: Path, *, directory: bool = False) -> None:
     info = path.lstat()
     valid_type = (
@@ -67,11 +46,12 @@ def _check_private(path: Path, *, directory: bool = False) -> None:
     )
     if not valid_type or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("Expected private project storage")
+    check_access_list(path)
 
 
 @contextmanager
 def transaction(database: Path) -> Generator[sqlite3.Connection]:
-    _check_workspace(database.parent.parent)
+    ensure_workspace(database.parent.parent)
     _check_private(database.parent, directory=True)
     _check_private(database.parent / "raw", directory=True)
     _check_private(database)

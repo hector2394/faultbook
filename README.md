@@ -8,6 +8,8 @@ With a 20% miss limit, a judge that caught all 16 failures still has a 95% upper
 
 Pass a batch, a regular file and a reader to [`Project.import_file`](src/faultbook/ingest/project.py). The reader gets a read-only snapshot and yields [records](src/faultbook/ingest/records.py) one fragment at a time. The [synthetic example](scripts/stress_ingest.py) splits each execution across two fragments.
 
+Select the original file directly. Faultbook rejects a symbolic link at the filename and checks the parent directories before opening the file. If you have an expected SHA-256 digest, supply it as `Batch.file_fingerprint` to verify the bytes before parsing.
+
 Use one-based line numbers. Give each fragment on the same line a distinct JSON Pointer. Escape `~` as `~0` and `/` as `~1` inside a path segment. Use string keys in JSON objects, integers for nanosecond timestamps and booleans for truncation flags. A malformed record rejects the whole batch.
 
 Set `Batch(..., line_delimited=True)` when each line contains an independent document. If both imports declare this, faultbook compares remapped paths within each line. Otherwise it checks for related paths across the file to protect multiline evidence. Changing this setting triggers a fresh comparison. Earlier imports keep their existing reservations.
@@ -16,7 +18,9 @@ Set `Batch(..., line_delimited=True)` when each line contains an independent doc
 
 Each project stores `faultbook.db` and the original bytes in `raw/` under `~/faultbook/<project>/`. Set `FAULTBOOK_HOME` or pass `home=` to choose another workspace. Keep it private. The database and raw files contain reserved inputs.
 
-Use a workspace path owned by your account or the system. Faultbook checks the directory chain before creation and on later access. It rejects writable shared ancestors unless the sticky bit protects the entries, as in a system temporary directory. Project directories and database files must be owner-only. Database links are rejected.
+Use input and workspace directories owned by your account or the system. Faultbook rejects user-created links in these paths and shared writable parents unless the sticky bit protects their entries, as in a system temporary directory. Project directories and database files must be owner-only. Database links are rejected.
+
+Keep extended access grants off these paths. Faultbook checks for macOS access control entries that grant permissions and for Linux access or default ACLs. If a folder is shared, choose a private location. Faultbook leaves existing permissions unchanged.
 
 ### Replays and reservations
 
@@ -52,6 +56,8 @@ The test runner calls pytest and requires every collected case to pass once. For
 [CI](.github/workflows/ci.yml) runs the full Python suite on 3.12 and 3.15. Run `actionlint .github/workflows/ci.yml` to check workflow syntax locally. The `required` job checks both test runs, the package installs and the separate ADK results. A rerun can help diagnose a failure. The gate requires a first-attempt pass and rejects malformed job results. The Python suite checks coverage separately for a random sample and a fixed batch with ten failures.
 
 ### ADK example
+
+The example uses its own environment. Its [workspace helper](examples/adk-case-study/src/_workspace.py) links to the same standard-library file as the importer. Keep that link intact when checking out the repository. The isolated test runner copies the helper into its temporary project and rejects unexpected Python source links.
 
 Run `python3 scripts/check_adk.py` from the root. It copies only Python sources, tests and dependency files into a temporary directory, creates synthetic question sets, and syncs the example's own lockfile with Python 3.13. GitHub Actions also compares the shipped fixtures with those generated examples and fails if either file is missing or changed. Local checks leave existing question files untouched. The runner then runs Ruff, strict Pyright and pytest. With dependencies cached, run `UV_OFFLINE=1 PYRIGHT_PYTHON_IGNORE_WARNINGS=1 python3 scripts/check_adk.py` to keep setup offline too.
 

@@ -19,6 +19,7 @@ from google.adk.telemetry import ContentCapturingMode, TelemetryConfig
 from google.adk.version import __version__ as adk_version
 from google.genai import Client, types
 
+from _workspace import WorkspaceError
 from agent.builder import AGENT_NAME, build_agent, prompt_version
 from agent.tools import AnalystTools
 from batch.manifest import RunManifest
@@ -250,10 +251,13 @@ def main(
     args = parse_args(argv)
     if settings is None:
         settings = load_settings()
-    if args.command == "prepare":
-        prepare(settings)
-        return 0
-    return run(settings, args, model=model, clock=clock)
+    try:
+        if args.command == "prepare":
+            prepare(settings)
+            return 0
+        return run(settings, args, model=model, clock=clock)
+    except WorkspaceError as error:
+        raise SystemExit(str(error)) from None
 
 
 if __name__ == "__main__":
