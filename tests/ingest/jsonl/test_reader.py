@@ -249,6 +249,42 @@ def test_failure_retains_the_presence_of_a_null_response(outcome: dict[str, reco
     assert "/actual" not in absent.metadata and explicit.metadata == {"/actual": None}
 
 
+def _nested_batch() -> records.Batch:
+    template: dict[str, records.Json] = {"q": "q", "result": {"text": "a"}}
+    mapping = confirm_mapping(template, {**OPTIONS, "response": "/result/text"})
+    return replace(BATCH, mapping=mapping.to_dict())
+
+
+@pytest.mark.parametrize(
+    ("marker", "expected"),
+    [
+        ({"error": "failed"}, records.Outcome("error", "failed")),
+        ({"missing": True}, records.Outcome("missing")),
+    ],
+)
+def test_null_response_parent_preserves_explicit_failure(
+    marker: dict[str, records.Json], expected: records.Outcome
+) -> None:
+    raw = json.dumps({"q": "q", "result": None, **marker}).encode()
+    (row,) = read_jsonl([raw], _nested_batch())
+    assert row.outcome == expected
+    assert "/result/text" not in row.metadata
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"q":"q","result":null}',
+        b'{"q":"q","result":null,"error":false,"missing":false}',
+        b'{"q":"q","result":"invalid","error":"failed"}',
+        b'{"q":"q","result":[],"missing":true}',
+    ],
+)
+def test_invalid_nested_response_still_rejects_batch(raw: bytes) -> None:
+    with pytest.raises(JsonlError):
+        list(read_jsonl([raw], _nested_batch()))
+
+
 def test_route_before_applying_ordinary_decimal_checks() -> None:
     raw = b'{"resourceLogs":[{"scopeLogs":[]}],"extra":1e-400}\n'
     otlp, stream = inspect_stream(iter([raw]))

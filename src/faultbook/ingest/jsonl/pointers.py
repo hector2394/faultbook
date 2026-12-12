@@ -33,9 +33,17 @@ def _child(path: str, key: str) -> str:
     return path + "/" + key.replace("~", "~0").replace("/", "~1")
 
 
-def resolve(value: Json, pointer: str, *, parents: dict[str, str] | None = None) -> Json | Absent:
+def resolve(
+    value: Json,
+    pointer: str,
+    *,
+    parents: dict[str, str] | None = None,
+    allow_null_parent: bool = False,
+) -> Json | Absent:
     prefix = ""
     for key in tokens(pointer):
+        if value is None and allow_null_parent:
+            return ABSENT
         if parents is not None:
             if prefix:
                 parents[prefix] = kind(value)

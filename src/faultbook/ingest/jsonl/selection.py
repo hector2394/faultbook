@@ -34,7 +34,7 @@ def _outcome(values: dict[str, Json], paths: dict[str, str]) -> Outcome:
 
 def _resolve_mapped_field(row: dict[str, Json], path: str, mapping: FieldMapping) -> Json | Absent:
     parents: dict[str, str] = {}
-    value = resolve(row, path, parents=parents)
+    value = resolve(row, path, parents=parents, allow_null_parent=path == mapping.paths["response"])
     for pointer, container in parents.items():
         expected = mapping.schema.get(pointer)
         if expected and container not in expected:
