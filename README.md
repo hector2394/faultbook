@@ -85,7 +85,7 @@ The test runner calls pytest and requires every collected case to pass once. For
 
 The internal [OTLP reader](src/faultbook/ingest/otlp/reader.py) reads span and log exports without ADK. Group fragments by source and trace across both files before [summarizing a trace](src/faultbook/ingest/otlp/summary.py). Matching span IDs link logs to calls. The summary counts each call once and flags disagreements.
 
-If both a span header and a custom attribute named `status` disagree, the summary lists their values under `status` and `attributes.status`. The same rule applies to other headers and tool outcomes. The reader repeats the `attributes.` prefix until the key is unused.
+If both a span header and a custom attribute named `status` disagree, the summary lists their values under `status` and `attributes.status`. The same rule applies to other headers and tool outcomes. The summary repeats the `attributes.` prefix until the key is unused.
 
 The adapter keeps original messages, tool arguments, results and metadata for local storage. Exports can contain personal data or secrets. Check the contents before importing or sharing them.
 
