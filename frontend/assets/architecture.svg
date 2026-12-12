@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 402" width="1000" height="402"
+     font-family="Manrope, 'Helvetica Neue', Arial, sans-serif" role="img"
+     aria-label="Only the Review screen reads practice decisions. The judge report and Overview read precomputed study figures.">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#004372"/>
+    </marker>
+    <marker id="ah-soft" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#004372" fill-opacity="0.45"/>
+    </marker>
+    <style>
+      .title  { font-family:'Inter Tight','Helvetica Neue',Arial,sans-serif; font-size:26px; font-weight:500; fill:#021A31; }
+      .lane   { font-family:Manrope,'Helvetica Neue',Arial,sans-serif; font-size:12.5px; font-weight:500; letter-spacing:0.13em; fill:#0A80F6; }
+      .layer  { font-family:'Inter Tight','Helvetica Neue',Arial,sans-serif; font-size:15px; font-weight:500; fill:#021A31; }
+      .name   { font-family:'Inter Tight','Helvetica Neue',Arial,sans-serif; font-size:14px; font-weight:500; fill:#021A31; }
+      .part   { font-family:Manrope,'Helvetica Neue',Arial,sans-serif; font-size:12.5px; font-weight:400; fill:#004372; }
+      .edge   { font-family:Manrope,'Helvetica Neue',Arial,sans-serif; font-size:12.5px; font-weight:500; fill:#004372; opacity:0.9; }
+      .on-dark{ fill:#F5F5F5; }
+      .ground { fill:#F5F5F5; }
+      .lanebox{ fill:#ECF7FF; stroke:#B6D9FC; stroke-width:1.2; }
+      .card   { fill:#F5F5F5; stroke:#B6D9FC; stroke-width:1.2; }
+      .card-a { fill:#F5F5F5; stroke:#0A80F6; stroke-width:1.6; }
+      .layerbox{ fill:#F5F5F5; stroke:#B6D9FC; stroke-width:1.2; }
+      .chip   { fill:#ECF7FF; stroke:#B6D9FC; stroke-width:1; }
+      .dark   { fill:#021A31; }
+      .future { fill:none; stroke:#004372; stroke-width:1.3; stroke-opacity:0.4; stroke-dasharray:7 5; }
+      .futurebox { fill:none; stroke:#B6D9FC; stroke-width:1.2; stroke-dasharray:7 5; }
+      .line   { fill:none; stroke:#004372; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; marker-end:url(#ah); }
+      .line-soft { fill:none; stroke:#004372; stroke-opacity:0.45; stroke-width:1.3; stroke-dasharray:6 4; stroke-linecap:round; stroke-linejoin:round; marker-end:url(#ah-soft); }
+    </style>
+  </defs>
+  <rect class="ground" x="0" y="0" width="1000" height="402"/>
+
+  <text class="title" x="40" y="52">Evidence and study results in faultbook</text>
+  <g>
+    <rect class="lanebox" x="40" y="82" width="246" height="280" rx="12"/>
+    <text class="lane" x="60" y="112">LOCAL INPUTS</text>
+    <rect class="card" x="60" y="132" width="206" height="52" rx="8"/>
+    <text class="name" x="163" y="163" text-anchor="middle">Practice history</text>
+    <rect class="card" x="60" y="210" width="206" height="52" rx="8"/>
+    <text class="name" x="163" y="241" text-anchor="middle">Example executions</text>
+    <rect class="card" x="60" y="288" width="206" height="52" rx="8"/>
+    <text class="name" x="163" y="319" text-anchor="middle">Study aggregates</text>
+  </g>
+  <g>
+    <rect class="lanebox" x="374" y="82" width="252" height="280" rx="12"/>
+    <text class="lane" x="394" y="112">COMPONENTS</text>
+    <rect class="card" x="394" y="132" width="212" height="52" rx="8"/>
+    <text class="name" x="500" y="163" text-anchor="middle">Label panel</text>
+    <rect class="card-a" x="394" y="210" width="212" height="52" rx="8"/>
+    <text class="name" x="500" y="241" text-anchor="middle">Transcript and tool details</text>
+    <rect class="card" x="394" y="288" width="212" height="52" rx="8"/>
+    <text class="name" x="500" y="319" text-anchor="middle">Interval plot</text>
+  </g>
+  <g>
+    <rect class="lanebox" x="714" y="82" width="246" height="280" rx="12"/>
+    <text class="lane" x="734" y="112">SCREENS</text>
+    <rect class="card" x="734" y="132" width="206" height="52" rx="8"/>
+    <text class="name" x="837" y="163" text-anchor="middle">Review</text>
+    <rect class="card" x="734" y="210" width="206" height="52" rx="8"/>
+    <text class="name" x="837" y="241" text-anchor="middle">Judge report</text>
+    <rect class="card" x="734" y="288" width="206" height="52" rx="8"/>
+    <text class="name" x="837" y="319" text-anchor="middle">Overview</text>
+  </g>
+  <g>
+    <path class="line" d="M266,158 H390"/>
+    <text class="edge" x="330" y="146" text-anchor="middle">decisions</text>
+    <path class="line" d="M266,236 H390"/>
+    <text class="edge" x="330" y="224" text-anchor="middle">trace</text>
+    <path class="line" d="M266,314 H390"/>
+    <text class="edge" x="330" y="302" text-anchor="middle">rates</text>
+    <path class="line" d="M606,158 H730"/>
+    <path class="line" d="M606,236 H660 V174 H730"/>
+    <path class="line" d="M606,314 H730"/>
+    <path class="line" d="M606,302 H690 V248 H730"/>
+    <path class="line" d="M266,246 H344 V275 H676 V224 H730"/>
+    <text class="edge" x="699" y="212" text-anchor="middle">preview</text>
+  </g>
+</svg>

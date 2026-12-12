@@ -1,0 +1,158 @@
+@import 'tailwindcss';
+@import './layout/shell.css';
+@import './reports/reports.css';
+
+@theme inline {
+  --font-sans: 'Geist Variable', sans-serif;
+  --font-mono: 'Geist Mono Variable', monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-secondary: var(--secondary);
+  --color-body: var(--body);
+  --color-muted: var(--muted);
+  --color-panel: var(--panel);
+  --color-hover: var(--hover);
+  --color-track: var(--track);
+  --color-emphasis: var(--emphasis);
+  --color-accent: var(--accent);
+  --color-active: var(--active);
+  --color-link: var(--link);
+  --color-plot: var(--plot);
+  --color-primary: #3455d5;
+  --color-primary-hover: #2645ba;
+  --color-destructive: #ba293d;
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+}
+
+:root {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+  }
+}
+:root {
+  --background: light-dark(#fff, #161920);
+  --foreground: light-dark(#181e2a, #f1f3f9);
+  --body: light-dark(#384354, #d0d5e0);
+  --secondary: light-dark(#5e687b, #abb5c8);
+  --muted: light-dark(#f7f8fb, #1d212a);
+  --panel: light-dark(#fbfcfe, #191d25);
+  --hover: light-dark(#edeff5, #2a303d);
+  --border: light-dark(#dfe3eb, #343a47);
+  --track: light-dark(#dee4ee, #3c4658);
+  --emphasis: light-dark(#afbfef, #4a5994);
+  --accent: light-dark(#e9eeff, #25345a);
+  --active: light-dark(#dae3ff, #334374);
+  --link: light-dark(#2e4fc9, #a2b9ff);
+  --plot: light-dark(#4266dc, #8eaaff);
+  --success: light-dark(#087147, #7de1b8);
+  --danger: light-dark(#b6253b, #ff9fab);
+  --warning: light-dark(#925307, #ffce81);
+  --good-bg: light-dark(#e0f6ec, #143d34);
+  --bad-bg: light-dark(#ffe9eb, #452630);
+  --warn-bg: light-dark(#fff1d6, #412f19);
+  --dot: light-dark(#dce1ed, #343949);
+}
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    min-width: 320px;
+    background: var(--background);
+    color: var(--foreground);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled),
+  summary,
+  [role='menuitemradio'] {
+    cursor: pointer;
+  }
+  h1 {
+    font-size: 28px;
+    line-height: 1.25;
+    font-weight: 640;
+    letter-spacing: -0.9px;
+  }
+  h2,
+  [role='dialog'] h2 {
+    font-size: 17px;
+    font-weight: 610;
+    line-height: 1.35;
+    letter-spacing: -0.35px;
+  }
+  h3 {
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.1px;
+  }
+  kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--background);
+    color: var(--secondary);
+    font-size: 11px;
+    font-weight: 450;
+    padding-inline: 4px;
+    min-width: 18px;
+    height: 19px;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 3px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      transition-duration: 0s !important;
+    }
+  }
+}
+
+@layer components {
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 540;
+    line-height: 16px;
+    letter-spacing: 0;
+  }
+  .badge svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 2.2;
+  }
+  .good {
+    background: var(--good-bg);
+    color: var(--success);
+  }
+  .bad {
+    background: var(--bad-bg);
+    color: var(--danger);
+  }
+  .warn {
+    background: var(--warn-bg);
+    color: var(--warning);
+  }
+}

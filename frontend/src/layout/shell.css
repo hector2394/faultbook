@@ -1,0 +1,60 @@
+@layer components {
+  .nav-link {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 37px;
+    padding: 6px 12px;
+    border-radius: 7px;
+    color: var(--body);
+    font-weight: 480;
+  }
+  .nav-link:hover {
+    background: var(--hover);
+  }
+  .nav-active,
+  .nav-active:hover {
+    color: var(--link);
+    background-color: var(--accent);
+    font-weight: 580;
+  }
+  .mode-link {
+    font-size: 13px;
+    padding-left: 16px;
+    gap: 13px;
+    min-height: 34px;
+  }
+  .mode-active {
+    color: var(--link);
+    font-weight: 560;
+  }
+  .mode-active span {
+    background: currentColor;
+  }
+  .page {
+    max-width: 1192px;
+    margin-inline: auto;
+    padding: 32px clamp(28px, 3.5vw, 56px) 48px;
+  }
+  @media (min-width: 1024px) {
+    .review-frame {
+      display: flex;
+      flex-direction: column;
+      height: calc(100dvh - 56px);
+    }
+    .review-grid {
+      display: grid;
+      flex: 1;
+      min-height: 0;
+      grid-template-columns: minmax(0, 1fr) max(32%, 348px);
+    }
+    .review-grid > :focus-visible {
+      outline-offset: -3px;
+    }
+  }
+  @media (max-width: 639px) {
+    .page {
+      padding: 24px 16px 40px;
+    }
+  }
+}

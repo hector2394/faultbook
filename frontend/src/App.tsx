@@ -1,0 +1,180 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronRight, FlaskConical, Menu, PanelLeft, Search } from 'lucide-react'
+import { Button } from './components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './components/ui/dialog'
+import { Commands, Shortcuts } from './layout/Commands'
+import { canUseShortcut } from './layout/keys'
+import { getRoute, href } from './layout/navigation'
+import { Sidebar } from './layout/Sidebar'
+import { ThemeMenu } from './layout/ThemeMenu'
+import { Overview } from './reports/Overview'
+import { ReportPage } from './reports/ReportPage'
+import { ReviewPage } from './review/ReviewPage'
+import { usePractice } from './review/usePractice'
+import type { Sample } from './model'
+
+const titles = { judges: 'Judge report', overview: 'Overview', review: 'Review' }
+type Overlay = 'Navigation' | 'Shortcuts' | 'Commands'
+
+export function App({ sample }: { sample: Sample }) {
+  const [hash, setHash] = useState(window.location.hash)
+  const [collapsed, setCollapsed] = useState(false)
+  const [overlay, setOverlay] = useState<Overlay | null>(null)
+  const main = useRef<HTMLElement>(null)
+  const returnTo = useRef<HTMLElement | null>(null)
+  const route = getRoute(sample, hash)
+  const { page, report } = route
+  const practice = usePractice(sample.practice)
+
+  function open(name: Overlay) {
+    if (!overlay && document.activeElement instanceof HTMLElement)
+      returnTo.current = document.activeElement
+    setOverlay(name)
+  }
+  useEffect(() => {
+    function onRoute() {
+      setHash(window.location.hash)
+      window.scrollTo(0, 0)
+      main.current?.focus({ preventScroll: true })
+    }
+    window.addEventListener('hashchange', onRoute)
+    return () => window.removeEventListener('hashchange', onRoute)
+  }, [])
+
+  useEffect(() => {
+    document.title = `${titles[page]} · ${report.name} · faultbook`
+    function onKey(event: KeyboardEvent) {
+      if (!canUseShortcut(event)) return
+      if (event.ctrlKey || event.metaKey) {
+        if (event.key.toLowerCase() !== 'k') return
+        open('Commands')
+      } else if (event.key === '?') open('Shortcuts')
+      else {
+        const mode = sample.reports[Number(event.key) - 1]
+        if (!mode) return
+        window.location.hash = href(page, mode.id, page === 'review' ? mode.exampleId : undefined)
+      }
+      event.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const sidebar = (
+    <Sidebar
+      sample={sample}
+      route={route}
+      close={() => setOverlay(null)}
+      showKeys={() => open('Shortcuts')}
+    />
+  )
+  return (
+    <div className="min-h-dvh lg:flex">
+      <a
+        className="sr-only z-50 bg-background p-3 focus:not-sr-only focus:absolute"
+        href="#content"
+        onClick={(event) => {
+          event.preventDefault()
+          main.current?.focus()
+        }}
+      >
+        Skip to content
+      </a>
+      {!collapsed && (
+        <aside className="sticky top-0 hidden h-dvh w-[222px] shrink-0 border-r lg:block">
+          {sidebar}
+        </aside>
+      )}
+      <div className="min-w-0 flex-1">
+        <header className="flex h-14 items-center justify-between gap-2 border-b px-3 sm:px-6">
+          <div className="flex items-center gap-2.5 text-[13px]">
+            <Button
+              className="hidden lg:inline-flex"
+              variant="ghost"
+              size="icon"
+              aria-label="Toggle sidebar"
+              aria-expanded={!collapsed}
+              onClick={() => setCollapsed(!collapsed)}
+            >
+              <PanelLeft className="size-[17px]" />
+            </Button>
+            <Button
+              className="lg:hidden"
+              variant="ghost"
+              size="icon"
+              aria-label="Open navigation"
+              onClick={() => open('Navigation')}
+            >
+              <Menu />
+            </Button>
+            <span className="mr-1 hidden h-4 border-r sm:block" />
+            {page === 'judges' && (
+              <>
+                <span className="hidden text-secondary sm:block">Judges</span>
+                <ChevronRight className="hidden size-3.5 text-secondary sm:block" />
+              </>
+            )}
+            <span className="font-medium">{titles[page]}</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="mr-1 flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-xs font-medium text-secondary sm:mr-3">
+              <FlaskConical className="size-3.5" />
+              Fictional data
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Search reports and traces"
+              title="Commands (⌘K)"
+              onClick={() => open('Commands')}
+            >
+              <Search className="size-[17px]" />
+            </Button>
+            <ThemeMenu />
+          </div>
+        </header>
+        <main id="content" className="outline-none" ref={main} tabIndex={-1}>
+          {route.page === 'judges' && (
+            <ReportPage key={report.id} report={report} example={route.example} />
+          )}
+          {route.page === 'overview' && <Overview sample={sample} report={report} />}
+          {route.page === 'review' && (
+            <ReviewPage key={hash} route={route} sample={sample} practice={practice} />
+          )}
+        </main>
+      </div>
+      <Dialog
+        open={overlay !== null}
+        onOpenChange={(shown) => {
+          if (!shown) setOverlay(null)
+        }}
+      >
+        <DialogContent
+          className={
+            overlay === 'Navigation'
+              ? 'inset-y-0 left-0 right-auto m-0 max-h-none w-64 translate-y-0 rounded-none bg-muted p-0'
+              : ''
+          }
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            returnTo.current?.focus()
+          }}
+        >
+          <DialogTitle className={overlay === 'Navigation' ? 'sr-only' : undefined}>
+            {overlay}
+          </DialogTitle>
+          <DialogDescription
+            className={overlay !== 'Shortcuts' ? 'sr-only' : 'mt-2 text-[13px] text-secondary'}
+          >
+            {overlay === 'Shortcuts'
+              ? 'Label shortcuts work in Practice. Single keys pause while you type.'
+              : 'Navigate the sample project.'}
+          </DialogDescription>
+          {overlay === 'Shortcuts' && <Shortcuts />}
+          {overlay === 'Commands' && <Commands report={report} sample={sample} />}
+          {overlay === 'Navigation' && sidebar}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
