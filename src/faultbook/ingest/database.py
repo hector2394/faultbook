@@ -6,7 +6,8 @@ from contextlib import closing, contextmanager
 from importlib.resources import files
 from pathlib import Path
 
-from faultbook._workspace import check_access_list, ensure_workspace
+from faultbook._workspace import NON_OWNER_ACCESS, check_access_list, ensure_workspace
+from faultbook.ingest.config import resolve_default_home
 from faultbook.ingest.remapping import remap_groups_v3
 
 MIGRATIONS = (
@@ -15,10 +16,13 @@ MIGRATIONS = (
     "003_protection.sql",
     "004_line_scope.sql",
     "005_partial_errors.sql",
+    "006_resolutions.sql",
 )
 
 
-def prepare_project(name: str, home: Path) -> Path:
+def prepare_project(name: str, home: Path | None) -> Path:
+    if home is None:
+        home = resolve_default_home()
     if name in ("", ".", "..") or "/" in name or "\\" in name:
         raise ValueError("Expected a single project name")
     home = ensure_workspace(home, create=True)
@@ -44,7 +48,7 @@ def _check_private(path: Path, *, directory: bool = False) -> None:
         if directory
         else (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
     )
-    if not valid_type or info.st_uid != os.getuid() or info.st_mode & 0o077:
+    if not valid_type or info.st_uid != os.getuid() or info.st_mode & NON_OWNER_ACCESS:
         raise ValueError("Expected private project storage")
     check_access_list(path)
 

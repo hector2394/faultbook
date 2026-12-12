@@ -59,7 +59,7 @@ def test_private_project_paths_and_reopen(
     assert Project("two").development_ids() == ()
     assert Project("one", home=tmp_path).development_ids() == ()
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (5,)
+        assert db.execute("PRAGMA user_version").fetchone() == (6,)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert db.execute(
             """SELECT source, filename, file_fingerprint, adapter, mapping, mapping_fingerprint,
@@ -106,7 +106,10 @@ def test_upgrade_preserves_reservation_and_selection(tmp_path: Path) -> None:
         Project("old", home=tmp_path)
 
 
-def test_upgrade_reclassifies_partial_errors_without_rewriting_history(tmp_path: Path) -> None:
+@pytest.mark.parametrize("reverse", [True, False])
+def test_upgrade_reclassifies_partial_errors_without_rewriting_history(
+    tmp_path: Path, reverse: bool
+) -> None:
     directory = tmp_path / "existing"
     directory.mkdir(mode=0o700)
     database = directory / "faultbook.db"
@@ -136,6 +139,11 @@ def test_upgrade_reclassifies_partial_errors_without_rewriting_history(tmp_path:
             PRAGMA user_version = 4;
         """)
         assert db.execute("SELECT conflicting FROM item_state").fetchone() == (1,)
+        if reverse:
+            db.execute("UPDATE facts SET first_batch = 3 - first_batch")
+            db.execute("UPDATE contributions SET fragment_id = 3 - fragment_id")
+            db.commit()
+        assert db.execute("SELECT revision FROM item_state").fetchone() == (2,)
         before = db.execute("SELECT * FROM facts ORDER BY id").fetchall()
     project = Project("existing", home=tmp_path)
     item = project.read(1)

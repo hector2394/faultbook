@@ -28,11 +28,13 @@ Use the same source name across exports. Renaming a file has no effect. If a rep
 
 An error can arrive before its detail. A later matching error with a detail enriches the execution or step. Receiving the shorter version last leaves the result unchanged. Explicit nulls count as supplied details. Different supplied details or truncation flags remain conflicts. Opening a project upgrades the SQLite views automatically and keeps the original observations and their file links.
 
+Each new fact advances the evidence revision, even when it leaves the import result unchanged. To resolve a conflicting development field, pass one of the returned facts to `project.resolve(item.id, item.revision, fact, reason)`. Read the item again for the selected facts and reasons in `item.resolutions`. All original observations remain in `item.facts`. A new fact reopens the item's conflicts and preserves the earlier decisions in SQLite. Restricted items and stale revisions cannot be resolved this way.
+
 If a reader fails or you interrupt an import, retry the whole file. Faultbook validates the batch and syncs the raw file and its directory before SQLite commits. If the last step fails, the next attempt checks and reuses the saved copy.
 
 A rerun gets its own evidence and shares its input group's reservation. Without an input ID, faultbook compares the full input, including context. Without an execution ID, it stores each row separately.
 
-If two anonymous rows in the first file have identical input but different input IDs, both count as `new` and `unresolved`. A possible match from another file or an earlier mapping stays out of `new` pending confirmation. Moving the same row to another JSON Pointer keeps both observations for review. A newly included independent line can still count as new. A distinct execution ID still counts as a new run.
+If two anonymous rows in the first file have identical input but different input IDs, both count as `new` and `unresolved`. A possible match from another file or an earlier mapping stays out of `new` pending confirmation. Moving the same row to another JSON Pointer keeps both observations for review. A newly included independent line can still count as new. Adding or replacing an execution ID on a possible remap of the same source bytes also needs confirmation. A distinct execution in a different export still counts as new.
 
 The summary reports new, unchanged, enriched, conflicting and unresolved counts for development items only. These counts can overlap. For example, a new run without an input ID still needs review. Reserved items contribute only to the restricted count. The replay flag describes the file and mapping.
 

@@ -11,6 +11,11 @@ from time import perf_counter
 from faultbook.ingest.project import Project
 from faultbook.ingest.records import Batch, Location, Outcome, Record, Step
 
+RUNS_PER_INPUT = 2
+OUTCOME_CYCLE = 20
+ERROR_INDEX = 1
+EMPTY_INDEX = 2
+
 
 def _write(path: Path, count: int) -> None:
     with path.open("wb") as stream:
@@ -22,7 +27,7 @@ def _write(path: Path, count: int) -> None:
 def _read(path: Path) -> Iterator[Record]:
     with path.open("rb") as stream:
         for index, line in enumerate(stream):
-            question = index // 2
+            question = index // RUNS_PER_INPUT
             tool = Step("tool", parent_id="root", outcome=Outcome("response", line.decode()))
             yield Record(
                 Location(index + 1, "/steps"),
@@ -31,13 +36,13 @@ def _read(path: Path) -> Iterator[Record]:
                 f"Question {question}?",
                 steps=(Step("root"), Step("model"), tool, Step("finish")),
             )
-            match index % 20:
-                case 1:
-                    answer = Outcome("error", "timeout")
-                case 2:
-                    answer = Outcome("response", [])
-                case _:
-                    answer = Outcome("response", "ok")
+            position = index % OUTCOME_CYCLE
+            if position == ERROR_INDEX:
+                answer = Outcome("error", "timeout")
+            elif position == EMPTY_INDEX:
+                answer = Outcome("response", [])
+            else:
+                answer = Outcome("response", "ok")
             yield Record(Location(index + 1, "/result"), index, outcome=answer)
 
 
@@ -59,7 +64,7 @@ def run(count: int) -> None:
             assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
             groups = db.execute("SELECT count(*) FROM input_groups").fetchone()
-            assert groups == ((count + 1) // 2,)
+            assert groups == ((count + RUNS_PER_INPUT - 1) // RUNS_PER_INPUT,)
             assert db.execute("SELECT count(*) FROM fragments").fetchone() == (count * 2,)
             counts = dict(
                 db.execute(
@@ -67,9 +72,9 @@ def run(count: int) -> None:
                        WHERE field = '["outcome"]' GROUP BY value"""
                 )
             )
-            cycles, remainder = divmod(count, 20)
-            errors = cycles + (remainder >= 2)
-            empty = cycles + (remainder >= 3)
+            cycles, remainder = divmod(count, OUTCOME_CYCLE)
+            errors = cycles + (remainder > ERROR_INDEX)
+            empty = cycles + (remainder > EMPTY_INDEX)
             assert Counter(counts) == Counter(
                 {
                     '{"state":"error","truncated":false,"value":"timeout"}': errors,
