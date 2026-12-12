@@ -2,11 +2,12 @@
 
 import sqlite3
 from collections import defaultdict
-from collections.abc import Iterator
-from typing import NamedTuple
+from collections.abc import Collection, Iterator
+from dataclasses import dataclass
 
 
-class Fragment(NamedTuple):
+@dataclass(frozen=True, slots=True)
+class Fragment:
     line: int
     pointer: str
     item_id: int
@@ -68,16 +69,24 @@ def _match_v3(before: Locations, after: Locations) -> Iterator[set[int]]:
     # A local child match cannot rule out a reserved parent on another line.
     placed = _relatives(set(before), after) | _relatives(set(after), before)
     if not changed <= placed:
-        if len({fragment.item_id for fragment in locations}) > 1:
+        if _has_multiple_items(locations):
             yield set(locations.values())
         return
     for branch in _branches(_relatives(changed, locations)):
-        if len({fragment.item_id for fragment in branch}) > 1:
+        if _has_multiple_items(branch):
             yield {locations[key] for key in branch}
 
 
+def _has_multiple_items(fragments: Collection[Fragment]) -> bool:
+    return len({fragment.item_id for fragment in fragments}) > 1
+
+
+def _collect_anchors(fragments: set[Fragment]) -> set[Anchor]:
+    return {_anchor(key.line, key.pointer) for key in fragments}
+
+
 def _branches(related: set[Fragment]) -> Iterator[set[Fragment]]:
-    paths = {_anchor(key.line, key.pointer) for key in related}
+    paths = _collect_anchors(related)
     branches: dict[Anchor, set[Fragment]] = defaultdict(set)
     for key in related:
         for parent in _ancestors(key.line, key.pointer):
@@ -98,7 +107,7 @@ def _locations(db: sqlite3.Connection, batch: int) -> Locations:
 
 
 def _relatives(changes: set[Fragment], locations: Locations) -> set[Fragment]:
-    paths = {_anchor(key.line, key.pointer) for key in changes}
+    paths = _collect_anchors(changes)
     parents = {parent for key in changes for parent in _ancestors(key.line, key.pointer)}
     return {
         key
