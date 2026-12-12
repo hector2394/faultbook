@@ -47,7 +47,7 @@ def import_file(directory: Path, batch: Batch, path: Path, read: Reader) -> Summ
                     _stage(db, batch_id, batch.source, digest, _records(read, snapshot))
                     for groups in remap_groups(db, batch_id, line_delimited=batch.line_delimited):
                         policy.protect_matches(db, groups)
-                    identity.flag_anonymous_matches(db, batch_id)
+                identity.flag_anonymous_matches(db, batch_id, replay=replay)
                 policy.record_import(db, batch_id, batch)
                 summary = _summary(db, batch_id, replay)
                 _publish(snapshot, raw / digest)
@@ -198,7 +198,8 @@ def _summary(db: sqlite3.Connection, batch: int, replay: bool) -> Summary:
                         WHEN ? OR revision < ? THEN 'unchanged'
                         WHEN conflicting THEN 'conflicting'
                         WHEN created < ? THEN 'enriched'
-                        WHEN execution_id IS NULL AND ambiguous THEN 'pending'
+                        WHEN execution_id IS NULL
+                             AND group_id IN (SELECT group_id FROM anonymous_matches) THEN 'pending'
                         ELSE 'new' END AS status,
                    CASE WHEN split = 'development'
                         THEN provisional OR ambiguous OR conflicting END AS unresolved

@@ -24,7 +24,9 @@ Use the same source name across exports. Renaming a file has no effect. If a rep
 
 If a reader fails or you interrupt an import, retry the whole file. Faultbook validates the batch and syncs the raw file and its directory before SQLite commits. If the last step fails, the next attempt checks and reuses the saved copy.
 
-A rerun gets its own evidence and shares its input group's reservation. Without an input ID, faultbook compares the full input, including context. Without an execution ID, it stores each row separately. If an anonymous row could match an earlier execution, the summary counts it as `unresolved` and leaves it out of `new` pending confirmation. A distinct execution ID still counts as a new run.
+A rerun gets its own evidence and shares its input group's reservation. Without an input ID, faultbook compares the full input, including context. Without an execution ID, it stores each row separately.
+
+If two anonymous rows in the first file have identical input but different input IDs, both count as `new` and `unresolved`. If an anonymous row could match an execution from another file, it counts as `unresolved` and stays out of `new` pending confirmation. A distinct execution ID still counts as a new run.
 
 The summary reports new, unchanged, enriched, conflicting and unresolved counts for development items only. These counts can overlap. For example, a new run without an input ID still needs review. Reserved items contribute only to the restricted count. The replay flag describes the file and mapping.
 

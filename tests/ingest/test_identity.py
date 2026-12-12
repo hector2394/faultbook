@@ -111,6 +111,43 @@ def test_possible_anonymous_replay_keeps_evidence_without_counting_a_run(
     assert replay.unresolved == 1
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_ambiguous_input_ids_in_one_file_still_count_both_anonymous_rows(
+    project: Project, source: Path, reverse: bool
+) -> None:
+    batch = replace(BATCH, line_delimited=True)
+    keys = ("two", "one") if reverse else ("one", "two")
+    rows = [
+        replace(ROW, location=Location(i), execution_id=None, input_id=key)
+        for i, key in enumerate(keys, 1)
+    ]
+    first = project.import_file(batch, source, lambda _: rows)
+    assert first.new == first.unresolved == 2
+    left, right = _items(project)
+    assert left.id != right.id and left.group_id == right.group_id
+    assert left.ambiguous and right.ambiguous
+    remap = project.import_file(replace(batch, mapping="other"), source, lambda _: rows)
+    assert remap.new == 0 and remap.unchanged == remap.unresolved == 2
+    source.write_bytes(b"second file")
+    overlap = project.import_file(batch, source, lambda _: rows)
+    assert overlap.new == 0 and overlap.unresolved == 2
+    assert len(project.development_ids()) == 4
+
+
+def test_only_cross_file_matches_are_pending_in_a_mixed_anonymous_batch(
+    project: Project, source: Path
+) -> None:
+    known = replace(ROW, execution_id=None)
+    project.import_file(BATCH, source, lambda _: [known])
+    source.write_bytes(b"mixed file")
+    fresh = replace(known, location=Location(2), input_id="different", input="first value")
+    conflict = replace(fresh, location=Location(3), input="second value")
+    result = project.import_file(BATCH, source, lambda _: [known, fresh, conflict])
+    assert result.new == 2 and result.unresolved == 3
+    assert len(project.development_ids()) == 4
+    assert all(item.ambiguous for item in _items(project))
+
+
 def test_identified_rerun_still_counts_in_group_with_anonymous_match(
     project: Project, source: Path
 ) -> None:
