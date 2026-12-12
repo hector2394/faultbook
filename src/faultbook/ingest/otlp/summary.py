@@ -2,6 +2,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
+from itertools import chain
 from typing import Literal
 
 from faultbook.ingest.otlp.genai import (
@@ -11,13 +12,15 @@ from faultbook.ingest.otlp.genai import (
     INPUT_TOKENS,
     MODEL_FIELDS,
     OUTPUT_TOKENS,
+    TOOL_FIELDS,
     Operation,
+    complete_messages,
     observed,
     operation,
     tool_result,
 )
 from faultbook.ingest.otlp.reader import Fragment
-from faultbook.ingest.otlp.values import INPUT, OUTPUT, Fields, Value, canonical
+from faultbook.ingest.otlp.values import INPUT, OUTPUT, RESULT, Fields, Value, canonical
 
 MAX_TRACE_BYTES = 64 * 1024**2
 MAX_TRACE_FRAGMENTS = 50_000
@@ -71,60 +74,87 @@ def _agreed_value[T: (int, str)](
     return next(iter(choices), None)
 
 
-def _combine(spans: list[Fragment], logs: list[Fragment]) -> SpanEvidence:
-    variants: dict[str, dict[str, Value]] = defaultdict(dict)
-    for span in spans:
-        for key, value in span.attributes.items():
-            if observed(span.attributes, key):
-                variants[key][canonical(value)] = value
-    kinds: set[Operation] = {operation(span) for span in spans}
-    kinds.discard("span")
-    kind: Operation = next(iter(kinds)) if len(kinds) == 1 else "span"
-    on_span = set(variants)
-    preferred: Fields = {}
-    if kind == "model":
-        for key in (INPUT, OUTPUT):
-            if key in variants and len(variants[key]) == 1:
-                preferred[key] = next(iter(variants[key].values()))
-        for log in logs:
-            for key in MODEL_FIELDS:
-                if observed(log.attributes, key):
-                    value = log.attributes[key]
-                    variants[key].setdefault(canonical(value), value)
+type Variants = dict[str, dict[str, Value]]
 
+
+def _variants(rows: Iterable[Fragment], keys: tuple[str, ...] | None = None) -> Variants:
+    variants: Variants = defaultdict(dict)
+    for row in rows:
+        for key in row.attributes if keys is None else keys:
+            if observed(row.attributes, key):
+                value = row.attributes[key]
+                variants[key][canonical(value)] = value
+    return variants
+
+
+def _preferred_messages(spans: Variants, logs: Variants) -> Fields:
+    preferred: Fields = {}
+    for key in (INPUT, OUTPUT):
+        for source in (spans, logs):
+            messages = [v for v in source.get(key, {}).values() if complete_messages(v)]
+            if messages:
+                if len(messages) == 1:
+                    preferred[key] = messages[0]
+                break
+    return preferred
+
+
+def _resolve(spans: Variants, logs: Variants) -> tuple[Fields, dict[str, tuple[Value, ...]]]:
     fields: Fields = {}
     conflicts: dict[str, tuple[Value, ...]] = {}
-    for key, choices in variants.items():
+    for key in sorted(spans.keys() | logs.keys()):
+        choices = logs.get(key, {}) | spans.get(key, {})
         if len(choices) == 1:
             fields[key] = next(iter(choices.values()))
         else:
             conflicts[key] = tuple(choices[k] for k in sorted(choices))
-    status = _agreed_value("status", (s.status for s in spans), conflicts)
-    if kind == "model":
-        for key in (INPUT, OUTPUT):
-            if key in fields and key not in on_span:
-                preferred[key] = fields[key]
+    return fields, conflicts
+
+
+def _tool_flags(
+    rows: Iterable[Fragment],
+    result_from_logs: bool,
+    conflicts: dict[str, tuple[Value, ...]],
+) -> frozenset[str]:
     flags: set[str] = set()
+    states: set[str] = set()
+    for row in rows:
+        state, observed_flags = tool_result(row)
+        flags.update(observed_flags)
+        if state is not None:
+            states.add(state)
+    if result_from_logs:
+        flags.discard("missing")
+        states.discard("missing")
+    if len(states) > 1:
+        conflicts["outcome.state"] = tuple(sorted(states))
+    return frozenset(flags)
+
+
+def _combine(spans: list[Fragment], logs: list[Fragment]) -> SpanEvidence:
+    kinds: set[Operation] = {operation(span) for span in spans}
+    kinds.discard("span")
+    kind: Operation = next(iter(kinds)) if len(kinds) == 1 else "span"
+    on_span = _variants(spans)
+    log_keys = MODEL_FIELDS if kind == "model" else TOOL_FIELDS if kind == "tool" else ()
+    linked = _variants(logs, log_keys)
+    fields, conflicts = _resolve(on_span, linked)
+    flags: frozenset[str] = frozenset()
     if kind == "tool":
-        states: set[str] = set()
-        for span in spans:
-            state, observed_flags = tool_result(span)
-            flags.update(observed_flags)
-            if state is not None:
-                states.add(state)
-        if len(states) > 1:
-            conflicts["outcome.state"] = tuple(sorted(states))
+        flags = _tool_flags(
+            chain(spans, logs), RESULT in linked and RESULT not in on_span, conflicts
+        )
     return SpanEvidence(
         span_id=spans[0].span_id,
         operation=kind,
         fields=fields,
         conflicts=conflicts,
-        from_logs=frozenset(fields.keys() - on_span),
-        preferred_messages=preferred,
-        tool_flags=frozenset(flags),
+        from_logs=frozenset(fields.keys() - on_span.keys()),
+        preferred_messages=_preferred_messages(on_span, linked) if kind == "model" else {},
+        tool_flags=flags,
         start_ns=_agreed_value("startTimeUnixNano", (s.start_ns for s in spans), conflicts),
         end_ns=_agreed_value("endTimeUnixNano", (s.end_ns for s in spans), conflicts),
-        status=status,
+        status=_agreed_value("status", (s.status for s in spans), conflicts),
         name=_agreed_value("name", (s.name for s in spans), conflicts),
         parent_id=_agreed_value("parentSpanId", (s.parent_id for s in spans), conflicts),
     )

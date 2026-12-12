@@ -16,7 +16,7 @@ from faultbook.ingest.otlp.genai import (
 )
 from faultbook.ingest.otlp.reader import Fragment, read_fragments
 from faultbook.ingest.otlp.summary import summarize_trace
-from faultbook.ingest.otlp.values import INPUT, OUTPUT, RESULT, Fields
+from faultbook.ingest.otlp.values import INPUT, OUTPUT, RESULT, Fields, Value
 
 FIXTURES = Path(__file__).with_name("fixtures")
 
@@ -271,3 +271,81 @@ def test_explicit_missing_outcome_and_response_remain_a_visible_conflict() -> No
         assert summary.tool_calls == 1 and tool.tool_flags == {"missing"}
         assert tool.conflicts["outcome.state"] == ("missing", "response")
         assert tool.fields[RESULT] == {"rows": [1]}
+
+
+@pytest.mark.parametrize(
+    "placeholder",
+    [
+        [{}],
+        [{"role": "assistant", "parts": []}],
+        [{"role": "assistant", "parts": [], "finish_reason": "stop"}],
+        [{"role": "assistant", "parts": [{"type": "text", "content": ""}]}],
+        [{"role": "assistant", "content": None}],
+    ],
+)
+def test_incomplete_span_messages_can_be_filled_from_a_complete_log(placeholder: Value) -> None:
+    model, _ = _file("spans.jsonl")
+    _, reply = _file("logs.jsonl")
+    partial = replace(model, attributes={OUTPUT: placeholder})
+    for rows in ([partial, reply], [reply, partial, reply]):
+        (call,) = summarize_trace(rows).spans
+        assert call.fields[OUTPUT] == call.preferred_messages[OUTPUT] == reply.attributes[OUTPUT]
+        assert OUTPUT in call.from_logs and OUTPUT not in call.conflicts
+        assert partial.attributes[OUTPUT] == placeholder
+
+
+def test_partial_history_keeps_disagreement_but_prefers_the_only_complete_message() -> None:
+    model, _ = _file("spans.jsonl")
+    _, reply = _file("logs.jsonl")
+    partial = replace(model, attributes={OUTPUT: [{"role": "assistant", "content": "first"}, {}]})
+    (call,) = summarize_trace([partial, reply]).spans
+    assert call.preferred_messages[OUTPUT] == reply.attributes[OUTPUT]
+    assert len(call.conflicts[OUTPUT]) == 2 and OUTPUT not in call.fields
+
+
+def test_tool_log_fills_a_gap_once_and_preserves_flags_in_both_orders() -> None:
+    model, _ = _file("spans.jsonl")
+    _, reply = _file("logs.jsonl")
+    tool = replace(model, raw={"name": "execute_tool fetch"}, attributes={})
+    log = replace(reply, attributes={RESULT: {"rows": [], "truncated": True}})
+    unrelated = replace(log, span_id="f" * 16)
+    for rows in ([tool, log, unrelated, log], [log, unrelated, tool]):
+        trace = summarize_trace(rows)
+        (call,) = trace.spans
+        assert trace.tool_calls == 1 and trace.unlinked_logs == (unrelated,)
+        assert call.fields[RESULT] == log.attributes[RESULT] and call.from_logs == {RESULT}
+        assert call.tool_flags == {"empty", "truncated"} and not call.conflicts
+
+
+def test_disputed_tool_log_results_keep_all_values_and_flags() -> None:
+    model, _ = _file("spans.jsonl")
+    _, reply = _file("logs.jsonl")
+    tool = replace(model, raw={"name": "execute_tool fetch"}, attributes={RESULT: {"rows": []}})
+    error = replace(reply, attributes={RESULT: {"error": "failed"}})
+    for rows in ([tool, error], [error, error, tool]):
+        (call,) = summarize_trace(rows).spans
+        assert RESULT not in call.fields and len(call.conflicts[RESULT]) == 2
+        assert call.tool_flags == {"failed", "empty"}
+        assert call.conflicts["outcome.state"] == ("error", "response")
+
+
+def test_mixed_empty_and_populated_parts_do_not_outrank_a_complete_reply() -> None:
+    model, _ = _file("spans.jsonl")
+    _, reply = _file("logs.jsonl")
+    partial = replace(
+        model, attributes={OUTPUT: [{"role": "assistant", "parts": [{"content": "first"}, {}]}]}
+    )
+    (call,) = summarize_trace([reply, partial]).spans
+    assert call.preferred_messages[OUTPUT] == reply.attributes[OUTPUT]
+    assert len(call.conflicts[OUTPUT]) == 2 and OUTPUT not in call.fields
+
+
+def test_log_only_tool_and_wrapper_are_never_counted_as_tool_calls() -> None:
+    model, _ = _file("spans.jsonl")
+    _, reply = _file("logs.jsonl")
+    log = replace(reply, attributes={RESULT: {"rows": [1]}})
+    wrapper = replace(model, raw={"name": "execute_tool (merged)"}, attributes={})
+    assert summarize_trace([log]).unlinked_logs == (log,)
+    summary = summarize_trace([wrapper, log])
+    assert not summary.tool_calls and summary.spans[0].operation == "wrapper"
+    assert not summary.spans[0].tool_flags
