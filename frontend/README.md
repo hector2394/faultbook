@@ -36,7 +36,14 @@ Open **Items** and choose **Import examples**. The tab holds the simulated execu
 
 Import `spans.jsonl` under both `grid` and `harbor`. Filter by **Shared input** and search for `Delta`. The four runs share an input group. Each execution keeps its own source, ID and evidence. For ordinary JSONL, selecting the whole conversation includes the system context in the group. Selecting the user message alone can produce a different group.
 
-Open a conflict and choose **Resolve conflict**. Select a mapping version or OTLP batch and enter a fictional reason. **Record decision** keeps both versions available and marks the chosen evidence. **Edit decision** lets you revise it. An exact replay preserves the choice. A changed JSONL projection shows the previous reason and asks for a fresh review. These decisions never set a human verdict or change Practice.
+Open a conflict and choose **Resolve conflict**. Select a mapping version or OTLP batch and enter a fictional reason. **Record decision** keeps each version available and marks the chosen evidence. **Edit decision** lets you revise it. An exact replay preserves the choice. A changed mapping or conflicting tool result shows the previous reason and asks for a fresh review. Decisions never set a human verdict or change Practice.
+
+### Review a reused input ID
+
+1. In a fresh tab, import `meters.jsonl` with `/messages` as **Input**. Keep the default ID fields.
+2. Choose `extended.jsonl` under the same source. Select `/messages/1/content` as **Input**, keep **Input ID** and unmap **Execution ID**. Confirm the changed fields and choose **Separate execution** for each match.
+3. The summary shows three new runs. Six executions need input ID review because the earlier three include system context. The warning counts affected runs across Items. The four import totals describe the current batch.
+4. Filter by **Input ID conflict** and search for `North Pier`. Open a run and use **Compare with** to inspect the other input. Runs with disputed IDs stay outside input groups. Correct the mapping and select the intended version to restore grouping when the inputs agree. Each execution keeps its own link.
 
 ### Open an evidence link
 
@@ -44,9 +51,13 @@ The list lives at `#/items` and the wizard at `#/import`. A trace link uses `#/i
 
 A disputed JSONL execution opens **Compare mappings**. Selecting a version adds `/versions/{number}` before the optional step. Earlier step links still open the original evidence. An unknown version or a missing step in the requested version shows **Example unavailable** and keeps the URL intact.
 
+After importing `spans.jsonl` and `logs.jsonl` from `grid`, open `grid/run-003`. Choose **Inspect logs** or **Inspect spans** to open that batch’s answer and tool evidence. The link `#/items/grid%2Frun-003/batches/logs/steps/span-read-1` stays on the log result even if the decision favors spans. **Compare answers** returns to the available versions. Unknown batches and steps keep the URL and show **Example unavailable**.
+
 ## Connect the importer
 
 Replace the [fixture adapter](src/ingest/fixture.ts) at the [entry point](src/main.tsx). Map generated OpenAPI types to the [screen data](src/ingest/display.ts) and [trace fields](src/model.ts). Keep Python records on the server. Return opaque string keys for input groups, executions, steps and calls. Preserve the type and digits of producer IDs before JSON reaches JavaScript.
+
+The adapter exposes `preview`, `validate` and `confirm`. In the simulation, only confirmation applies a new workspace or records a reserved replay. A reserved validation result contains only its kind and summary. The browser uses cleared input IDs and content groups to highlight disagreements. The server integration must supply authorized input review data and check access to each batch and version, including direct links.
 
 - The server must clear previews and record exposure before returning development fields, even if the user later cancels. Omit restricted records and unreleased predictions from every response. A reserved preview needs only totals. Keep paths and line diagnostics out of reserved errors.
 - Send confirmed JSON Pointers with the source and sampling role. The two development choices represent different selection methods. Acknowledging changed fields leaves them private. Save mappings by source and version only after success.
@@ -92,6 +103,7 @@ npm run test:browser
 | Source-specific mappings, large IDs, cancellation and synthetic stress cases | [Fixture adapter](tests/ingest/fixture.test.ts) |
 | Replay order, disputed mappings, role history and old evidence links | [Replay tests](tests/ingest/replay.test.ts) and [browser walkthrough](tests/browser/replay.spec.ts) |
 | Same-file corrections, reserved replay, shared inputs and conflict decisions | [Identity tests](tests/ingest/identity.test.ts) and [decision walkthrough](tests/browser/decisions.spec.ts) |
+| OTLP batch links, changed tool evidence and confirmation | [Version tests](tests/ingest/versions.test.ts) |
 | Invalid routes and missing records | [Route tests](tests/ingest/navigation.test.ts) |
 | JSONL mapping, retry, cancellation and reserved summaries | [Import walkthrough](tests/browser/import.spec.ts) |
 | OTLP, filtering, navigation history, evidence and offline isolation | [Items walkthrough](tests/browser/items.spec.ts) |
