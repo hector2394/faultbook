@@ -28,6 +28,10 @@ class Item:
     match_history: tuple[identity_matches.Match, ...] = ()
 
     @property
+    def observation(self) -> identity_matches.Observation:
+        return identity_matches.Observation(self.id, self.revision)
+
+    @property
     def matches(self) -> tuple[identity_matches.Match, ...]:
         return tuple(match for match in self.match_history if match.current)
 
@@ -62,11 +66,11 @@ class Project:
         with transaction(self._database) as db:
             return decisions.exposures(db, item)
 
-    def confirm_match(self, first: Item, second: Item, decision: str, reason: str) -> None:
+    def confirm_match(
+        self, first: Item, second: Item, decision: identity_matches.Decision, reason: str
+    ) -> None:
         with transaction(self._database) as db:
-            identity_matches.confirm(
-                db, (first.id, first.revision), (second.id, second.revision), decision, reason
-            )
+            identity_matches.confirm(db, first.observation, second.observation, decision, reason)
 
     def execution_groups(self) -> tuple[tuple[int, ...], ...]:
         """Group confirmed development replays and omit pending matches."""
@@ -80,6 +84,7 @@ class Project:
 
     def read(self, item: int) -> Item | None:
         with transaction(self._database) as db:
+            db.row_factory = sqlite3.Row
             row = db.execute(
                 """SELECT group_id, source, execution_id, revision, provisional, needs_confirmation,
                           conflicting, retired FROM reviewed_items
@@ -88,23 +93,8 @@ class Project:
             ).fetchone()
             if row is None:
                 return None
-            group, source, execution, revision, provisional, ambiguous, conflicting, retired = row
-            policy.expose(db, group, item, revision)
-            facts = tuple(read_facts(db, item))
-            return Item(
-                item,
-                group,
-                source,
-                json.loads(execution) if execution is not None else None,
-                revision,
-                bool(provisional),
-                bool(ambiguous),
-                bool(conflicting),
-                bool(retired),
-                facts,
-                decisions.history(db, item, facts),
-                identity_matches.history(db, item),
-            )
+            policy.expose(db, row["group_id"], item, row["revision"])
+            return _read_item(db, item, row)
 
     def resolve(self, item: int, revision: int, selected: Fact, reason: str) -> None:
         """Choose a conflicting value at the revision the caller inspected."""
@@ -131,3 +121,22 @@ def _group(db: sqlite3.Connection, item: int) -> int:
     if row is None:
         raise LookupError("Item unavailable")
     return row[0]
+
+
+def _read_item(db: sqlite3.Connection, item: int, row: sqlite3.Row) -> Item:
+    group, source, execution, revision, provisional, ambiguous, conflicting, retired = row
+    facts = tuple(read_facts(db, item))
+    return Item(
+        item,
+        group,
+        source,
+        json.loads(execution) if execution is not None else None,
+        revision,
+        bool(provisional),
+        bool(ambiguous),
+        bool(conflicting),
+        bool(retired),
+        facts,
+        decisions.history(db, item, facts),
+        identity_matches.history(db, item),
+    )

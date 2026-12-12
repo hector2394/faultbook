@@ -16,31 +16,10 @@ class Summary:
 
 
 _MATCHES = """
-WITH candidates AS (
-    SELECT i.id, g.policy_id, f.line, i.execution_id
-    FROM fragments f JOIN items i ON i.id = f.item_id
-    JOIN input_groups g ON g.id = i.group_id
-    WHERE f.batch_id = :batch AND g.ambiguous
-          AND g.split = 'development' AND NOT :replay
-), earlier_locations AS (
-    SELECT DISTINCT g.policy_id, f.line, i.execution_id IS NULL AS anonymous,
-           b.line_delimited AND current.line_delimited AS independent_lines,
-           b.file_fingerprint = current.file_fingerprint AS same_file
-    FROM input_groups g JOIN items i ON i.group_id = g.id
-    JOIN fragments f ON f.item_id = i.id JOIN batches b ON b.id = f.batch_id
-    JOIN batches current ON current.id = :batch AND current.source = b.source
-    WHERE f.batch_id < :batch AND g.policy_id IN (SELECT policy_id FROM candidates)
-), possible_replays AS (
-    SELECT id FROM candidates
-    WHERE policy_id IN (
-        SELECT policy_id FROM earlier_locations WHERE same_file AND NOT independent_lines
-    ) OR (policy_id, line) IN (
-        SELECT policy_id, line FROM earlier_locations WHERE same_file AND independent_lines
-    ) OR policy_id IN (
-        SELECT policy_id FROM earlier_locations WHERE NOT same_file AND anonymous
-    ) OR (execution_id IS NULL AND policy_id IN (
-        SELECT policy_id FROM earlier_locations WHERE NOT same_file
-    ))
+WITH pending_inputs AS (
+    SELECT group_id,source FROM reviewed_items
+    WHERE needs_confirmation AND execution_id IS NULL
+      AND id IN (SELECT item_id FROM fragments WHERE batch_id=:batch)
 ),
 """
 
@@ -50,10 +29,15 @@ affected AS (
                 WHEN :replay OR effective_revision < :batch THEN 'unchanged'
                 WHEN conflicting THEN 'conflicting'
                 WHEN created < :batch THEN 'enriched'
-                WHEN needs_confirmation AND id IN possible_replays THEN 'pending'
+                WHEN needs_confirmation AND EXISTS (
+                    SELECT 1 FROM possible_matches p
+                    JOIN fragments earlier ON earlier.item_id=p.other
+                    WHERE p.candidate=reviewed_items.id AND earlier.batch_id<:batch
+                ) THEN 'pending'
                 ELSE 'new' END AS status,
            CASE WHEN split = 'development'
-                THEN provisional OR needs_confirmation OR conflicting END AS unresolved
+                THEN provisional OR needs_confirmation OR conflicting
+                     OR (group_id,source) IN pending_inputs END AS unresolved
     FROM reviewed_items WHERE id IN (SELECT item_id FROM fragments WHERE batch_id = :batch)
 )
 """
