@@ -1,15 +1,18 @@
 import asyncio
 import json
 import os
+import stat
 from collections.abc import AsyncGenerator, Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import get_ident
+from typing import Never
 
 import pytest
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
+from google.adk.sessions import InMemorySessionService
 
 import main
 from config import Settings
@@ -362,6 +365,7 @@ def test_batch_io_does_not_run_on_event_loop(batch: BatchRequest, model: Scripte
     request = replace(
         batch,
         questions_path=WorkerPath(batch.questions_path),
+        db_path=WorkerPath(batch.db_path),
         runs_dir=WorkerPath(batch.runs_dir),
     )
     manifest = asyncio.run(run_batch(model, request))
@@ -391,8 +395,49 @@ def test_private_run_and_session_directories(batch: BatchRequest, model: Scripte
     finally:
         os.umask(previous)
     folder = batch.runs_dir / manifest.run_id
+    assert stat.S_IMODE(batch.runs_dir.stat().st_mode) == 0o700
     assert folder.stat().st_mode & 0o077 == 0
     assert (folder / "sessions").stat().st_mode & 0o077 == 0
+
+
+@pytest.mark.parametrize("unsafe", ["symlink", "hardlink", "file", "directory", "ancestor"])
+def test_run_rechecks_the_database_before_output_or_model_calls(
+    batch: BatchRequest, model: ScriptedLlm, unsafe: str
+) -> None:
+    data = batch.db_path.parent / "workspace" / "data"
+    data.mkdir(mode=0o700, parents=True)
+    candidate = data / batch.db_path.name
+    if unsafe == "symlink":
+        candidate.symlink_to(batch.db_path)
+    elif unsafe == "hardlink":
+        candidate.hardlink_to(batch.db_path)
+    else:
+        candidate.write_bytes(batch.db_path.read_bytes())
+        candidate.chmod(0o666 if unsafe == "file" else 0o600)
+        if unsafe == "directory":
+            data.chmod(0o770)
+        elif unsafe == "ancestor":
+            data.parent.chmod(0o777)
+
+    with pytest.raises(ValueError, match=r"directory|database"):
+        asyncio.run(run_batch(model, replace(batch, db_path=candidate)))
+
+    assert model.call_count == 0
+    assert not batch.runs_dir.exists()
+
+
+@pytest.mark.parametrize("mode", [0o755, 0o740, 0o701])
+def test_existing_runs_directory_must_keep_names_private(
+    batch: BatchRequest, model: ScriptedLlm, mode: int
+) -> None:
+    batch.runs_dir.mkdir()
+    batch.runs_dir.chmod(mode)
+    with pytest.raises(ValueError, match="directory"):
+        asyncio.run(run_batch(model, batch))
+
+    assert model.call_count == 0
+    assert not list(batch.runs_dir.iterdir())
+    assert stat.S_IMODE(batch.runs_dir.stat().st_mode) == mode
 
 
 @pytest.mark.parametrize("unsafe", ["runs", "ancestor", "link"])
@@ -429,6 +474,29 @@ def test_runs_allow_an_owned_directory_below_a_sticky_temp_folder(
     manifest = asyncio.run(run_batch(model, replace(batch, runs_dir=runs, limit=1)))
     assert (runs / manifest.run_id / "sessions" / "one.json").is_file()
     assert runs.stat().st_mode & 0o077 == 0
+
+
+def test_session_creation_failure_skips_model_and_save(
+    batch: BatchRequest,
+    model: ScriptedLlm,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class UnavailableSessions(InMemorySessionService):
+        async def create_session(self, **kwargs: object) -> Never:
+            raise ConnectionError("private-session-detail")
+
+    monkeypatch.setattr(main, "InMemorySessionService", UnavailableSessions)
+    manifest = asyncio.run(run_batch(model, batch))
+    assert manifest.failed_count() == 2
+    assert [row.error for row in manifest.outcomes] == ["ConnectionError", "ConnectionError"]
+    assert model.call_count == 0
+    assert "private-session-detail" not in caplog.text
+    folder = batch.runs_dir / manifest.run_id
+    assert not list((folder / "sessions").iterdir())
+    for path in folder.rglob("*"):
+        if path.is_file():
+            assert b"private-session-detail" not in path.read_bytes(), path.name
 
 
 def test_failed_model_call_hides_message_in_diagnostics(

@@ -1,8 +1,12 @@
+import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import duckdb
+
+from workspace import ensure_directory
 
 TABLES = ("emissions", "indicators")
 
@@ -26,6 +30,15 @@ class Indicator:
 
 
 def open_read_only(db_path: Path) -> duckdb.DuckDBPyConnection:
+    db_path = ensure_directory(db_path.parent) / db_path.name
+    info = db_path.lstat()
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or info.st_uid != os.getuid()
+        or info.st_mode & 0o022
+    ):
+        raise ValueError("Expected a regular database file you own with no links or other writers")
     # No file or network access, so a model-written query can only read the two tables.
     return duckdb.connect(str(db_path), read_only=True, config={"enable_external_access": False})
 

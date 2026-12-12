@@ -38,9 +38,11 @@ uv run src/main.py run questions/main.jsonl --limit 3
 uv run src/main.py run questions/main.jsonl
 ```
 
-Use `data/` and `runs/` directories you own where other accounts cannot write. Parent directories must belong to you or the system. If others can write to a parent, it must protect its entries with the sticky bit, as a system temporary directory does.
+Use a `data/` directory you own where other accounts cannot write. Keep `runs/` private (mode `0700`) because run names include the input filename stem. The runner refuses a shared folder and leaves its permissions unchanged. Parent directories must belong to you or the system. If others can write to a parent, it must protect its entries with the sticky bit, as a system temporary directory does.
 
 `prepare` checks the path before downloading, after each fetch and before rebuilding the database. It verifies each CSV and replaces any existing link at that filename without writing through it. The previous database stays in place until both tables have been built successfully. The new CSVs and database are readable and writable only by your account.
+
+Before creating a run folder or calling the model, `run` rechecks the database path. The database must be a regular file you own. The runner rejects symbolic links, hard links and files writable by other accounts.
 
 `run` prints the run folder and exits with 1 if any question failed. The manifest records the exception type or `ModelResponseError` for an error event such as a blocked reply. If saving the session also fails, the same error field lists both types in order, for example `RuntimeError, OSError`. The remaining questions still run.
 
