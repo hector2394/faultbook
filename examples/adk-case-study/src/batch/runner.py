@@ -18,6 +18,10 @@ USER_ID = "case-study"
 QUESTION_SPAN = "case_study.question"
 
 
+class ModelResponseError(Exception):
+    """ADK returned an error event without raising an exception."""
+
+
 class QuestionRunner:
     def __init__(
         self,
@@ -47,23 +51,24 @@ class QuestionRunner:
 
     async def _run_one(self, question: Question) -> QuestionOutcome:
         session_id = f"{self._run_id}-{question.id}"
-        failures: list[str] = []
         with self._tracer.start_as_current_span(
             QUESTION_SPAN, attributes=_question_attributes(question)
         ) as span:
             create = self._session_service.create_session(
                 app_name=self._runner.app_name, user_id=USER_ID, session_id=session_id
             )
-            if await _attempt(create, failures) is not None:
+            error = await _run_for_error_type(create)
+            save_error = None
+            if error is None:
                 try:
-                    stream = self._stream_has_error(question, session_id)
-                    if await _attempt(stream, failures):
-                        failures.append("ModelResponseError")
+                    error = await _run_for_error_type(self._stream_response(question, session_id))
                 finally:
-                    await _attempt(self._save_session(session_id, question.id), failures)
+                    save = self._save_session(session_id, question.id)
+                    save_error = await _run_for_error_type(save)
+            failures = [name for name in (error, save_error) if name is not None]
             return _record_outcome(span, question.id, session_id, failures)
 
-    async def _stream_has_error(self, question: Question, session_id: str) -> bool:
+    async def _stream_response(self, question: Question, session_id: str) -> None:
         message = types.Content(role="user", parts=[types.Part(text=question.question)])
         has_error = False
         async for event in self._runner.run_async(
@@ -74,7 +79,8 @@ class QuestionRunner:
         ):
             if event.error_code:
                 has_error = True
-        return has_error
+        if has_error:
+            raise ModelResponseError
 
     async def _save_session(self, session_id: str, question_id: str) -> None:
         session = await self._session_service.get_session(
@@ -92,13 +98,13 @@ class QuestionRunner:
         )
 
 
-async def _attempt[T](step: Awaitable[T], failures: list[str]) -> T | None:
+async def _run_for_error_type(step: Awaitable[object]) -> str | None:
     try:
-        return await step
+        await step
     except Exception as error:
         # Report only the type so the batch can continue without exposing private details.
-        failures.append(type(error).__name__)
-        return None
+        return type(error).__name__
+    return None
 
 
 def _record_outcome(

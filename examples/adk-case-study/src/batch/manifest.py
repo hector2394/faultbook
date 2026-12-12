@@ -1,5 +1,4 @@
 from datetime import datetime
-from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
@@ -28,6 +27,3 @@ class RunManifest(BaseModel):
 
     def failed_count(self) -> int:
         return sum(1 for outcome in self.outcomes if outcome.status == "failed")
-
-    def write(self, run_dir: Path) -> None:
-        (run_dir / "manifest.json").write_text(self.model_dump_json(indent=2), encoding="utf-8")
