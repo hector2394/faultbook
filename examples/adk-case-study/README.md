@@ -36,9 +36,13 @@ uv run src/main.py run questions/main.jsonl --limit 3
 uv run src/main.py run questions/main.jsonl
 ```
 
-Use a data directory you own where other accounts cannot write. `prepare` checks the directory before downloading and verifies each CSV before replacing its directory entry. Existing links at those filenames are replaced without writing through them. The previous database stays in place until both tables have been built successfully.
+Use `data/` and `runs/` directories you own where other accounts cannot write. Parent directories must belong to you or the system. If others can write to a parent, it must protect its entries with the sticky bit, as a system temporary directory does.
 
-`run` prints the run folder and exits with 1 if any question failed. The manifest records an exception type for a failed question or `ModelResponseError` when the model returns an error event, including a blocked reply. A failed session write counts as a failure and the remaining questions still run. The runner omits exception messages and tracebacks from question diagnostics and replaces tool argument validation details with a short error. Private session and trace files still contain the original prompts and tool arguments.
+`prepare` checks the path before downloading, after each fetch and before rebuilding the database. It verifies each CSV and replaces any existing link at that filename without writing through it. The previous database stays in place until both tables have been built successfully. The new CSVs and database are readable and writable only by your account.
+
+`run` prints the run folder and exits with 1 if any question failed. The manifest records the exception type or `ModelResponseError` for an error event such as a blocked reply. If saving the session also fails, the same error field lists both types in order, for example `RuntimeError, OSError`. The remaining questions still run.
+
+The runner omits exception messages and tracebacks from question diagnostics and replaces tool argument validation details with a short error. Private session and trace files still contain the original prompts and tool arguments.
 
 Run folders use the UTC timestamp and the file stem (`YYYYMMDDTHHMMSSZ-<stem>`). If that name is taken, the runner tries `-2`, `-3` and so on. Two runs started in the same second each get their own folder and run ID. Earlier files stay untouched.
 
@@ -87,9 +91,7 @@ Tools report failures with `{"error": ...}`. For an unexpected exception the mod
 
 ## Tests
 
-```sh
-uv run ruff format --check . && uv run ruff check . && uv run pyright && uv run pytest
-```
+Follow the [ADK test instructions at the repository root](../../README.md#adk-example). The runner uses a temporary copy with synthetic questions and leaves local inputs untouched.
 
 ## Troubleshooting
 
