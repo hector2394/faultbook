@@ -309,3 +309,18 @@ def test_system_text_across_formats(tmp_path: Path, audit_first: bool, instructi
     assert len(reopened.development_ids()) == int(instruction != "North")
     if instruction == "North":
         assert reopened.read(1) is None and reopened.read(2) is None
+
+
+def test_delegated_import_preserves_escaped_characters(tmp_path: Path) -> None:
+    workspace = project.Project("delegated", home=tmp_path)
+    source = tmp_path / "synthetic.jsonl"
+    row = _row(1, False)
+    row["input"] = "meter-\ud800"
+    row["result"] = "reply-\udfff"
+    source.write_text(json.dumps(row), encoding="utf-8")
+    batch = _batch(False)
+    workspace.submit_file(batch, source, file_reader(batch))
+    assert workspace.development_ids() == (1,)
+    item = workspace.read(1)
+    assert item is not None
+    assert any(fact.field == ("input",) and fact.value == row["input"] for fact in item.facts)

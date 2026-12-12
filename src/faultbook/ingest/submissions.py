@@ -1,5 +1,6 @@
 """Bound delegated work and finish parsing before acquiring the project writer lock."""
 
+import json
 from collections.abc import Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -42,7 +43,11 @@ def _stage(rows: Iterator[Record], stream: BinaryIO, digest: str) -> None:
         if number > MAX_FRAGMENTS:
             raise ImportRejected("Too many submission fragments")
         budget.check(row, digest)
-        encoded = _RECORD.dump_json(row, exclude_defaults=True, warnings="error")
+        # Keep lone surrogates as JSON escapes, just like the owner's stored evidence.
+        data = _RECORD.dump_python(row, exclude_defaults=True, warnings="error")
+        encoded = json.dumps(
+            data, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        ).encode("utf-8", errors="backslashreplace")
         if stream.tell() + len(encoded) + 1 > MAX_STAGE_BYTES:
             raise ImportRejected("Submission evidence too large")
         stream.write(encoded + b"\n")
@@ -51,7 +56,7 @@ def _stage(rows: Iterator[Record], stream: BinaryIO, digest: str) -> None:
 
 def _read(stream: BinaryIO) -> Iterator[Record]:
     for line in stream:
-        yield _RECORD.validate_json(line, strict=True)
+        yield _RECORD.validate_python(json.loads(line))
 
 
 def accept(
