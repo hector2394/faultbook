@@ -3,8 +3,15 @@
 import sqlite3
 from collections import defaultdict
 from collections.abc import Iterator
+from typing import NamedTuple
 
-type Fragment = tuple[int, str, int]
+
+class Fragment(NamedTuple):
+    line: int
+    pointer: str
+    item_id: int
+
+
 type Locations = dict[Fragment, int]
 type Anchor = tuple[int, str]
 
@@ -48,8 +55,8 @@ def _pairs_v3(db: sqlite3.Connection, batch: int) -> Iterator[tuple[int, Locatio
 
 def _by_line(locations: Locations) -> dict[int, Locations]:
     lines: dict[int, Locations] = defaultdict(dict)
-    for key, group in locations.items():
-        lines[key[0]][key] = group
+    for fragment, group in locations.items():
+        lines[fragment.line][fragment] = group
     return lines
 
 
@@ -61,19 +68,19 @@ def _match_v3(before: Locations, after: Locations) -> Iterator[set[int]]:
     # A local child match cannot rule out a reserved parent on another line.
     placed = _relatives(set(before), after) | _relatives(set(after), before)
     if not changed <= placed:
-        if len({item for _, _, item in locations}) > 1:
+        if len({fragment.item_id for fragment in locations}) > 1:
             yield set(locations.values())
         return
     for branch in _branches(_relatives(changed, locations)):
-        if len({item for _, _, item in branch}) > 1:
+        if len({fragment.item_id for fragment in branch}) > 1:
             yield {locations[key] for key in branch}
 
 
 def _branches(related: set[Fragment]) -> Iterator[set[Fragment]]:
-    paths = {_anchor(line, path) for line, path, _ in related}
+    paths = {_anchor(key.line, key.pointer) for key in related}
     branches: dict[Anchor, set[Fragment]] = defaultdict(set)
     for key in related:
-        for parent in _ancestors(key[0], key[1]):
+        for parent in _ancestors(key.line, key.pointer):
             if parent in paths:
                 branches[parent].add(key)
     yield from branches.values()
@@ -81,7 +88,7 @@ def _branches(related: set[Fragment]) -> Iterator[set[Fragment]]:
 
 def _locations(db: sqlite3.Connection, batch: int) -> Locations:
     return {
-        (line, pointer, item): group
+        Fragment(line, pointer, item): group
         for line, pointer, item, group in db.execute(
             """SELECT f.line, f.pointer, i.id, i.group_id FROM fragments f
                JOIN items i ON i.id = f.item_id WHERE f.batch_id = ?""",
@@ -91,13 +98,13 @@ def _locations(db: sqlite3.Connection, batch: int) -> Locations:
 
 
 def _relatives(changes: set[Fragment], locations: Locations) -> set[Fragment]:
-    paths = {_anchor(line, path) for line, path, _ in changes}
-    parents = {parent for line, path, _ in changes for parent in _ancestors(line, path)}
+    paths = {_anchor(key.line, key.pointer) for key in changes}
+    parents = {parent for key in changes for parent in _ancestors(key.line, key.pointer)}
     return {
         key
         for key in locations
-        if _anchor(key[0], key[1]) in parents
-        or any(parent in paths for parent in _ancestors(key[0], key[1]))
+        if _anchor(key.line, key.pointer) in parents
+        or any(parent in paths for parent in _ancestors(key.line, key.pointer))
     }
 
 
