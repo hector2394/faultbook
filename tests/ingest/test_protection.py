@@ -1,4 +1,5 @@
 import sqlite3
+from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import replace
 from importlib.resources import files
@@ -7,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from faultbook.ingest.project import Project
-from faultbook.ingest.records import Batch, Location, Outcome, Record
+from faultbook.ingest.records import Batch, Location, Outcome, Record, Step
 from faultbook.ingest.storage import Summary
 
 BATCH = Batch("app", "reader/1")
@@ -209,3 +210,75 @@ def test_submission_keeps_new_fragments_atomic_and_outcomes_private(
         ]
         assert db.execute("SELECT count(*) FROM fragments").fetchone() == (2,)
     assert project.import_file(BATCH, source, lambda _: [OTHER, ROW]).new == 1
+
+
+def test_delegated_reader_does_not_hold_writer_lock(project: Project, source: Path) -> None:
+    def read(_: Path) -> list[Record]:
+        with closing(sqlite3.connect(project.directory / "faultbook.db", timeout=0)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.rollback()
+        return [ROW]
+
+    project.submit_file(BATCH, source, read)
+    assert project.development_ids() == (1,)
+
+
+def test_oversized_submission_rejected_before_reader(project: Project, source: Path) -> None:
+    calls: list[Path] = []
+
+    def read(path: Path) -> list[Record]:
+        calls.append(path)
+        return [ROW]
+
+    with source.open("wb") as stream:
+        stream.truncate(125 * 1024 * 1024 + 1)
+    project.submit_file(BATCH, source, read)
+    assert not calls and not project.development_ids()
+    assert not list((project.directory / "raw").iterdir())
+
+
+def test_over_budget_fragments_roll_back_submission(project: Project, source: Path) -> None:
+    project.submit_file(
+        BATCH, source, lambda _: (replace(ROW, location=Location(i)) for i in range(1, 10_002))
+    )
+    assert not project.development_ids()
+    assert not list((project.directory / "raw").iterdir())
+
+
+def test_interrupted_submission_retries_without_changing_types(
+    project: Project, source: Path
+) -> None:
+    row = replace(
+        ROW,
+        input=[None, 0, False, "absent", []],
+        steps=(
+            Step("missing", outcome=Outcome("missing")),
+            Step("bare", outcome=Outcome("error")),
+            Step("detail", outcome=Outcome("error", None, True)),
+        ),
+    )
+
+    def interrupted(_: Path) -> Iterator[Record]:
+        yield row
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        project.submit_file(BATCH, source, interrupted)
+    assert not list((project.directory / "raw").iterdir())
+    assert not project.development_ids()
+    project.submit_file(BATCH, source, lambda _: [row])
+    owner = Project("owner", home=source.parent)
+    owner.import_file(BATCH, source, lambda _: [row])
+    submitted, original = project.read(1), owner.read(1)
+    assert submitted and original
+    assert [f.key for f in submitted.facts] == [f.key for f in original.facts]
+
+
+def test_submission_rejects_excessive_fact_expansion(project: Project, source: Path) -> None:
+    project.submit_file(
+        BATCH,
+        source,
+        lambda _: [replace(ROW, metadata=dict.fromkeys(map(str, range(100_001)), None))],
+    )
+    assert not project.development_ids()
+    assert not list((project.directory / "raw").iterdir())

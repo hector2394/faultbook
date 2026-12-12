@@ -52,6 +52,8 @@ Use `project.import_file(batch, path, read)` for owner imports, including enrich
 
 For delegated uploads, the trusted adapter chooses the source name, reader and file path. Give each submitter a separate source name. Call `project.submit_file(batch, path, read)` and acknowledge receipt only. The method returns `None` for both accepted and rejected imports. The private `submissions` table records the outcome. Keep database access, diagnostics and timing private.
 
+A delegated submission can contain up to 125 MiB of source data, 10,000 fragments and 100,000 facts. The staged records and the encoded fact keys and values each have a 256 MiB budget. Faultbook stages the file privately before taking the database writer lock. The adapter must also limit concurrent uploads and reader runtime. These submission limits leave owner imports unchanged.
+
 A submission can assemble a new execution from several fragments in the same file. If any row matches an existing execution or input group, or the file bytes were imported before, faultbook rejects the entire submission. The owner can review the file and import it directly. This local interface assumes a trusted process.
 
 The summary reports new, unchanged, enriched, conflicting and unresolved counts for development items only. These counts can overlap. For example, a new run without an input ID still needs review. Reserved items contribute only to the restricted count. The replay flag describes the file and mapping.

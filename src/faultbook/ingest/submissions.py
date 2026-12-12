@@ -1,0 +1,75 @@
+"""Bound delegated work and finish parsing before acquiring the project writer lock."""
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from io import BufferedReader
+from pathlib import Path
+from tempfile import TemporaryDirectory, TemporaryFile
+from typing import BinaryIO
+
+from pydantic import TypeAdapter
+
+from faultbook.ingest import evidence, raw, storage
+from faultbook.ingest.database import check_project, transaction
+from faultbook.ingest.errors import ImportRejected
+from faultbook.ingest.records import Batch, Record, canonical
+
+MAX_SOURCE_BYTES = 125 * 1024 * 1024
+MAX_STAGE_BYTES = 256 * 1024 * 1024
+MAX_FRAGMENTS = 10_000
+MAX_FACTS = 100_000
+_RECORD = TypeAdapter(Record)
+
+
+@dataclass
+class _Budget:
+    facts: int = MAX_FACTS
+    bytes_left: int = MAX_STAGE_BYTES
+
+    def check(self, row: Record, digest: str) -> None:
+        evidence.validate(row)
+        for path, value in evidence.fields(row, digest):
+            self.facts -= 1
+            self.bytes_left -= len(canonical(path)) + len(canonical(value))
+            if self.facts < 0 or self.bytes_left < 0:
+                raise ImportRejected("Submission evidence too large")
+
+
+def _stage(rows: Iterator[Record], stream: BinaryIO, digest: str) -> None:
+    budget = _Budget()
+    for number, row in enumerate(rows, 1):
+        if number > MAX_FRAGMENTS:
+            raise ImportRejected("Too many submission fragments")
+        budget.check(row, digest)
+        encoded = _RECORD.dump_json(row, exclude_defaults=True, warnings="error")
+        if stream.tell() + len(encoded) + 1 > MAX_STAGE_BYTES:
+            raise ImportRejected("Submission evidence too large")
+        stream.write(encoded + b"\n")
+    stream.seek(0)
+
+
+def _read(stream: BinaryIO) -> Iterator[Record]:
+    for line in stream:
+        yield _RECORD.validate_json(line, strict=True)
+
+
+def accept(
+    database: Path, source: BufferedReader, filename: str, batch: Batch, read: storage.Reader
+) -> storage.Summary:
+    batch = storage.validate_batch(batch)
+    check_project(database)
+    directory = database.parent / "raw"
+    with (
+        TemporaryDirectory(dir=directory) as scratch,
+        raw.snapshot_file(source, Path(scratch), limit=MAX_SOURCE_BYTES) as (snapshot, digest),
+        TemporaryFile(dir=scratch) as stream,
+    ):
+        if batch.file_fingerprint is not None and batch.file_fingerprint != digest:
+            raise ImportRejected("Unexpected file fingerprint")
+        _stage(storage.records(read, snapshot), stream, digest)
+        with transaction(database) as db:
+            result = storage.import_snapshot(
+                db, directory, filename, batch, snapshot, digest, _read(stream), submission=True
+            )
+            db.execute("INSERT INTO submissions(accepted) VALUES(1)")
+            return result

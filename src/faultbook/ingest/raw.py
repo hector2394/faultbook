@@ -29,7 +29,11 @@ def _regular_file(path: Path) -> Generator[BufferedReader]:
 
 
 @contextmanager
-def snapshot_file(source: IO[bytes], raw: Path) -> Generator[tuple[Path, str]]:
+def snapshot_file(
+    source: IO[bytes], raw: Path, *, limit: int | None = None
+) -> Generator[tuple[Path, str]]:
+    if limit is not None and os.fstat(source.fileno()).st_size > limit:
+        raise ImportRejected("Submission too large")
     # Only the writer owns this scratch name, including after a process exit.
     pending = raw / ".faultbook-pending"
     if pending.is_symlink() or (
@@ -40,16 +44,18 @@ def snapshot_file(source: IO[bytes], raw: Path) -> Generator[tuple[Path, str]]:
     descriptor = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(descriptor, "wb") as stream:
-            digest = _copy(source, stream)
+            digest = _copy(source, stream, limit)
             os.fchmod(descriptor, 0o400)
         yield pending, digest
     finally:
         pending.unlink(missing_ok=True)
 
 
-def _copy(source: IO[bytes], stream: IO[bytes]) -> str:
+def _copy(source: IO[bytes], stream: IO[bytes], limit: int | None) -> str:
     digest = hashlib.sha256()
     while chunk := source.read(COPY_BUFFER_BYTES):
+        if limit is not None and stream.tell() + len(chunk) > limit:
+            raise ImportRejected("Submission too large")
         stream.write(chunk)
         digest.update(chunk)
     stream.flush()

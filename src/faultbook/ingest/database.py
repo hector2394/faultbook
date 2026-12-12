@@ -54,12 +54,16 @@ def _check_private(path: Path, *, directory: bool = False) -> None:
     check_access_list(path)
 
 
-@contextmanager
-def transaction(database: Path) -> Generator[sqlite3.Connection]:
+def check_project(database: Path) -> None:
     ensure_workspace(database.parent.parent)
     _check_private(database.parent, directory=True)
     _check_private(database.parent / "raw", directory=True)
     _check_private(database)
+
+
+@contextmanager
+def transaction(database: Path) -> Generator[sqlite3.Connection]:
+    check_project(database)
     with closing(sqlite3.connect(database, autocommit=True)) as db:
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("PRAGMA trusted_schema = OFF")
