@@ -422,3 +422,74 @@ def test_all_header_conflicts_survive_alongside_attribute_disputes_in_both_order
             "parentSpanId": ("a" * 16, "b" * 16),
             "name": ("chat a", "chat b"),
         }
+
+
+def test_header_disputes_keep_same_named_attribute_disputes_in_both_orders() -> None:
+    model, _ = _file("spans.jsonl")
+    keys = ("startTimeUnixNano", "endTimeUnixNano", "name", "parentSpanId", "status")
+    first = replace(
+        model,
+        start_ns=1,
+        end_ns=4,
+        status="ok",
+        parent_id="a" * 16,
+        raw={"name": "chat a"},
+        attributes={key: "first" for key in keys},
+    )
+    second = replace(
+        first,
+        start_ns=2,
+        end_ns=5,
+        status="error",
+        parent_id="b" * 16,
+        raw={"name": "chat b"},
+        attributes={key: "second" for key in keys},
+    )
+    trace = summarize_trace([first, second])
+    assert trace == summarize_trace([second, first, second])
+    (call,) = trace.spans
+    assert not call.fields
+    assert call.conflicts == {
+        "startTimeUnixNano": (1, 2),
+        "endTimeUnixNano": (4, 5),
+        "status": ("error", "ok"),
+        "parentSpanId": ("a" * 16, "b" * 16),
+        "name": ("chat a", "chat b"),
+        **{f"attributes.{key}": ("first", "second") for key in keys},
+    }
+
+
+def test_conflict_prefix_skips_literal_attribute_names_even_when_agreed() -> None:
+    model, _ = _file("spans.jsonl")
+    attrs: Fields = {"status": 1, "attributes.status": "fixed", "attributes.attributes.status": 3}
+    first = replace(model, status="ok", attributes=attrs)
+    second = replace(
+        first,
+        status="error",
+        attributes={**attrs, "status": 2, "attributes.attributes.status": 4},
+    )
+    for rows in ([first, second], [second, first]):
+        (call,) = summarize_trace(rows).spans
+        assert call.fields == {"attributes.status": "fixed"}
+        assert call.conflicts == {
+            "status": ("error", "ok"),
+            "attributes.attributes.status": (3, 4),
+            "attributes.attributes.attributes.status": (1, 2),
+        }
+
+
+def test_tool_outcome_and_custom_state_disputes_survive_together() -> None:
+    model, _ = _file("spans.jsonl")
+    first = replace(
+        model,
+        raw={"name": "execute_tool fetch"},
+        attributes={"outcome.state": "cached", RESULT: {"rows": []}},
+    )
+    second = replace(first, attributes={"outcome.state": "live", RESULT: {"error": "failed"}})
+    for rows in ([first, second], [second, first]):
+        trace = summarize_trace(rows)
+        (tool,) = trace.spans
+        assert trace.tool_calls == 1 and tool.tool_flags == {"empty", "failed"}
+        assert tool.conflicts["outcome.state"] == ("error", "response")
+        assert tool.conflicts["attributes.outcome.state"] == ("cached", "live")
+        assert len(tool.conflicts[RESULT]) == 2 and not tool.fields

@@ -100,16 +100,23 @@ def _preferred_messages(spans: Variants, logs: Variants) -> Fields:
     return preferred
 
 
-def _resolve(spans: Variants, logs: Variants) -> tuple[Fields, dict[str, tuple[Value, ...]]]:
+def _resolve_attributes(
+    spans: Variants, logs: Variants, conflicts: dict[str, tuple[Value, ...]]
+) -> Fields:
     fields: Fields = {}
-    conflicts: dict[str, tuple[Value, ...]] = {}
-    for key in sorted(spans.keys() | logs.keys()):
+    keys = spans.keys() | logs.keys()
+    for key in sorted(keys):
         choices = logs.get(key, {}) | spans.get(key, {})
         if len(choices) == 1:
             fields[key] = next(iter(choices.values()))
         else:
-            conflicts[key] = tuple(choices[k] for k in sorted(choices))
-    return fields, conflicts
+            # Keep span keys stable and never shadow a literal attribute name.
+            label = key
+            if key in conflicts:
+                while label in keys or label in conflicts:
+                    label = f"attributes.{label}"
+            conflicts[label] = tuple(choices[k] for k in sorted(choices))
+    return fields
 
 
 def _tool_flags(
@@ -142,7 +149,7 @@ def _combine(spans: list[Fragment], logs: list[Fragment]) -> SpanEvidence:
     kind = _span_kind(spans)
     on_span = _variants(spans)
     linked = _variants(logs, _LOG_FIELDS.get(kind, ()))
-    fields, conflicts = _resolve(on_span, linked)
+    conflicts: dict[str, tuple[Value, ...]] = {}
     flags: frozenset[str] = frozenset()
     if kind == "tool":
         flags = _tool_flags(
@@ -153,6 +160,7 @@ def _combine(spans: list[Fragment], logs: list[Fragment]) -> SpanEvidence:
     status = _agreed_value("status", (s.status for s in spans), conflicts)
     name = _agreed_value("name", (s.name for s in spans), conflicts)
     parent = _agreed_value("parentSpanId", (s.parent_id for s in spans), conflicts)
+    fields = _resolve_attributes(on_span, linked, conflicts)
     preferred = _preferred_messages(on_span, linked) if kind == "model" else {}
     from_logs = frozenset(fields.keys() - on_span.keys())
 
