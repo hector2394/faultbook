@@ -34,12 +34,15 @@ def test_download_refuses_a_file_whose_checksum_differs(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
-def test_failed_rebuild_keeps_both_tables(db_path: Path) -> None:
-    source = db_path.parent / "source"
-    (source / CODEBOOK_FILE.name).write_text("wrong\nbroken\n", encoding="utf-8")
+def test_failed_rebuild_keeps_both_tables(db_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = db_path.parent / "source"
+    broken = folder / CODEBOOK_FILE.name
+    broken.write_text("wrong\nbroken\n", encoding="utf-8")
+    digest = hashlib.sha256(broken.read_bytes()).hexdigest()
+    monkeypatch.setattr(source, "CODEBOOK_FILE", source.PinnedFile(broken.name, digest))
     before = db_path.read_bytes()
     with pytest.raises(duckdb.Error):
-        build_database(source, db_path)
+        build_database(folder, db_path)
     assert db_path.read_bytes() == before
     with duckdb.connect(str(db_path), read_only=True) as db:
         assert db.execute("SELECT count(*) FROM emissions").fetchone() == (4,)
@@ -163,4 +166,18 @@ def test_rebuild_rechecks_input_and_output_parents(db_path: Path, unsafe: str) -
     with pytest.raises(ValueError, match="directory"):
         build_database(source_dir, db_path)
 
+    assert db_path.read_bytes() == original
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_direct_build_requires_verified_regular_inputs(db_path: Path, linked: bool) -> None:
+    csv = db_path.parent / "source" / CODEBOOK_FILE.name
+    original = db_path.read_bytes()
+    if linked:
+        other = csv.rename(csv.with_suffix(".other"))
+        csv.symlink_to(other)
+    else:
+        csv.write_bytes(csv.read_bytes().replace(b"Annual", b"Altered"))
+    with pytest.raises((ChecksumError, ValueError)):
+        build_database(csv.parent, db_path)
     assert db_path.read_bytes() == original

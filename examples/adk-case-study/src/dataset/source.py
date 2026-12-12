@@ -1,4 +1,6 @@
 import hashlib
+import os
+import stat
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -53,9 +55,7 @@ def download_pinned_files(dest_dir: Path, fetch: Callable[[str], bytes]) -> None
     dest_dir = ensure_directory(dest_dir, create=True)
     for pinned in (DATA_FILE, CODEBOOK_FILE):
         content = fetch(f"{_BASE_URL}/{pinned.name}")
-        digest = hashlib.sha256(content).hexdigest()
-        if digest != pinned.sha256:
-            raise ChecksumError(f"{pinned.name}: expected sha256 {pinned.sha256}, got {digest}")
+        _verify(pinned, content)
         # Replace the directory entry without opening an existing link for writing.
         with TemporaryDirectory(dir=ensure_directory(dest_dir)) as work:
             candidate = Path(work) / pinned.name
@@ -65,12 +65,34 @@ def download_pinned_files(dest_dir: Path, fetch: Callable[[str], bytes]) -> None
             candidate.replace(dest_dir / pinned.name)
 
 
+def _verify(pinned: PinnedFile, content: bytes) -> None:
+    digest = hashlib.sha256(content).hexdigest()
+    if digest != pinned.sha256:
+        raise ChecksumError(f"{pinned.name}: expected sha256 {pinned.sha256}, got {digest}")
+
+
+def _snapshot(source: Path, work: Path, pinned: PinnedFile) -> None:
+    path = source / pinned.name
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError("Expected a regular CSV file")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("Expected a regular CSV file")
+        data = stream.read()
+    _verify(pinned, data)
+    (work / pinned.name).write_bytes(data)
+
+
 def build_database(source_dir: Path, db_path: Path) -> None:
     source_dir = ensure_directory(source_dir)
     db_path = ensure_directory(db_path.parent) / db_path.name
     with TemporaryDirectory(dir=db_path.parent) as work:
         candidate = Path(work) / db_path.name
-        _build_tables(source_dir, candidate)
+        inputs = Path(work) / "inputs"
+        inputs.mkdir(mode=0o700)
+        for pinned in (DATA_FILE, CODEBOOK_FILE):
+            _snapshot(source_dir, inputs, pinned)
+        _build_tables(inputs, candidate)
         candidate.chmod(0o600)
         candidate.replace(db_path)
 

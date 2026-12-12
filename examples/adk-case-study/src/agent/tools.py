@@ -4,7 +4,7 @@ from typing import Any, cast
 
 import duckdb
 
-from dataset.warehouse import TABLES, InvalidQueryError, Warehouse
+from dataset.warehouse import TABLES, InvalidQueryError, Warehouse, check_result_size
 
 MAX_ROWS = 50
 MAX_INDICATORS = 10
@@ -84,14 +84,16 @@ class AnalystTools:
         """
         try:
             result = self._warehouse.select(query, MAX_ROWS)
+            response = {
+                "columns": result.columns,
+                "rows": [[_json_value(value) for value in row] for row in result.rows],
+                "row_count": len(result.rows),
+                "truncated": result.truncated,
+            }
+            check_result_size(response)
+            return response
         except (InvalidQueryError, duckdb.Error) as error:
             return {"error": f"SQL error: {type(error).__name__}. Check the statement and columns."}
-        return {
-            "columns": result.columns,
-            "rows": [[_json_value(value) for value in row] for row in result.rows],
-            "row_count": len(result.rows),
-            "truncated": result.truncated,
-        }
 
     def get_country_series(
         self,
