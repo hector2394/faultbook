@@ -4,11 +4,13 @@ import {
   type ImportRequest,
   type Item,
   type Mapping,
+  type Match,
   type Selection,
   type Summary,
   type Validation,
   type Workspace,
 } from './display'
+import { fileKey } from './receipts'
 import { projectRow } from './rows'
 import { createMeterRun, logRuns } from './traces'
 
@@ -25,7 +27,7 @@ function recordRole(item: Item, { example, role }: Selection): Item {
 }
 
 function mappingKey(mapping?: Mapping) {
-  return mapping && mappingFields.map((field) => mapping[field])
+  return JSON.stringify(mapping ? mappingFields.map((field) => mapping[field]) : null)
 }
 
 function replay(workspace: Workspace, selection: Selection, ids: string[]): Validation {
@@ -40,45 +42,63 @@ function replay(workspace: Workspace, selection: Selection, ids: string[]): Vali
   }
 }
 
-export function stage(
-  selection: Selection,
-  workspace: Workspace,
-  count: number,
-  request: ImportRequest,
-): Validation {
-  const { mapping, decisions } = request
-  const { source, example } = selection
-  // Each scripted example stands for one immutable file, including the corrected late example.
-  const key = JSON.stringify([source, example, mappingKey(mapping)])
-  const prior = workspace.imports?.get(key)
-  if (prior) return replay(workspace, selection, prior)
+function saveMapping(workspace: Workspace, source: string, mapping: Mapping) {
+  const saved = workspace.mappings.get(source)
+  if (saved && mappingKey(saved.mapping) === mappingKey(mapping)) return saved.version
+  const version = (saved?.version ?? 0) + 1
+  workspace.mappings.set(source, { version, mapping: { ...mapping } })
+  return version
+}
 
-  const items = new Map(workspace.items.map((row) => [row.trace.id, row]))
-  const mappings = new Map(workspace.mappings)
-  const replays = new Map(workspace.replays)
-  const saved = mappings.get(source)
-  const same =
-    saved && mapping && mappingFields.every((field) => saved.mapping[field] === mapping[field])
-  const version = same ? saved.version : (saved?.version ?? 0) + 1
-  const rows = Array.from({ length: count }, (_, i) => {
-    if (mapping) return projectRow(selection, mapping, i + 1, version)
-    return createMeterRun(selection, example === 'logs' ? logRuns[i]! : i + 1)
-  })
-  if (mapping) {
-    const matches = possibleMatches(rows, workspace, items)
-    for (const { id, candidates } of matches) {
-      const decision = decisions?.[id]
-      if (decision === 'separate') continue
-      if (!decision || !candidates.includes(decision)) return { kind: 'matches', matches }
-      replays.set(id, decision)
-    }
-    mappings.set(source, { version, mapping: { ...mapping } })
+function projectFile(selection: Selection, count: number, draft: Workspace, mapping?: Mapping) {
+  if (!mapping)
+    return Array.from({ length: count }, (_, index) =>
+      createMeterRun(selection, selection.example === 'logs' ? logRuns[index]! : index + 1),
+    )
+  const version = saveMapping(draft, selection.source, mapping)
+  return Array.from({ length: count }, (_, index) =>
+    projectRow(selection, mapping, index + 1, version),
+  )
+}
+
+function reviewMatches(
+  matches: Match[],
+  decisions: ImportRequest['decisions'],
+  aliases: Map<string, string>,
+) {
+  for (const { id, candidates } of matches) {
+    const decision = decisions?.[id]
+    if (decision === 'separate') continue
+    if (!decision || !candidates.includes(decision)) return false
+    aliases.set(id, decision)
   }
+  return true
+}
+
+function collectExecutionIds(
+  rows: Item[],
+  aliases: Map<string, string>,
+  known: Map<string, Item>,
+  originalIds?: string[],
+) {
+  return rows.map(({ trace, projection }, index) => {
+    // The same file keeps its reviewed execution even after an ID edit.
+    const id = originalIds?.[index] ?? aliases.get(trace.id) ?? trace.id
+    if (id !== trace.id && projection?.producerId && !known.has(trace.id) && !aliases.has(trace.id))
+      aliases.set(trace.id, id)
+    return id
+  })
+}
+
+function mergeRows(
+  selection: Selection,
+  rows: Item[],
+  items: Map<string, Item>,
+  executionIds: string[],
+) {
   const summary = emptySummary()
-  const ids: string[] = []
-  for (const row of rows) {
-    const id = replays.get(row.trace.id) ?? row.trace.id
-    ids.push(id)
+  for (const [index, row] of rows.entries()) {
+    const id = executionIds[index]!
     const previous = items.get(id)
     if (!previous) {
       summary.new++
@@ -89,10 +109,43 @@ export function stage(
       items.set(id, item)
     }
   }
-  const imports = new Map(workspace.imports).set(key, ids)
+  return summary
+}
+
+function createDraft(workspace: Workspace) {
   return {
-    kind: 'ready',
-    summary,
-    workspace: { items: [...items.values()], mappings, replays, imports },
+    ...workspace,
+    mappings: new Map(workspace.mappings),
+    replays: new Map(workspace.replays),
+    imports: new Map(workspace.imports),
   }
+}
+
+export function stage(
+  selection: Selection,
+  workspace: Workspace,
+  count: number,
+  request: ImportRequest,
+): Validation {
+  const file = fileKey(selection)
+  const receipt = workspace.imports?.get(file)
+  const mappingId = mappingKey(request.mapping)
+  if (receipt?.mappingKeys.has(mappingId)) return replay(workspace, selection, receipt.executionIds)
+
+  const items = new Map(workspace.items.map((row) => [row.trace.id, row]))
+  const draft = createDraft(workspace)
+  const rows = projectFile(selection, count, draft, request.mapping)
+  if (request.mapping && !receipt) {
+    const matches = possibleMatches(rows, workspace, items)
+    if (!reviewMatches(matches, request.decisions, draft.replays))
+      return { kind: 'matches', matches }
+  }
+  const executionIds = collectExecutionIds(rows, draft.replays, items, receipt?.executionIds)
+  const summary = mergeRows(selection, rows, items, executionIds)
+  draft.imports.set(file, {
+    executionIds,
+    mappingKeys: new Set(receipt?.mappingKeys).add(mappingId),
+  })
+  draft.items = [...items.values()]
+  return { kind: 'ready', summary, workspace: draft }
 }

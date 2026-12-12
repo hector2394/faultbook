@@ -43,6 +43,7 @@ function buildSpanTree(calls: ToolCall[]): Span[] {
 
 export function createItem(selection: Selection, trace: Trace, outcome: Item['outcome']): Item {
   return {
+    inputGroupId: trace.inputId,
     trace: {
       ...trace,
       id: selection.source + '/' + trace.id,
@@ -84,64 +85,69 @@ const error =
 const scenarios = ['empty', 'retry', 'partial', 'missing', 'long', 'long', 'failed']
 export const logRuns = [1, 2, 3, 7]
 
+function retryEvidence(site: string, value: number, empty: boolean, logs: boolean) {
+  const rows = empty ? [] : [{ value }]
+  return {
+    calls: [
+      readMeter('read-1', site, { kind: 'error', message: error }),
+      readMeter('read-2', site, { kind: 'rows', rows }, true),
+    ],
+    cost: empty ? '$0.0030 estimated' : logs ? '$0.0032 reported' : null,
+    signals: ['Tool error', 'Repeated', ...(empty ? ['0 rows'] : [])],
+  }
+}
+
+function longTrace(index: number) {
+  const calls = listMeterPages(index)
+  return {
+    calls,
+    question: 'Which meters reported in cluster ' + index + '?',
+    answer: 'The index returned ' + calls.length + ' pages.',
+    duration: '29.4 s',
+    tokens: 34862,
+    signals: ['Truncated', 'Above twice the median'],
+  }
+}
+
+function meterEvidence(index: number, site: string, value: number, logs: boolean): Partial<Trace> {
+  const read = (result: ToolResult) => readMeter('read-1', site, result)
+  const scenario = scenarios[index - 1]
+  switch (scenario) {
+    case 'empty':
+    case 'retry':
+      return retryEvidence(site, value, scenario === 'empty', logs)
+    case 'partial':
+      return {
+        calls: [read({ kind: 'text', text: '<em>Partial reading</em>', truncated: true })],
+        signals: ['Truncated'],
+        ...(logs ? { answer: site + ' produced 17 MWh.' } : {}),
+      }
+    case 'missing':
+      return { calls: [read({ kind: 'missing' })], signals: ['No result'] }
+    case 'long':
+      return longTrace(index)
+    default:
+      return { calls: [read({ kind: 'rows', rows: [{ value }] })] }
+  }
+}
+
 export function createMeterRun(selection: Selection, index: number): Item {
   const scenario = scenarios[index - 1]
-  const logs = selection.example === 'logs'
   const rerun = scenario === 'empty' || scenario === 'retry'
   const site = rerun ? 'Delta' : 'Ridge ' + index
   const value = rerun ? 38 : index + 10
-  const read = (result: ToolResult) => readMeter('read-1', site, result)
-  let outcome: Item['outcome'] = 'Response'
+  const outcome = scenario === 'failed' ? 'Error' : scenario === 'missing' ? 'Missing' : 'Response'
   const trace: Trace = {
     id: 'run-' + String(index).padStart(3, '0'),
     inputId: 'meter-' + site,
     question: 'What was the daily output at ' + site + '?',
     calls: [],
-    answer: site + ' produced ' + value + ' MWh.',
+    answer: outcome === 'Response' ? site + ' produced ' + value + ' MWh.' : null,
     duration: '2.7 s',
     tokens: 1510,
     cost: null,
     signals: [],
-  }
-  switch (scenario) {
-    case 'empty':
-    case 'retry': {
-      const empty = scenario === 'empty'
-      const rows = empty ? [] : [{ value }]
-      trace.calls = [
-        read({ kind: 'error', message: error }),
-        readMeter('read-2', site, { kind: 'rows', rows }, true),
-      ]
-      trace.cost = empty ? '$0.0030 estimated' : logs ? '$0.0032 reported' : null
-      trace.signals = ['Tool error', 'Repeated', ...(empty ? ['0 rows'] : [])]
-      break
-    }
-    case 'partial':
-      trace.calls = [read({ kind: 'text', text: '<em>Partial reading</em>', truncated: true })]
-      trace.signals = ['Truncated']
-      if (logs) trace.answer = site + ' produced 17 MWh.'
-      break
-    case 'missing':
-      outcome = 'Missing'
-      trace.calls = [read({ kind: 'missing' })]
-      trace.signals = ['No result']
-      trace.answer = null
-      break
-    case 'long':
-      trace.calls = listMeterPages(index)
-      trace.question = 'Which meters reported in cluster ' + index + '?'
-      trace.answer = 'The index returned ' + trace.calls.length + ' pages.'
-      trace.duration = '29.4 s'
-      trace.tokens = 34862
-      trace.signals = ['Truncated', 'Above twice the median']
-      break
-    case 'failed':
-      outcome = 'Error'
-      trace.answer = null
-      trace.calls = [read({ kind: 'rows', rows: [{ value }] })]
-      break
-    default:
-      trace.calls = [read({ kind: 'rows', rows: [{ value }] })]
+    ...meterEvidence(index, site, value, selection.example === 'logs'),
   }
   return {
     ...createItem(selection, trace, outcome),

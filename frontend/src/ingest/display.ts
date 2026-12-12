@@ -17,6 +17,7 @@ export type Revision = {
 
 export type Evidence = {
   trace: Trace
+  inputGroupId: string
   spans: Span[]
   outcome: 'Response' | 'Error' | 'Missing'
   reference?: string
@@ -32,7 +33,10 @@ export type Item = Evidence & {
   modes: string[]
   revisions?: Revision[]
   conflict?: { batch: string; batches: string[]; answer: string }
+  resolution?: Resolution
 }
+
+export type Resolution = { choice: string; reason: string; needsReview?: boolean }
 
 export function evidenceVersions(item: Item): Evidence[] {
   return item.revisions ? [...item.revisions.map((revision) => revision.evidence), item] : [item]
@@ -84,7 +88,8 @@ export type Preview =
 export type Workspace = {
   items: Item[]
   replays?: Map<string, string>
-  imports?: Map<string, string[]>
+  imports?: Map<string, { executionIds: string[]; mappingKeys: Set<string> }>
+  aggregateRoles?: Map<string, Set<Selection['role']>>
   mappings: Map<string, { version: number; mapping: Mapping }>
 }
 export type Summary = { new: number; unchanged: number; enriched: number; conflicting: number }

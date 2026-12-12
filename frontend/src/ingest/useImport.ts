@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ImportRequest, IngestAdapter, Selection, Validation, Workspace } from './display'
+import { confirmAggregate } from './receipts'
 
 type Unavailable = { kind: 'unavailable' }
 type Success = Extract<Validation, { kind: 'ready' | 'aggregate' }>
@@ -31,6 +32,7 @@ export async function checkImport(
     const result = await adapter.validate(choice, workspace, request, signal)
     if (!signal.aborted) return result
   } catch {
+    // Adapter exceptions may include private input. Only typed failures are safe to display.
     if (!signal.aborted) return { kind: 'unavailable' }
   }
 }
@@ -72,7 +74,7 @@ export function useImport(
 
   function next() {
     if (stage.kind === 'ready' || stage.kind === 'aggregate') {
-      if (stage.kind === 'ready') apply(stage.workspace)
+      apply(stage.kind === 'ready' ? stage.workspace : confirmAggregate(workspace, choice))
       setStage({ kind: 'complete', result: stage })
     } else if (stage.kind === 'choose' && plan?.preview.kind === 'map') {
       setRequest({ mapping: plan.preview.mapping })

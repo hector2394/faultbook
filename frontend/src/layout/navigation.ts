@@ -1,8 +1,8 @@
 import { evidenceVersions, type Item } from '@/ingest/display'
+import { importPath, itemsPath } from '@/paths'
 import type { Example, ModeId, Report, Sample } from '@/model'
 
-export const itemsPath = '#/items'
-export const importPath = '#/import'
+export { importPath, itemsPath }
 
 type Page = 'overview' | 'judges' | 'review'
 

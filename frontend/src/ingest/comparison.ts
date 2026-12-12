@@ -16,6 +16,7 @@ function mappedValues(item: Item) {
 
 function captureEvidence({
   trace,
+  inputGroupId,
   spans,
   outcome,
   projection,
@@ -23,7 +24,7 @@ function captureEvidence({
   error,
   metadata,
 }: Item): Evidence {
-  return { trace, spans, outcome, projection, reference, error, metadata }
+  return { trace, inputGroupId, spans, outcome, projection, reference, error, metadata }
 }
 
 function compareProjection(previous: Item, incoming: Item) {
@@ -49,6 +50,10 @@ function compareProjection(previous: Item, incoming: Item) {
       producerId: prior.producerId ?? incoming.projection.producerId,
     },
     revisions: previous.revisions,
+    resolution:
+      changed && previous.resolution
+        ? { ...previous.resolution, needsReview: true }
+        : previous.resolution,
   }
   if (changed && (conflicting || previous.revisions)) {
     const revision = {

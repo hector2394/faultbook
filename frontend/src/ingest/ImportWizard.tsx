@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { itemsPath } from '@/layout/navigation'
+import { itemsPath } from '@/paths'
 import { ChooseExample } from './ChooseExample'
 import { needsConfirmation, type IngestAdapter, type Workspace } from './display'
 import { FieldPicker } from './FieldPicker'

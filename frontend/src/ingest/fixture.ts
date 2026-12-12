@@ -1,5 +1,14 @@
-import { needsConfirmation, type IngestAdapter, type Selection, type Workspace } from './display'
+import {
+  needsConfirmation,
+  type ImportRequest,
+  type IngestAdapter,
+  type MappingPreview,
+  type Validation,
+  type Selection,
+  type Workspace,
+} from './display'
 import { checkPaths, previewRows } from './rows'
+import { fileKey } from './receipts'
 import { emptySummary, stage } from './staging'
 import { logRuns } from './traces'
 
@@ -60,54 +69,67 @@ function preview(selection: Selection, workspace: Workspace) {
     : { kind: 'direct' as const, count }
 }
 
+function simulateDelay(signal: AbortSignal) {
+  signal.throwIfAborted()
+  return new Promise<void>((resolve, reject) => {
+    function cancel() {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', cancel)
+      resolve()
+    }, simulationDelayMs)
+    signal.addEventListener('abort', cancel, { once: true })
+  })
+}
+
+function reservedSummary(
+  selection: Selection,
+  workspace: Workspace,
+  count: number,
+  late: boolean,
+): Validation {
+  if (late)
+    return {
+      kind: 'failed',
+      message: '1 missing field. Use the corrected example and retry.',
+      correction: true,
+    }
+  const replay = workspace.aggregateRoles?.has(fileKey(selection))
+  const summary = emptySummary()
+  summary[replay ? 'unchanged' : 'new'] = count
+  return { kind: 'aggregate', summary }
+}
+
+function checkMapping(
+  plan: MappingPreview,
+  request: ImportRequest,
+  late: boolean,
+): Validation | undefined {
+  if (!request.mapping || needsConfirmation(plan, request))
+    return { kind: 'failed', message: 'Confirm the response and review any changed fields.' }
+  const message = checkPaths(request.mapping, plan)
+  if (message) return { kind: 'failed', message }
+  if (late)
+    return {
+      kind: 'failed',
+      message: `Line ${plan.count} · ${request.mapping.response} is absent. Restore the field and retry all ${plan.count} lines.`,
+      correction: true,
+    }
+}
+
 export const fixture: IngestAdapter = {
   examples,
   sources: ['grid', 'harbor'],
   preview,
   async validate(selection, workspace, request, signal) {
+    await simulateDelay(signal)
     signal.throwIfAborted()
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(resolve, simulationDelayMs)
-      signal.addEventListener(
-        'abort',
-        () => {
-          clearTimeout(timer)
-          reject(signal.reason)
-        },
-        { once: true },
-      )
-    })
     const plan = preview(selection, workspace)
     const late = selection.example === 'late' && !request.corrected
-    if (plan.kind === 'aggregate') {
-      if (late)
-        return {
-          kind: 'failed',
-          message: '1 missing field. Use the corrected example and retry.',
-          correction: true,
-        }
-      return { kind: 'aggregate', summary: { ...emptySummary(), new: plan.count } }
-    }
-    if (plan.kind === 'map') {
-      if (!request.mapping || needsConfirmation(plan, request))
-        return { kind: 'failed', message: 'Confirm the response and review any changed fields.' }
-      const message = checkPaths(request.mapping, plan)
-      if (message) return { kind: 'failed', message }
-      if (late)
-        return {
-          kind: 'failed',
-          message:
-            'Line ' +
-            plan.count +
-            ' · ' +
-            request.mapping.response +
-            ' is absent. Restore the field and retry all ' +
-            plan.count +
-            ' lines.',
-          correction: true,
-        }
-      return stage(selection, workspace, plan.count, request)
-    }
-    return stage(selection, workspace, plan.count, {})
+    if (plan.kind === 'aggregate') return reservedSummary(selection, workspace, plan.count, late)
+    if (plan.kind === 'direct') return stage(selection, workspace, plan.count, {})
+    return checkMapping(plan, request, late) ?? stage(selection, workspace, plan.count, request)
   },
 }
