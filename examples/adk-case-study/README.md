@@ -40,6 +40,8 @@ uv run src/main.py run questions/main.jsonl
 
 Run folders use the UTC timestamp and the file stem (`YYYYMMDDTHHMMSSZ-<stem>`). If that name is taken, the runner tries `-2`, `-3` and so on. Two runs started in the same second each get their own folder and run ID. Earlier files stay untouched.
 
+Question files, session writes and telemetry exports run outside the batch event loop. Settings reject blank model names and whitespace-only project or location values.
+
 ## Configuration
 
 | Name | Required | What it does |

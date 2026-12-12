@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from agent.tools import AnalystTools
-from dataset.warehouse import Warehouse, open_read_only
+from dataset.warehouse import Indicator, Warehouse, open_read_only
 
 
 @pytest.fixture
@@ -88,3 +88,19 @@ def test_search_indicators_matches_every_word(tools: AnalystTools) -> None:
 
     assert names == ["co2_per_capita"]
     assert tools.search_indicators("methane")["indicators"] == []
+
+
+def test_series_returns_units_with_one_indicator_lookup(db_path: Path) -> None:
+    class CountingWarehouse(Warehouse):
+        lookups = 0
+
+        def find_indicator(self, name: str) -> Indicator | None:
+            self.lookups += 1
+            return super().find_indicator(name)
+
+    with open_read_only(db_path) as connection:
+        warehouse = CountingWarehouse(connection)
+        result = AnalystTools(warehouse).get_country_series("Germany", "co2")
+        assert result["unit"] == "million tonnes (Mt)"
+        assert result["count"] == 2
+        assert warehouse.lookups == 1

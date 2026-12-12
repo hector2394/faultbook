@@ -3,8 +3,11 @@ import asyncio
 import logging
 import os
 import sys
+from collections.abc import Callable
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from typing import Literal
 
@@ -31,7 +34,7 @@ from dataset.source import (
     fetch_url,
 )
 from dataset.warehouse import Warehouse, open_read_only
-from tracing.export import TelemetryFiles
+from tracing.export import install_providers, open_telemetry
 
 logger = logging.getLogger(__name__)
 
@@ -74,56 +77,67 @@ def _reserve_run_dir(request: BatchRequest, started_at: datetime) -> Path:
             directory = request.runs_dir / f"{base}-{number}"
 
 
-async def run_batch(model: BaseLlm, request: BatchRequest) -> RunManifest:
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+@cache
+def _configure_telemetry() -> None:
+    # ADK caches the process providers, so install the run-aware pair once.
+    os.environ["ADK_TELEMETRY_SCHEMA_VERSION_OPT_IN"] = TELEMETRY_SCHEMA
+    install_providers()
+
+
+async def run_batch(
+    model: BaseLlm, request: BatchRequest, *, clock: Callable[[], datetime] = utc_now
+) -> RunManifest:
     _validate_run_options(request.concurrency, request.limit)
     if request.input_origin not in (None, "synthetic", "organic"):
         raise QuestionFileError("--input-origin must be synthetic or organic")
-    questions = load_questions(
-        request.questions_path, require_fixture=request.input_origin is None
-    )[: request.limit]
+    questions = await asyncio.to_thread(
+        load_questions, request.questions_path, require_fixture=request.input_origin is None
+    )
     origin = request.input_origin or "synthetic"
-    # Pins span names and attributes, so traces from different runs share one schema.
-    os.environ["ADK_TELEMETRY_SCHEMA_VERSION_OPT_IN"] = TELEMETRY_SCHEMA
-    started_at = datetime.now(UTC)
-    run_dir = _reserve_run_dir(request, started_at)
+    _configure_telemetry()
+    started_at = clock()
+    run_dir = await asyncio.to_thread(_reserve_run_dir, request, started_at)
     run_id = run_dir.name
     version = prompt_version(request.instruction)
-    telemetry = TelemetryFiles(
-        run_dir,
-        {
-            "service.name": AGENT_NAME,
-            "service.version": version,
-            "case_study.run_id": run_id,
-            "case_study.model": model.model,
-            "case_study.prompt_version": version,
-            "case_study.input_origin": origin,
-            "case_study.adk_version": adk_version,
-        },
-    )
-    tools = AnalystTools(Warehouse(open_read_only(request.db_path)))
-    agent = build_agent(model, request.instruction, tools.as_list())
-    session_service = InMemorySessionService()
-    run_config = RunConfig(
-        max_llm_calls=MAX_LLM_CALLS,
-        telemetry=TelemetryConfig(capture_message_content=ContentCapturingMode.SPAN_AND_EVENT),
-    )
-    question_runner = QuestionRunner(
-        Runner(app_name=AGENT_NAME, agent=agent, session_service=session_service),
-        session_service,
-        run_config,
-        telemetry.tracer(),
-        run_id,
-        run_dir / "sessions",
-    )
-    telemetry.install()
-    try:
-        outcomes = await question_runner.run_all(questions, request.concurrency)
-    finally:
-        telemetry.shutdown()
+    attributes = {
+        "service.name": AGENT_NAME,
+        "service.version": version,
+        "case_study.run_id": run_id,
+        "case_study.model": model.model,
+        "case_study.prompt_version": version,
+        "case_study.input_origin": origin,
+        "case_study.adk_version": adk_version,
+    }
+    async with AsyncExitStack() as stack:
+        connection = await asyncio.to_thread(open_read_only, request.db_path)
+        stack.push_async_callback(asyncio.to_thread, connection.close)
+        telemetry = await asyncio.to_thread(open_telemetry, run_dir, attributes)
+        telemetry.install()
+        stack.push_async_callback(telemetry.shutdown)
+        tools = AnalystTools(Warehouse(connection))
+        agent = build_agent(model, request.instruction, tools.as_list())
+        session_service = InMemorySessionService()
+        run_config = RunConfig(
+            max_llm_calls=MAX_LLM_CALLS,
+            telemetry=TelemetryConfig(capture_message_content=ContentCapturingMode.SPAN_AND_EVENT),
+        )
+        question_runner = QuestionRunner(
+            Runner(app_name=AGENT_NAME, agent=agent, session_service=session_service),
+            session_service,
+            run_config,
+            telemetry.tracer(),
+            run_id,
+            run_dir / "sessions",
+        )
+        outcomes = await question_runner.run_all(questions[: request.limit], request.concurrency)
     manifest = RunManifest(
         run_id=run_id,
         started_at=started_at,
-        finished_at=datetime.now(UTC),
+        finished_at=clock(),
         model=model.model,
         prompt_version=version,
         adk_version=adk_version,
@@ -133,7 +147,9 @@ async def run_batch(model: BaseLlm, request: BatchRequest) -> RunManifest:
         dataset=f"{ATTRIBUTION}, owid/co2-data@{OWID_COMMIT}",
         outcomes=outcomes,
     )
-    (run_dir / "manifest.json").write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
+    await asyncio.to_thread(
+        (run_dir / "manifest.json").write_text, manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
     return manifest
 
 
@@ -146,7 +162,6 @@ def build_gemini(settings: Settings) -> Gemini:
         timeout=_REQUEST_TIMEOUT_MS,
         retry_options=types.HttpRetryOptions(attempts=_RETRY_ATTEMPTS),
     )
-    # Vertex AI with Application Default Credentials (`gcloud auth application-default login`).
     client = Client(
         enterprise=True,
         project=settings.google_cloud_project,
@@ -162,7 +177,13 @@ def prepare(settings: Settings) -> None:
     print(f"Database ready: {settings.data_dir / DATABASE_FILE}")
 
 
-def run(settings: Settings, args: argparse.Namespace) -> int:
+def run(
+    settings: Settings,
+    args: argparse.Namespace,
+    *,
+    model: BaseLlm | None = None,
+    clock: Callable[[], datetime] = utc_now,
+) -> int:
     request = BatchRequest(
         questions_path=Path(args.questions),
         limit=args.limit,
@@ -173,7 +194,8 @@ def run(settings: Settings, args: argparse.Namespace) -> int:
         input_origin=args.input_origin,
     )
     try:
-        manifest = asyncio.run(run_batch(build_gemini(settings), request))
+        client = model if model is not None else build_gemini(settings)
+        manifest = asyncio.run(run_batch(client, request, clock=clock))
     except QuestionFileError as error:
         raise SystemExit(str(error)) from None
     total = len(manifest.outcomes)
@@ -204,14 +226,21 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return args
 
 
-def main(argv: list[str]) -> int:
+def main(
+    argv: list[str],
+    *,
+    settings: Settings | None = None,
+    model: BaseLlm | None = None,
+    clock: Callable[[], datetime] = utc_now,
+) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     args = parse_args(argv)
-    settings = load_settings()
+    if settings is None:
+        settings = load_settings()
     if args.command == "prepare":
         prepare(settings)
         return 0
-    return run(settings, args)
+    return run(settings, args, model=model, clock=clock)
 
 
 if __name__ == "__main__":

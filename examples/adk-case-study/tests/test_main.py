@@ -3,7 +3,6 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -149,12 +148,13 @@ def test_same_second_batches_keep_separate_artifacts(tmp_path: Path, db_path: Pa
     second = ScriptedLlm(model="scripted-second", turns=[text_reply("Second answer")])
 
     async def run_both() -> tuple[RunManifest, RunManifest]:
-        return await asyncio.gather(run_batch(first, batch), run_batch(second, batch))
+        return await asyncio.gather(
+            run_batch(first, batch, clock=lambda: instant),
+            run_batch(second, batch, clock=lambda: instant),
+        )
 
     instant = datetime.fromtimestamp(0, UTC)
-    with patch("main.datetime") as clock:
-        clock.now.return_value = instant
-        left, right = asyncio.run(run_both())
+    left, right = asyncio.run(run_both())
 
     base = f"{instant:%Y%m%dT%H%M%SZ}-input"
     assert {left.run_id, right.run_id} == {base, f"{base}-2"}

@@ -1,7 +1,7 @@
+import asyncio
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
-from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -56,34 +56,36 @@ class _RunLoggerProvider(_logs.LoggerProvider):
         return _RunLogger(lambda: _loggers.get(fallback).get_logger(*args, **kwargs))
 
 
-@cache
-def _install_providers() -> None:
+def install_providers() -> None:
     trace.set_tracer_provider(_RunTracerProvider())
     _logs.set_logger_provider(_RunLoggerProvider())
 
 
 class TelemetryFiles:
-    def __init__(self, run_dir: Path, resource_attributes: dict[str, str]) -> None:
-        resource = Resource.create(resource_attributes)
-        self._tracer_provider = TracerProvider(resource=resource)
-        self._tracer_provider.add_span_processor(
-            BatchSpanProcessor(FileSpanExporter(run_dir / SPANS_FILE))
-        )
-        self._logger_provider = LoggerProvider(resource=resource)
-        self._logger_provider.add_log_record_processor(
-            BatchLogRecordProcessor(FileLogExporter(run_dir / LOGS_FILE))
-        )
+    def __init__(self, tracers: TracerProvider, loggers: LoggerProvider) -> None:
+        self._tracer_provider = tracers
+        self._logger_provider = loggers
 
     def install(self) -> None:
-        _install_providers()
         self._tracer_token = _tracers.set(self._tracer_provider)
         self._logger_token = _loggers.set(self._logger_provider)
 
     def tracer(self) -> trace.Tracer:
         return self._tracer_provider.get_tracer("adk_case_study")
 
-    def shutdown(self) -> None:
+    async def shutdown(self) -> None:
         _tracers.reset(self._tracer_token)
         _loggers.reset(self._logger_token)
-        self._tracer_provider.shutdown()
-        self._logger_provider.shutdown()
+        try:
+            await asyncio.to_thread(self._tracer_provider.shutdown)
+        finally:
+            await asyncio.to_thread(self._logger_provider.shutdown)
+
+
+def open_telemetry(run_dir: Path, attributes: dict[str, str]) -> TelemetryFiles:
+    resource = Resource.create(attributes)
+    tracers = TracerProvider(resource=resource)
+    tracers.add_span_processor(BatchSpanProcessor(FileSpanExporter(run_dir / SPANS_FILE)))
+    loggers = LoggerProvider(resource=resource)
+    loggers.add_log_record_processor(BatchLogRecordProcessor(FileLogExporter(run_dir / LOGS_FILE)))
+    return TelemetryFiles(tracers, loggers)

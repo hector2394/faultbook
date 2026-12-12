@@ -1,9 +1,10 @@
 import asyncio
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import patch
+from threading import get_ident
 
 import pytest
 
@@ -43,19 +44,28 @@ def model() -> ScriptedLlm:
 
 
 def _run_cli(
-    batch: BatchRequest, model: ScriptedLlm, monkeypatch: pytest.MonkeyPatch, *flags: str
+    batch: BatchRequest,
+    model: ScriptedLlm,
+    *flags: str,
+    clock: Callable[[], datetime] = main.utc_now,
 ) -> int:
-    def scripted_model(settings: Settings) -> ScriptedLlm:
-        return model
-
     prompt = batch.db_path.parent / "prompt.md"
     prompt.write_text(batch.instruction, encoding="utf-8")
-    settings = Settings(None, "global", model.model, batch.db_path.parent, batch.runs_dir, prompt)
-    monkeypatch.setattr(main, "load_settings", lambda: settings)
-    monkeypatch.setattr(main, "build_gemini", scripted_model)
-    monkeypatch.setattr(main, "DATABASE_FILE", batch.db_path.name)
+    settings = Settings(
+        google_cloud_project=None,
+        google_cloud_location="global",
+        model=model.model,
+        data_dir=batch.db_path.parent,
+        runs_dir=batch.runs_dir,
+        prompt_path=prompt,
+    )
     origin = ["--input-origin", batch.input_origin] if batch.input_origin is not None else []
-    return main.main(["run", str(batch.questions_path), *origin, *flags])
+    return main.main(
+        ["run", str(batch.questions_path), *origin, *flags],
+        settings=settings,
+        model=model,
+        clock=clock,
+    )
 
 
 @pytest.mark.parametrize("value", ["0", "-1"])
@@ -118,11 +128,10 @@ def test_batch_rejects_negative_limit(batch: BatchRequest, model: ScriptedLlm) -
 def test_cli_runs_requested_limit(
     batch: BatchRequest,
     model: ScriptedLlm,
-    monkeypatch: pytest.MonkeyPatch,
     flags: list[str],
     expected: list[str],
 ) -> None:
-    assert _run_cli(batch, model, monkeypatch, *flags) == 0
+    assert _run_cli(batch, model, *flags) == 0
 
     [path] = batch.runs_dir.glob("*/manifest.json")
     manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -130,13 +139,11 @@ def test_cli_runs_requested_limit(
     assert model.call_count == len(expected)
 
 
-def _assert_invalid_file(
-    batch: BatchRequest, model: ScriptedLlm, monkeypatch: pytest.MonkeyPatch, message: str
-) -> None:
+def _assert_invalid_file(batch: BatchRequest, model: ScriptedLlm, message: str) -> None:
     with pytest.raises(ValueError, match=message) as error:
         asyncio.run(run_batch(model, batch))
     with pytest.raises(SystemExit, match=message) as cli_error:
-        _run_cli(batch, model, monkeypatch, "--limit", "1")
+        _run_cli(batch, model, "--limit", "1")
 
     for diagnostic in (str(error.value), str(cli_error.value)):
         assert "private-id" not in diagnostic
@@ -148,12 +155,12 @@ def _assert_invalid_file(
 @pytest.mark.parametrize("value", ["", " \t\u2003 "])
 @pytest.mark.parametrize("field", ["id", "question"])
 def test_rejects_blank_fields(
-    batch: BatchRequest, model: ScriptedLlm, monkeypatch: pytest.MonkeyPatch, field: str, value: str
+    batch: BatchRequest, model: ScriptedLlm, field: str, value: str
 ) -> None:
     invalid = _line(value, "private text") if field == "id" else _line("private-id", value)
     batch.questions_path.write_text(f"{_line('one')}\n\n{invalid}\n", encoding="utf-8")
 
-    _assert_invalid_file(batch, model, monkeypatch, f"line 3.*{field}")
+    _assert_invalid_file(batch, model, f"line 3.*{field}")
 
 
 def test_preserves_nonblank_id_and_text(batch: BatchRequest, model: ScriptedLlm) -> None:
@@ -175,7 +182,6 @@ def test_preserves_nonblank_id_and_text(batch: BatchRequest, model: ScriptedLlm)
 def test_rejects_duplicate_ids_before_first_call(
     batch: BatchRequest,
     model: ScriptedLlm,
-    monkeypatch: pytest.MonkeyPatch,
     gap: int,
     limit: int | None,
 ) -> None:
@@ -185,7 +191,7 @@ def test_rejects_duplicate_ids_before_first_call(
     batch.questions_path.write_text("\n".join(lines), encoding="utf-8")
 
     _assert_invalid_file(
-        replace(batch, limit=limit), model, monkeypatch, f"line {len(lines)}.*duplicate.*line 2"
+        replace(batch, limit=limit), model, f"line {len(lines)}.*duplicate.*line 2"
     )
 
 
@@ -200,16 +206,14 @@ def test_ids_can_be_reused_across_runs(batch: BatchRequest, model: ScriptedLlm) 
 
 
 def test_same_second_cli_run_preserves_previous_files(
-    batch: BatchRequest, model: ScriptedLlm, monkeypatch: pytest.MonkeyPatch
+    batch: BatchRequest, model: ScriptedLlm
 ) -> None:
     instant = datetime.fromtimestamp(0, UTC)
     first = batch.runs_dir / f"{instant:%Y%m%dT%H%M%SZ}-input"
-    with patch("main.datetime") as clock:
-        clock.now.return_value = instant
-        assert _run_cli(batch, model, monkeypatch, "--limit", "1") == 0
-        original = {path: path.read_bytes() for path in first.rglob("*") if path.is_file()}
-        assert first / "manifest.json" in original
-        assert _run_cli(batch, model, monkeypatch, "--limit", "1") == 0
+    assert _run_cli(batch, model, "--limit", "1", clock=lambda: instant) == 0
+    original = {path: path.read_bytes() for path in first.rglob("*") if path.is_file()}
+    assert first / "manifest.json" in original
+    assert _run_cli(batch, model, "--limit", "1", clock=lambda: instant) == 0
 
     assert len(list(batch.runs_dir.iterdir())) == 2
     assert {path: path.read_bytes() for path in original} == original
@@ -228,22 +232,20 @@ def test_same_second_cli_run_preserves_previous_files(
     ],
 )
 def test_rejects_path_ids_beyond_limit(
-    batch: BatchRequest, model: ScriptedLlm, monkeypatch: pytest.MonkeyPatch, question_id: str
+    batch: BatchRequest, model: ScriptedLlm, question_id: str
 ) -> None:
     invalid = _line(question_id, "private text")
     batch.questions_path.write_text(f"{_line('one')}\n\n{invalid}\n", encoding="utf-8")
 
-    _assert_invalid_file(replace(batch, limit=1), model, monkeypatch, "line 3: id")
+    _assert_invalid_file(replace(batch, limit=1), model, "line 3: id")
 
 
-def test_rejects_absolute_session_path(
-    batch: BatchRequest, model: ScriptedLlm, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_rejects_absolute_session_path(batch: BatchRequest, model: ScriptedLlm) -> None:
     outside = batch.questions_path.with_name("private-id.json")
     line = _line(str(outside.with_suffix("")), "private text")
     batch.questions_path.write_text(line, encoding="utf-8")
 
-    _assert_invalid_file(batch, model, monkeypatch, "line 1: id")
+    _assert_invalid_file(batch, model, "line 1: id")
     assert not outside.exists()
 
 
@@ -264,34 +266,32 @@ def test_preserves_dotted_id_and_path_in_question(batch: BatchRequest, model: Sc
 def test_rejects_equivalent_filenames_before_limit(
     batch: BatchRequest,
     model: ScriptedLlm,
-    monkeypatch: pytest.MonkeyPatch,
     first: str,
     second: str,
 ) -> None:
     batch.questions_path.write_text(f"{_line(first)}\n{_line(second)}\n", encoding="utf-8")
-    _assert_invalid_file(replace(batch, limit=1), model, monkeypatch, "line 2.*duplicate.*line 1")
+    _assert_invalid_file(replace(batch, limit=1), model, "line 2.*duplicate.*line 1")
 
 
 def test_custom_input_requires_origin_even_with_fixture_name(
-    batch: BatchRequest, model: ScriptedLlm, monkeypatch: pytest.MonkeyPatch
+    batch: BatchRequest, model: ScriptedLlm
 ) -> None:
     path = batch.questions_path.with_name("main.jsonl")
     path.write_text(_line("main-0", "Another question"), encoding="utf-8")
     with pytest.raises(SystemExit, match="--input-origin"):
-        _run_cli(replace(batch, questions_path=path, input_origin=None), model, monkeypatch)
+        _run_cli(replace(batch, questions_path=path, input_origin=None), model)
     assert model.call_count == 0
     assert not batch.runs_dir.exists()
 
 
 @pytest.mark.parametrize("origin", ["synthetic", "organic"])
 def test_custom_origin_matches_manifest_and_telemetry(
-    batch: BatchRequest, model: ScriptedLlm, monkeypatch: pytest.MonkeyPatch, origin: str
+    batch: BatchRequest, model: ScriptedLlm, origin: str
 ) -> None:
     assert (
         _run_cli(
             replace(batch, input_origin=None),
             model,
-            monkeypatch,
             "--input-origin",
             origin,
             "--limit",
@@ -326,3 +326,36 @@ def test_bundled_files_default_to_synthetic(
     manifest = asyncio.run(run_batch(model, request))
     assert manifest.input_origin == "synthetic"
     assert model.call_count == 1
+
+
+def test_batch_io_does_not_run_on_event_loop(batch: BatchRequest, model: ScriptedLlm) -> None:
+    event_thread = get_ident()
+
+    class WorkerPath(Path):
+        def __fspath__(self) -> str:
+            assert get_ident() != event_thread, "file access blocked the batch event loop"
+            return super().__fspath__()
+
+    request = replace(
+        batch,
+        questions_path=WorkerPath(batch.questions_path),
+        runs_dir=WorkerPath(batch.runs_dir),
+    )
+    manifest = asyncio.run(run_batch(model, request))
+    assert manifest.failed_count() == 0
+    assert len(list(batch.runs_dir.glob("*/sessions/*.json"))) == 2
+
+
+@pytest.mark.parametrize("field", ["google_cloud_project", "google_cloud_location", "model"])
+def test_settings_reject_blank_values(batch: BatchRequest, field: str) -> None:
+    values = {"google_cloud_project": None, "google_cloud_location": "global", "model": "offline"}
+    values[field] = "   "
+    with pytest.raises(ValueError, match=field):
+        Settings(
+            google_cloud_project=values["google_cloud_project"],
+            google_cloud_location=values["google_cloud_location"] or "",
+            model=values["model"] or "",
+            data_dir=batch.db_path.parent,
+            runs_dir=batch.runs_dir,
+            prompt_path=batch.questions_path,
+        )

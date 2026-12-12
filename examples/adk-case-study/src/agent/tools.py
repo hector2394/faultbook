@@ -121,14 +121,13 @@ class AnalystTools:
         if first > last:
             return {"error": f"start_year {first} is after end_year {last}."}
         try:
-            series = self._warehouse.country_series(country, indicator, first, last)
+            indicator_info, series = self._warehouse.country_series(country, indicator, first, last)
         except InvalidQueryError as error:
             return {"error": f"{error} Use search_indicators to find valid names."}
-        indicator_info = self._warehouse.find_indicator(indicator)
         return {
             "country": country,
             "indicator": indicator,
-            "unit": indicator_info.unit if indicator_info else None,
+            "unit": indicator_info.unit,
             "points": [{"year": year, "value": value} for year, value in series],
             "count": len(series),
         }

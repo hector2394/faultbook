@@ -2,7 +2,7 @@ import csv
 from collections.abc import Sequence
 from pathlib import Path
 
-from dataset.source import CODEBOOK_FILE, DATA_FILE, DROPPED_COLUMNS, build_database
+from dataset.source import CODEBOOK_FILE, DATA_FILE, DATABASE_FILE, DROPPED_COLUMNS, build_database
 
 INDICATOR_UNITS = {"co2": "million tonnes (Mt)", "co2_per_capita": "tonnes per person"}
 EMISSIONS = [
@@ -31,7 +31,7 @@ def make_database(directory: Path) -> Path:
         + [[name, name, "Restricted", "", "EI"] for name in DROPPED_COLUMNS]
         + [["country", "Country", "Country name", "", "OWID"]],
     )
-    path = directory / "test.duckdb"
+    path = directory / DATABASE_FILE
     build_database(source_dir, path)
     return path
 

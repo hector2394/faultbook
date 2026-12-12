@@ -35,7 +35,7 @@ class QuestionRunner:
         self._sessions_dir = sessions_dir
 
     async def run_all(self, questions: list[Question], concurrency: int) -> list[QuestionOutcome]:
-        self._sessions_dir.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(self._sessions_dir.mkdir, parents=True, exist_ok=True)
         semaphore = asyncio.Semaphore(concurrency)
 
         async def run_bounded(question: Question) -> QuestionOutcome:
@@ -86,7 +86,9 @@ class QuestionRunner:
         if session is None:
             raise RuntimeError(f"Session {session_id} disappeared before it was saved.")
         path = self._sessions_dir / f"{question_id}.json"
-        path.write_text(session.model_dump_json(exclude_none=True, indent=2), encoding="utf-8")
+        await asyncio.to_thread(
+            path.write_text, session.model_dump_json(exclude_none=True, indent=2), encoding="utf-8"
+        )
 
 
 def _question_attributes(question: Question) -> dict[str, str]:

@@ -1,19 +1,24 @@
 import os
-from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 
 from dotenv import load_dotenv
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_LOCATION = "global"
 
 
-@dataclass(frozen=True)
-class Settings:
-    google_cloud_project: str | None
-    google_cloud_location: str
-    model: str
+type Setting = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    google_cloud_project: Setting | None
+    google_cloud_location: Setting
+    model: Setting
     data_dir: Path
     runs_dir: Path
     prompt_path: Path

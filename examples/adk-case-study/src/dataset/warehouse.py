@@ -84,8 +84,9 @@ class Warehouse:
 
     def country_series(
         self, country: str, indicator: str, start_year: int, end_year: int
-    ) -> list[tuple[int, float]]:
-        if self.find_indicator(indicator) is None:
+    ) -> tuple[Indicator, list[tuple[int, float]]]:
+        info = self.find_indicator(indicator)
+        if info is None:
             raise InvalidQueryError(f"Unknown indicator '{indicator}'.")
         cursor = self._connection.cursor()
         cursor.execute(
@@ -94,4 +95,4 @@ class Warehouse:
             " ORDER BY year",
             [country, start_year, end_year],
         )
-        return [(int(year), float(value)) for year, value in cursor.fetchall()]
+        return info, [(int(year), float(value)) for year, value in cursor.fetchall()]
