@@ -163,8 +163,12 @@ async def run_batch(
         dataset=f"{ATTRIBUTION}, owid/co2-data@{OWID_COMMIT}",
         outcomes=outcomes,
     )
-    await asyncio.to_thread(manifest.write, run_dir)
+    await asyncio.to_thread(_write_manifest, run_dir, manifest)
     return manifest
+
+
+def _write_manifest(run_dir: Path, manifest: RunManifest) -> None:
+    (run_dir / "manifest.json").write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
 
 
 def build_gemini(settings: Settings) -> Gemini:
