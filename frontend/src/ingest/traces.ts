@@ -1,0 +1,152 @@
+import type { ToolCall, ToolResult, Trace } from '@/model'
+import type { Item, Selection, Span } from './display'
+
+function readMeter(id: string, site: string, result: ToolResult, repeated = false): ToolCall {
+  return {
+    id,
+    name: 'read_meter',
+    arguments: { site, unit: 'MWh' },
+    result,
+    repeated,
+    latencyMs: repeated ? 214 : 162,
+  }
+}
+
+function buildCallSpans(calls: ToolCall[], parentId?: string): Span[] {
+  return calls.map((call) => ({
+    id: 'span-' + call.id,
+    parentId,
+    name: call.name,
+    callId: call.id,
+    detail: call.latencyMs + ' ms',
+  }))
+}
+
+function buildSpanTree(calls: ToolCall[]): Span[] {
+  return [
+    { id: 'root', name: 'energy_agent', detail: 'Agent turn' },
+    { id: 'model', parentId: 'root', name: 'plan_query', detail: 'Model request' },
+    ...(calls.length
+      ? [
+          {
+            id: 'group',
+            parentId: 'root',
+            name: 'execute_tool (merged)',
+            detail: 'Structural wrapper only',
+          },
+        ]
+      : []),
+    ...buildCallSpans(calls, 'group'),
+    { id: 'end', parentId: 'root', name: 'finish_turn', detail: 'End of execution' },
+  ]
+}
+
+export function createItem(selection: Selection, trace: Trace, outcome: Item['outcome']): Item {
+  return {
+    trace: {
+      ...trace,
+      id: selection.source + '/' + trace.id,
+      inputId: selection.source + '/' + trace.inputId,
+    },
+    source: selection.source,
+    batches: [selection.example],
+    role: selection.role,
+    outcome,
+    spans: buildCallSpans(trace.calls),
+    modes: [],
+  }
+}
+
+const pageCount = 80
+const rowsPerPage = 24
+
+function listMeterPages(index: number) {
+  return Array.from({ length: pageCount }, (_, i): ToolCall => ({
+    id: 'page-' + (i + 1),
+    name: 'list_meters',
+    arguments: { page: i + 1, cluster: index },
+    latencyMs: 108 + i,
+    result: {
+      kind: 'rows',
+      truncated: i === 0,
+      rows: Array.from({ length: rowsPerPage }, (_, row) => ({
+        meter: index + '-' + (rowsPerPage * i + row),
+        reading: row + 12,
+        unit: 'MWh',
+      })),
+    },
+  }))
+}
+
+const error =
+  'Meter lookup failed. The requested site was absent from the daily index.\nCheck the site code and retry with the regional index.\nUpstream detail: <b>site unavailable</b>.'
+
+const scenarios = ['empty', 'retry', 'partial', 'missing', 'long', 'long', 'failed']
+export const logRuns = [1, 2, 3, 7]
+
+export function createMeterRun(selection: Selection, index: number): Item {
+  const scenario = scenarios[index - 1]
+  const logs = selection.example === 'logs'
+  const rerun = scenario === 'empty' || scenario === 'retry'
+  const site = rerun ? 'Delta' : 'Ridge ' + index
+  const value = rerun ? 38 : index + 10
+  const read = (result: ToolResult) => readMeter('read-1', site, result)
+  let outcome: Item['outcome'] = 'Response'
+  const trace: Trace = {
+    id: 'run-' + String(index).padStart(3, '0'),
+    inputId: 'meter-' + site,
+    question: 'What was the daily output at ' + site + '?',
+    calls: [],
+    answer: site + ' produced ' + value + ' MWh.',
+    duration: '2.7 s',
+    tokens: 1510,
+    cost: null,
+    signals: [],
+  }
+  switch (scenario) {
+    case 'empty':
+    case 'retry': {
+      const empty = scenario === 'empty'
+      const rows = empty ? [] : [{ value }]
+      trace.calls = [
+        read({ kind: 'error', message: error }),
+        readMeter('read-2', site, { kind: 'rows', rows }, true),
+      ]
+      trace.cost = empty ? '$0.0030 estimated' : logs ? '$0.0032 reported' : null
+      trace.signals = ['Tool error', 'Repeated', ...(empty ? ['0 rows'] : [])]
+      break
+    }
+    case 'partial':
+      trace.calls = [read({ kind: 'text', text: '<em>Partial reading</em>', truncated: true })]
+      trace.signals = ['Truncated']
+      if (logs) trace.answer = site + ' produced 17 MWh.'
+      break
+    case 'missing':
+      outcome = 'Missing'
+      trace.calls = [read({ kind: 'missing' })]
+      trace.signals = ['No result']
+      trace.answer = null
+      break
+    case 'long':
+      trace.calls = listMeterPages(index)
+      trace.question = 'Which meters reported in cluster ' + index + '?'
+      trace.answer = 'The index returned ' + trace.calls.length + ' pages.'
+      trace.duration = '29.4 s'
+      trace.tokens = 34862
+      trace.signals = ['Truncated', 'Above twice the median']
+      break
+    case 'failed':
+      outcome = 'Error'
+      trace.answer = null
+      trace.calls = [read({ kind: 'rows', rows: [{ value }] })]
+      break
+    default:
+      trace.calls = [read({ kind: 'rows', rows: [{ value }] })]
+  }
+  return {
+    ...createItem(selection, trace, outcome),
+    spans: buildSpanTree(trace.calls),
+    modes: rerun ? ['Unsupported answer', 'Tool error'] : [],
+    error: outcome === 'Error' ? error : undefined,
+  }
+}
