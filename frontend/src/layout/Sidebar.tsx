@@ -1,8 +1,8 @@
-import { BookOpenCheck, Keyboard, LayoutGrid, Scale, Wind } from 'lucide-react'
+import { BookOpenCheck, Table2, Keyboard, LayoutGrid, Scale, Wind } from 'lucide-react'
 import type { Report, Sample } from '@/model'
 import { cn } from '@/components/utils'
 import mark from '@/mark.svg?inline'
-import { href, type getRoute } from './navigation'
+import { href, itemsPath, type getRoute } from './navigation'
 
 type SidebarProps = {
   sample: Sample
@@ -12,14 +12,19 @@ type SidebarProps = {
 }
 
 export function Sidebar({ sample, route, showKeys, close }: SidebarProps) {
-  const { page, report } = route
+  const { page } = route
+  const report = 'report' in route ? route.report : undefined
+  const selected = report ?? sample.reports[0]
+  const active = page === 'trace' || page === 'import' ? 'items' : page
   const links = [
     { id: 'overview', name: 'Overview', icon: LayoutGrid },
+    { id: 'items', name: 'Items', icon: Table2 },
     { id: 'review', name: 'Review', icon: BookOpenCheck },
     { id: 'judges', name: 'Judges', icon: Scale },
   ] as const
   function selectMode(mode: Report) {
-    return href(page, mode.id, page === 'review' ? mode.exampleId : undefined)
+    if (page === 'review') return href(page, mode.id, mode.exampleId)
+    return href(page === 'overview' ? page : 'judges', mode.id)
   }
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-muted">
@@ -37,32 +42,41 @@ export function Sidebar({ sample, route, showKeys, close }: SidebarProps) {
         </div>
       </div>
       <nav aria-label="Workspace" className="space-y-1 px-3" onClick={close}>
-        {links.map(({ id, name, icon: Icon }) => (
-          <a
-            key={id}
-            href={href(id, report.id, id === 'review' ? report.exampleId : undefined)}
-            aria-current={page === id ? 'page' : undefined}
-            className={cn('nav-link', page === id && 'nav-active')}
-          >
-            <Icon className="size-[17px]" />
-            {name}
-          </a>
-        ))}
+        {links.map(({ id, name, icon: Icon }) => {
+          const target =
+            id === 'items'
+              ? itemsPath
+              : selected && href(id, selected.id, id === 'review' ? selected.exampleId : undefined)
+          if (!target) return null
+          return (
+            <a
+              key={id}
+              href={target}
+              aria-current={active === id ? 'page' : undefined}
+              className={cn('nav-link', active === id && 'nav-active')}
+            >
+              <Icon className="size-[17px]" />
+              {name}
+            </a>
+          )
+        })}
       </nav>
-      <nav aria-label="Failure modes" className="mt-7 space-y-0.5 px-3" onClick={close}>
-        <div className="mb-2 px-3 text-xs font-medium text-secondary">Failure modes</div>
-        {sample.reports.map((mode) => (
-          <a
-            key={mode.id}
-            href={selectMode(mode)}
-            aria-current={report.id === mode.id ? 'true' : undefined}
-            className={cn('nav-link mode-link', report.id === mode.id && 'mode-active')}
-          >
-            <span aria-hidden className="size-2 rounded-full border-[1.4px] border-current" />
-            {mode.name}
-          </a>
-        ))}
-      </nav>
+      {selected && (
+        <nav aria-label="Failure modes" className="mt-7 space-y-0.5 px-3" onClick={close}>
+          <div className="mb-2 px-3 text-xs font-medium text-secondary">Failure modes</div>
+          {sample.reports.map((mode) => (
+            <a
+              key={mode.id}
+              href={selectMode(mode)}
+              aria-current={report?.id === mode.id ? 'true' : undefined}
+              className={cn('nav-link mode-link', report?.id === mode.id && 'mode-active')}
+            >
+              <span aria-hidden className="size-2 rounded-full border-[1.4px] border-current" />
+              {mode.name}
+            </a>
+          ))}
+        </nav>
+      )}
       <div className="mt-auto space-y-1 px-3 pb-3 pt-10">
         <button onClick={showKeys} className="nav-link w-full text-[13px]">
           <Keyboard className="size-4" />

@@ -1,8 +1,7 @@
-import { useEffect } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, CornerDownRight, Layers, ListChecks } from 'lucide-react'
 import { Comparison } from '@/components/Comparison'
 import { Button } from '@/components/ui/button'
-import { canUseShortcut } from '@/layout/keys'
+import { useTraceKeys } from '@/trace/useTraceKeys'
 import { href, reviewLink, type ReviewRoute } from '@/layout/navigation'
 import type { Example, Report, Sample } from '@/model'
 import { TraceNavigation } from '@/trace/TraceNavigation'
@@ -90,7 +89,9 @@ export function ReviewPage({
 
   function move(index: number) {
     const next = queue[index]
-    if (next) window.location.hash = reviewLink(next, report)
+    if (!next) return false
+    window.location.hash = reviewLink(next, report)
+    return true
   }
 
   function undo() {
@@ -100,24 +101,7 @@ export function ReviewPage({
     else document.getElementById('pass')?.focus()
   }
 
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (!canUseShortcut(event) || event.ctrlKey || event.metaKey) return
-      if (event.target instanceof HTMLPreElement && event.key.startsWith('Arrow')) return
-      const key = event.key.toLowerCase()
-      const actions: Record<string, string> = { p: 'pass', f: 'fail', d: 'defer', u: 'undo' }
-      if (key === 'e') calls.toggleAll()
-      else if (['j', 'arrowdown', 'arrowright'].includes(key))
-        document.getElementById('next')?.click()
-      else if (['k', 'arrowup', 'arrowleft'].includes(key))
-        document.getElementById('previous')?.click()
-      else if (route.practice && actions[key]) document.getElementById(actions[key])?.click()
-      else return
-      event.preventDefault()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
+  useTraceKeys(position, move, calls.toggleAll, route.practice)
 
   return (
     <div className="review-frame">

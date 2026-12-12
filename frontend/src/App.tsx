@@ -2,28 +2,38 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, FlaskConical, Menu, PanelLeft, Search } from 'lucide-react'
 import { Button } from './components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './components/ui/dialog'
+import type { IngestAdapter } from './ingest/display'
+import { useItems } from './items/useItems'
 import { Commands, Shortcuts } from './layout/Commands'
 import { canUseShortcut } from './layout/keys'
 import { getRoute, href } from './layout/navigation'
+import { WorkspacePage } from './layout/WorkspacePage'
 import { Sidebar } from './layout/Sidebar'
 import { ThemeMenu } from './layout/ThemeMenu'
-import { Overview } from './reports/Overview'
-import { ReportPage } from './reports/ReportPage'
-import { ReviewPage } from './review/ReviewPage'
 import { usePractice } from './review/usePractice'
 import type { Sample } from './model'
 
-const titles = { judges: 'Judge report', overview: 'Overview', review: 'Review' }
+const titles = {
+  unavailable: 'Example unavailable',
+  items: 'Items',
+  import: 'Import',
+  trace: 'Trace explorer',
+  judges: 'Judge report',
+  overview: 'Overview',
+  review: 'Review',
+}
 type Overlay = 'Navigation' | 'Shortcuts' | 'Commands'
 
-export function App({ sample }: { sample: Sample }) {
+export function App({ sample, ingest }: { sample: Sample; ingest: IngestAdapter }) {
   const [hash, setHash] = useState(window.location.hash)
   const [collapsed, setCollapsed] = useState(false)
   const [overlay, setOverlay] = useState<Overlay | null>(null)
   const main = useRef<HTMLElement>(null)
   const returnTo = useRef<HTMLElement | null>(null)
-  const route = getRoute(sample, hash)
-  const { page, report } = route
+  const items = useItems()
+  const route = getRoute(sample, hash, items.workspace.items)
+  const { page } = route
+  const report = 'report' in route ? route.report : undefined
   const practice = usePractice(sample.practice)
 
   function open(name: Overlay) {
@@ -42,7 +52,7 @@ export function App({ sample }: { sample: Sample }) {
   }, [])
 
   useEffect(() => {
-    document.title = `${titles[page]} · ${report.name} · faultbook`
+    document.title = [titles[page], report?.name, 'faultbook'].filter(Boolean).join(' · ')
     function onKey(event: KeyboardEvent) {
       if (!canUseShortcut(event)) return
       if (event.ctrlKey || event.metaKey) {
@@ -50,6 +60,7 @@ export function App({ sample }: { sample: Sample }) {
         open('Commands')
       } else if (event.key === '?') open('Shortcuts')
       else {
+        if (page !== 'judges' && page !== 'overview' && page !== 'review') return
         if (route.page === 'review' && route.practice) return
         const mode = sample.reports[Number(event.key) - 1]
         if (!mode) return
@@ -135,13 +146,13 @@ export function App({ sample }: { sample: Sample }) {
           </div>
         </header>
         <main id="content" className="outline-none" ref={main} tabIndex={-1}>
-          {route.page === 'judges' && (
-            <ReportPage key={report.id} report={report} example={route.example} />
-          )}
-          {route.page === 'overview' && <Overview sample={sample} report={report} />}
-          {route.page === 'review' && (
-            <ReviewPage key={hash} route={route} sample={sample} practice={practice} />
-          )}
+          <WorkspacePage
+            route={route}
+            items={items}
+            ingest={ingest}
+            sample={sample}
+            practice={practice}
+          />
         </main>
       </div>
       <Dialog
@@ -172,7 +183,9 @@ export function App({ sample }: { sample: Sample }) {
               : 'Navigate the sample project.'}
           </DialogDescription>
           {overlay === 'Shortcuts' && <Shortcuts />}
-          {overlay === 'Commands' && <Commands report={report} sample={sample} />}
+          {overlay === 'Commands' && (
+            <Commands report={report ?? sample.reports[0]} sample={sample} />
+          )}
           {overlay === 'Navigation' && sidebar}
         </DialogContent>
       </Dialog>

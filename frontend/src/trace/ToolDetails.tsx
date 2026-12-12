@@ -29,7 +29,7 @@ function renderResult(result: ToolResult) {
   }
 }
 
-function CodeBlock({ title, text }: { title: string; text: string }) {
+export function CodeBlock({ title, text }: { title: string; text: string }) {
   const [copy, setCopy] = useState<'Copy' | 'Copied' | 'Select the text to copy manually'>('Copy')
   async function copyText() {
     try {

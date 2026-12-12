@@ -27,9 +27,11 @@ describe('illustrations', () => {
       expect(review).toBeUndefined()
     }
     const route = getRoute(sample, '#/review/evidence/not-in-sample')
-    if (route.page !== 'review') throw new Error('Expected a safe development fallback')
-    expect(route.item.review).toBeDefined()
-    expect(route.queue).toBe(sample.development)
+    expect(route).toEqual({ page: 'unavailable' })
+    const allowed = getRoute(sample, '#/review/evidence/dev-042')
+    if (allowed.page !== 'review') throw new Error('Expected the development queue')
+    expect(allowed.item.review).toBeDefined()
+    expect(allowed.queue).toBe(sample.development)
   })
 })
 

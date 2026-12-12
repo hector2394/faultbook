@@ -10,8 +10,8 @@ type TraceNavigationProps = {
 
 export function TraceNavigation({ id, position, total, onMove }: TraceNavigationProps) {
   return (
-    <div className="flex items-center gap-2">
-      <h1 className="mr-2 font-mono text-sm font-medium tracking-normal">{id}</h1>
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <h1 className="mr-2 break-all font-mono text-sm font-medium tracking-normal">{id}</h1>
       <Button
         id="previous"
         variant="outline"

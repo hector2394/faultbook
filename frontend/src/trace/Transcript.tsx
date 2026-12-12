@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import {
   Bot,
   ChevronRight,
@@ -21,12 +21,12 @@ export function useCalls(trace: Trace, initial?: string) {
   function toggle(id: string) {
     setOpened((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]))
   }
-  function inspect(id: string) {
+  const inspect = useCallback((id: string) => {
     setOpened((ids) => (ids.includes(id) ? ids : [...ids, id]))
     const target = document.getElementById(`call-${id}`)
     target?.focus({ preventScroll: true })
     target?.scrollIntoView({ block: 'start' })
-  }
+  }, [])
   return { opened, expanded, toggle, toggleAll, inspect }
 }
 
@@ -34,14 +34,19 @@ function CallRow({
   call,
   position,
   controls,
+  locate,
 }: {
   call: ToolCall
   position: number
   controls: ReturnType<typeof useCalls>
+  locate?: (id: string) => void
 }) {
   const open = controls.opened.includes(call.id)
   const { result } = call
-  const warning = result.kind === 'missing' || (result.kind === 'rows' && result.rows.length === 0)
+  const warning =
+    result.kind === 'missing' ||
+    (result.kind === 'rows' && result.rows.length === 0) ||
+    (result.kind === 'text' && result.truncated)
   return (
     <li className={cn('rounded-lg border', open && 'border-emphasis shadow-xs')}>
       <button
@@ -65,7 +70,16 @@ function CallRow({
         {call.repeated && <span className="badge warn">Repeated</span>}
         <span className="ml-auto font-mono text-xs text-secondary">{call.latencyMs} ms</span>
       </button>
-      {open && <ToolDetails call={call} />}
+      {open && (
+        <>
+          <ToolDetails call={call} />
+          {locate && (
+            <Button variant="soft" size="sm" className="mb-4 ml-4" onClick={() => locate(call.id)}>
+              Locate span {position}
+            </Button>
+          )}
+        </>
+      )}
     </li>
   )
 }
@@ -73,9 +87,13 @@ function CallRow({
 export function Transcript({
   trace,
   controls,
+  locate,
+  answer,
 }: {
+  answer?: ReactNode
   trace: Trace
   controls: ReturnType<typeof useCalls>
+  locate?: (id: string) => void
 }) {
   return (
     <section aria-label="Transcript" className="min-w-0 space-y-6 [overflow-wrap:anywhere]">
@@ -112,7 +130,13 @@ export function Transcript({
         </div>
         <ol className="space-y-2">
           {trace.calls.map((call, index) => (
-            <CallRow key={call.id} call={call} controls={controls} position={index + 1} />
+            <CallRow
+              key={call.id}
+              call={call}
+              controls={controls}
+              position={index + 1}
+              locate={locate}
+            />
           ))}
         </ol>
       </div>
@@ -120,7 +144,9 @@ export function Transcript({
         <h2 className="flex items-center gap-2">
           <Bot className="size-5 text-link" /> Final answer
         </h2>
-        <p className="mt-2 whitespace-pre-wrap">{trace.answer ?? 'No final answer recorded.'}</p>
+        {answer ?? (
+          <p className="mt-2 whitespace-pre-wrap">{trace.answer ?? 'No final answer recorded.'}</p>
+        )}
       </div>
     </section>
   )

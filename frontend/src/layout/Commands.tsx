@@ -1,17 +1,17 @@
 import { useState } from 'react'
 import type { Report, Sample } from '@/model'
 import { DialogClose } from '@/components/ui/dialog'
-import { href, reviewLink } from './navigation'
+import { href, itemsPath, importPath, reviewLink } from './navigation'
 
 const shortcuts = [
   ['J / K', 'Next or previous trace'],
-  ['Arrow keys', 'Move between traces'],
+  ['Arrow keys', 'Move between traces or scroll the focused pane'],
   ['E', 'Expand or collapse all calls'],
   ['P / F / D', 'Pass, start a failure note or defer'],
   ['⌘ / Ctrl + Enter', 'Save the failure note'],
   ['U', 'Undo the last practice label'],
   ['Esc', 'Leave the note or close a dialog'],
-  ['1 – 3', 'Select a failure mode in sidebar order outside Practice'],
+  ['1 – 3', 'Select a failure mode in reports and Development'],
   ['⌘ / Ctrl + K', 'Open commands'],
   ['?', 'Show shortcuts'],
 ]
@@ -31,18 +31,22 @@ export function Shortcuts() {
   )
 }
 
-export function Commands({ sample, report }: { sample: Sample; report: Report }) {
+export function Commands({ sample, report }: { sample: Sample; report?: Report }) {
   const [filter, setFilter] = useState('')
   const links = [
-    { name: 'Overview', target: href('overview', report.id) },
+    { name: 'Items', target: itemsPath },
+    { name: 'Import examples', target: importPath },
+    ...(report ? [{ name: 'Overview', target: href('overview', report.id) }] : []),
     ...sample.reports.map((mode) => ({
       name: `Judge report · ${mode.name}`,
       target: href('judges', mode.id),
     })),
-    ...[...sample.development, ...sample.practice].map((item) => ({
-      name: `${item.trace.id} · ${item.trace.question}`,
-      target: reviewLink(item, report),
-    })),
+    ...(report
+      ? [...sample.development, ...sample.practice].map((item) => ({
+          name: `${item.trace.id} · ${item.trace.question}`,
+          target: reviewLink(item, report),
+        }))
+      : []),
   ].filter((link) => link.name.toLowerCase().includes(filter.toLowerCase()))
   return (
     <div className="mt-4">
