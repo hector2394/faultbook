@@ -7,7 +7,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from faultbook._workspace import NON_OWNER_ACCESS, check_access_list, ensure_workspace
-from faultbook.ingest import replays
+from faultbook.ingest import input_protection, replays
 from faultbook.ingest.remapping import remap_groups_v3
 
 MIGRATIONS = (
@@ -20,6 +20,7 @@ MIGRATIONS = (
     "007_review_history.sql",
     "008_review_scope.sql",
     "009_input_review.sql",
+    "010_input_protection.sql",
 )
 
 
@@ -83,6 +84,8 @@ def _migrate(db: sqlite3.Connection) -> None:
             _backfill_v3(db)
         if number == 9:
             replays.withdraw_invalid(db)
+        if number == 10:
+            input_protection.link_inputs(db)
         db.execute(f"PRAGMA user_version = {number}")
 
 
