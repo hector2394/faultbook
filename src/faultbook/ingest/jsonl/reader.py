@@ -11,7 +11,7 @@ from typing import BinaryIO, Never, cast
 from ..otlp.recognition import is_otlp, probe
 from ..otlp.stream import MAX_ENVELOPE_BYTES, OtlpError, OtlpReadError, documents
 from ..records import Batch, Json, Record
-from .diagnostics import Expose, Report
+from .diagnostics import Expose, MappingIssue, Report
 from .mapping import ADAPTER, MAX_PREVIEW_FIELDS, FieldMapping, describe_fields, load_mapping
 from .pointers import Problem
 from .selection import build_record, mapped_additions, new_fields
@@ -229,7 +229,7 @@ def _scan(
     lines: Iterable[bytes],
     batch: Batch,
     report: Report,
-    expose: Expose | None,
+    collect_issues: bool,
     *,
     sample_line: int | None = None,
     preview: bool = False,
@@ -240,9 +240,7 @@ def _scan(
     except Problem as error:
         report.reject(error, details=False)
         return
-    details = (
-        batch.split == "development" and batch.file_fingerprint is not None and expose is not None
-    )
+    details = batch.split == "development" and batch.file_fingerprint is not None and collect_issues
     for raw in _file_lines(lines, report, batch.file_fingerprint, details):
         try:
             record = _process_row(
@@ -264,14 +262,22 @@ def preview_jsonl(
 ) -> dict[str, Json]:
     """Only expose verified bytes. The owner checks the exact batch and records each view."""
     report = Report()
-    for _ in _scan(lines, batch, report, expose, sample_line=sample_line, preview=True):
+    for _ in _scan(lines, batch, report, expose is not None, sample_line=sample_line, preview=True):
         pass
     return report.release(batch, expose)
 
 
+def inspect_upload(lines: Iterable[bytes], batch: Batch) -> tuple[Report, tuple[MappingIssue, ...]]:
+    report = Report()
+    for _ in _scan(lines, batch, report, True, preview=True):
+        pass
+    paths = load_mapping(batch.mapping).roots if batch.mapping is not None else ()
+    return report, report.mapping_issues(paths)
+
+
 def preview_saved_mapping(lines: Iterable[bytes], batch: Batch) -> dict[str, Json]:
     report = Report()
-    for _ in _scan(lines, batch, report, None, preview=True, check_reuse=True):
+    for _ in _scan(lines, batch, report, False, preview=True, check_reuse=True):
         pass
     return report.counts()
 
@@ -281,7 +287,7 @@ def read_jsonl(
 ) -> Iterator[Record]:
     """Exhaust within private staging. Any errors invalidate the entire batch."""
     report = Report()
-    yield from _scan(lines, batch, report, expose)
+    yield from _scan(lines, batch, report, expose is not None)
     if report.errors:
         raise JsonlError(report.release(batch, expose))
 

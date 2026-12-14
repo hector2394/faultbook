@@ -8,6 +8,7 @@ from uuid import uuid4
 from faultbook.ingest import raw, storage, ui_mappings
 from faultbook.ingest.database import UiDatabase
 from faultbook.ingest.jsonl import ADAPTER
+from faultbook.ingest.jsonl.diagnostics import MappingIssue
 from faultbook.ingest.records import Batch, Split
 from faultbook.ingest.summary import Summary
 from faultbook.ingest.ui_mappings import (
@@ -45,6 +46,7 @@ class Receipt:
     summary: Summary | None = None
     saved_mapping: SavedMapping | None = None
     mapping_reuse_unavailable: MappingReuseReason | None = None
+    issues: tuple[MappingIssue, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -115,8 +117,8 @@ class ImportLedger:
                 raise StaleJob
             db.execute(
                 """INSERT INTO ui_import_receipts
-                   (id,launch_id,status,format,rows,errors,summary,mapping_reuse_unavailable,split)
-                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                   (id,launch_id,status,format,rows,errors,summary,mapping_reuse_unavailable,issues,split)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
                 (receipt.id, self._launch, *_encode(receipt), receipt.split),
             )
 
@@ -217,7 +219,7 @@ class ImportLedger:
         self._require(db, receipt.id, previous)
         db.execute(
             """UPDATE ui_import_receipts SET status=?,format=?,rows=?,errors=?,summary=?,
-               mapping_reuse_unavailable=? WHERE id=?""",
+               mapping_reuse_unavailable=?,issues=? WHERE id=?""",
             (*_encode(receipt), receipt.id),
         )
 
@@ -241,13 +243,13 @@ def _check_random_selection(db: sqlite3.Connection, batch: Batch) -> None:
 
 def _receipt(db: sqlite3.Connection, key: str) -> Receipt | None:
     row = db.execute(
-        """SELECT status,split,format,rows,errors,summary,mapping_reuse_unavailable
+        """SELECT status,split,format,rows,errors,summary,mapping_reuse_unavailable,issues
            FROM ui_import_receipts WHERE id=?""",
         (key,),
     ).fetchone()
     if row is None:
         return None
-    status, split, format, rows, errors, summary, reason = row
+    status, split, format, rows, errors, summary, reason, issues = row
     return Receipt(
         key,
         status,
@@ -257,10 +259,11 @@ def _receipt(db: sqlite3.Connection, key: str) -> Receipt | None:
         json.loads(errors),
         Summary(**json.loads(summary)) if summary is not None else None,
         mapping_reuse_unavailable=reason,
+        issues=tuple(MappingIssue(**issue) for issue in json.loads(issues)),
     )
 
 
-def _encode(receipt: Receipt) -> tuple[str, str | None, int, str, str | None, str | None]:
+def _encode(receipt: Receipt) -> tuple[str, str | None, int, str, str | None, str | None, str]:
     return (
         receipt.status,
         receipt.format,
@@ -270,4 +273,5 @@ def _encode(receipt: Receipt) -> tuple[str, str | None, int, str, str | None, st
         if receipt.summary is not None
         else None,
         receipt.mapping_reuse_unavailable,
+        json.dumps([asdict(issue) for issue in receipt.issues]),
     )

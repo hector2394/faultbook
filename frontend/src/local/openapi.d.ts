@@ -348,6 +348,15 @@ export interface components {
             response: string;
             response_confirmed: components["schemas"]["ConfirmedResponse"];
         };
+        /** MappingIssue */
+        MappingIssue: {
+            /** Kind */
+            kind: string;
+            /** Line */
+            line: number;
+            /** Path */
+            path: string;
+        };
         /** @enum {string} */
         MappingReuseReason: "mapping_too_large" | "template_shape_incomplete" | "mapping_not_displayable";
         /** MatchCandidate */
@@ -395,6 +404,11 @@ export interface components {
             format?: components["schemas"]["ImportFormat"] | null;
             /** Id */
             id: string;
+            /**
+             * Issues
+             * @default []
+             */
+            issues: components["schemas"]["MappingIssue"][];
             mapping_reuse_unavailable?: components["schemas"]["MappingReuseReason"] | null;
             /**
              * Rows

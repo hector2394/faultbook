@@ -55,6 +55,13 @@ test('changing source or mapping requires confirming the actual response again',
   await mapExecution(page)
   await page.getByLabel('Actual response', { exact: true }).fill('/result/alternate')
   await expect(confirmation).not.toBeChecked()
+  await page.getByLabel('Input', { exact: true }).fill('/unknown')
+  await page.getByRole('textbox', { name: /^Synthetic JSON template/ }).fill(
+    JSON.stringify({ ...JSON.parse(template), unknown: 'example' }),
+  )
+  await confirmation.check()
+  await page.getByRole('button', { name: 'Validate full file' }).click()
+  await expect(page.getByRole('alert')).toContainText('Line 1 · missing input /unknown')
   expect(externalRequests).toEqual([])
 })
 

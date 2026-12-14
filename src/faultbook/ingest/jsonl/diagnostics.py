@@ -9,6 +9,13 @@ type Expose = Callable[[Batch, Location], bool]
 _MAX_ISSUES = 20
 
 
+@dataclass(frozen=True)
+class MappingIssue:
+    line: int
+    kind: str
+    path: str
+
+
 @dataclass
 class Report:
     rows: int = 0
@@ -26,6 +33,15 @@ class Report:
         # Keep bounded examples per kind until we know the digest of the complete file.
         if details and self.errors[error.kind] <= _MAX_ISSUES:
             self.candidates.append((self.rows, error.kind, error.path))
+
+    def mapping_issues(self, paths: tuple[str, ...]) -> tuple[MappingIssue, ...]:
+        if not self.verified:
+            return ()
+        # Only echo owner-supplied pointers, never keys discovered in uploaded data.
+        return tuple(
+            MappingIssue(line, kind, path if path in paths and path.isprintable() else "")
+            for line, kind, path in self.candidates[:_MAX_ISSUES]
+        )
 
     def counts(self) -> dict[str, Json]:
         return {
