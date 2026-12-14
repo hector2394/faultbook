@@ -5,44 +5,18 @@ import { EvidenceHistoryPanel } from './evidence/EvidenceHistory'
 import { useLocalRead } from './useLocalRead'
 import { TraceEvidence } from './TraceEvidence'
 
-export function ItemsPage({
-  api,
-  project,
-  canImport,
-}: {
-  api: ItemReadApi
-  project: string
-  canImport: boolean
-}) {
+export function DemoItems({ api, project }: { api: ItemReadApi; project: string }) {
   const result = useLocalRead(api.listItems)
   return (
     <div className="space-y-4">
       <h1>Items</h1>
       {!result && <p role="status">Loading executions…</p>}
-      {result?.kind === 'error' && <p role="alert">{result.message ?? 'Could not load Items.'}</p>}
-      {(result?.kind === 'missing' || result?.kind === 'over-budget') && (
-        <p role="alert">Could not load Items.</p>
-      )}
+      {result && result.kind !== 'ready' && <p role="alert">Could not load Items.</p>}
       {result?.kind === 'ready' &&
-        (result.value.items.length > 0 ? (
-          <ul className="divide-y rounded-lg border bg-panel">
-            {result.value.items.map(({ id }) => (
-              <li key={id} className="p-3">
-                <a className="text-link underline" href={itemHref(project, id)}>
-                  Execution {id}
-                </a>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="space-y-2">
-            <p>No executions yet</p>
-            {canImport && (
-              <a className="text-link underline" href="#/import">
-                Import an execution file
-              </a>
-            )}
-          </div>
+        result.value.items.map(({ id }) => (
+          <a key={id} className="text-link underline" href={itemHref(project, id)}>
+            Open sample execution
+          </a>
         ))}
     </div>
   )

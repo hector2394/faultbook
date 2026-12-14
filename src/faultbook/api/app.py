@@ -22,6 +22,7 @@ from faultbook.api.jobs import JobBusy, Jobs, JobStateUnavailable, UnknownJob
 from faultbook.api.models import (
     DevelopmentItem,
     Items,
+    ItemSearch,
     MapImport,
     ProblemResponse,
     Receipt,
@@ -32,6 +33,7 @@ from faultbook.api.staging import stage_jobs
 from faultbook.api.upload import receive_file
 from faultbook.ingest.database import ProjectChanged
 from faultbook.ingest.detail_budget import DetailUnavailable
+from faultbook.ingest.item_search import ItemPage, search_items
 from faultbook.ingest.jsonl.pointers import Problem
 from faultbook.ingest.project import Project
 from faultbook.ingest.ui_evidence import EvidenceUnavailable
@@ -110,6 +112,10 @@ def _routes(project: Project, scope: str) -> APIRouter:
     @router.get("/items")
     def items() -> Items:
         return list_items(project)
+
+    @router.post("/items/search", max_body_size=_MAX_SETTINGS_BYTES)
+    def search(spec: ItemSearch) -> ItemPage:
+        return search_items(project.ui_database, spec.search, spec.filter, spec.page)
 
     @router.get("/items/{key}")
     def item(key: str) -> DevelopmentItem:
