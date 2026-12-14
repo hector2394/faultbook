@@ -46,7 +46,7 @@ Open the access link printed in your terminal. It unlocks the app for that tab u
 
 For ordinary JSONL, map fields against a synthetic template with the same shape. Confirm which field holds the actual response. You can correct the mapping without uploading the file again. Validation reads the whole file before offering to save either format. Confirmed JSONL items show actual responses and references separately.
 
-After a successful development JSONL import with no restricted items, the app can remember the mapping for that source. It checks every row before offering the mapping again and asks you to confirm the actual response field. A change inside a mapped object or array may require a new mapping. If you import successfully with a mapping that cannot be reused, the receipt explains why and keeps any previous mapping. Import diagnostics never list the changed field names or values.
+After a successful development JSONL import with no restricted items, the app can remember the mapping for that source. It checks every row before offering the mapping again and asks you to confirm the actual response field. A change inside a mapped object or array may require a new mapping. If you import successfully with a mapping that cannot be reused, the receipt explains why and keeps any previous mapping. For a verified development upload, the receipt lists up to 20 validation errors with line numbers. It shows a path only when it matches a field you mapped. Reserved uploads show counts only.
 
 Import status survives service restart. A saved receipt confirms the whole batch. A draft interrupted by restart or expired before confirmation needs a fresh upload. If the result cannot be confirmed, check the receipt again before retrying. Reimporting the same bytes and mapping under the same source does not duplicate items.
 
@@ -54,9 +54,13 @@ The browser offers **Development**, **Challenge cases**, **Reserved test**, and 
 
 The browser has no Random option or provenance fields. Use the internal local API to record an owner-declared random draw with its population and procedure, or to supply an optional origin and producer versions. Faultbook does not verify representativeness. It rejects a Random declaration for a previously imported Challenge file under the same source, even if the file is renamed or remapped. Re-upload it as Challenge, or choose a separate draw. Keep the workspace private and leave the service on its loopback address.
 
+In **Items**, search the input preview, source or producer ID. Choose **Conflict** or an outcome and press **Search** to narrow the list. Use J and K or the arrow keys to move through a page, then press Enter to open an execution. **Back to items** keeps the page and filters. Search covers only the text available in the list. Large or disputed inputs may have no preview.
+
+Each page shows up to 25 development executions. Faultbook records exposure to the previews it returns, even if you never open the details.
+
 Open **Evidence history** on a development execution to see supported observations from the contributing files and their recorded producer versions. Missing provenance stays unknown. History does not show every ordered JSONL evidence field or serve the original files. Old links show the exact available observations or become unavailable when the item is reserved. Faultbook records exposure to development evidence shown in authorized comparisons.
 
-Open **Review evidence** to choose an observed conflicting value, confirm a possible repeat or separate execution, or choose the input for a disputed stable ID. A reason is required. If the evidence or another review changes before you save, reopen the comparison. The original observations stay in history. Unsupported or oversized comparisons stay read-only. A step’s status and outcome stay read-only because changing one alone can misstate the tool result. Source versions and supported step choices show the span they belong to.
+Open **Review evidence** to choose an observed conflicting value, confirm a possible repeat or separate execution, or choose the input for a disputed stable ID. A reason is required. If the evidence or another review changes before you save, reopen the comparison. The original observations stay in history. Unsupported or oversized comparisons stay read-only. A step’s status and outcome stay read-only because changing one alone can misstate the tool result. You can still resolve an independent conflict such as the step name. Source versions and supported step choices show the span they belong to.
 
 To test the local import with a synthetic file and a temporary SQLite project, build the frontend and run the local Playwright configuration from `frontend/`:
 
