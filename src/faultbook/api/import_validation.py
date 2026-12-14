@@ -164,4 +164,4 @@ def rejected(job: Job, result: Scan) -> Job:
         issues=result.issues,
         format=result.format,
     )
-    return replace(job, receipt=receipt)
+    return replace(job, batch=result.batch, receipt=receipt)
