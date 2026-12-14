@@ -1,13 +1,15 @@
 import sqlite3
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
+from contextlib import contextmanager
 from io import BufferedReader
 from pathlib import Path
 
 from pydantic import TypeAdapter
 
 from faultbook.ingest import evidence, identity, input_protection, policy, replays
+from faultbook.ingest.errors import ImportConflict
 from faultbook.ingest.errors import ImportRejected as ImportRejected
-from faultbook.ingest.raw import publish, snapshot_file, sync_directory
+from faultbook.ingest.raw import import_source, publish, snapshot_file, sync_directory
 from faultbook.ingest.records import Batch, Record, canonical
 from faultbook.ingest.remapping import remap_groups
 from faultbook.ingest.summary import Summary, summarize
@@ -15,6 +17,19 @@ from faultbook.ingest.summary import Summary, summarize
 _PROVENANCE = TypeAdapter(Batch)
 
 type Reader = Callable[[Path], Iterable[Record]]
+
+
+@contextmanager
+def open_import(path: Path) -> Generator[BufferedReader]:
+    try:
+        with import_source(path) as source:
+            yield source
+    except (ImportConflict, ImportRejected):
+        raise
+    except (TypeError, ValueError, OverflowError, RecursionError, sqlite3.IntegrityError):
+        raise ImportRejected("Invalid batch or record") from None
+    except OSError:
+        raise ImportRejected("Could not read or store the import") from None
 
 
 def import_batch(

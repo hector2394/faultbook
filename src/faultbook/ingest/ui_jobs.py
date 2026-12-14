@@ -5,8 +5,9 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from faultbook.ingest import raw, storage, ui_mappings
+from faultbook.ingest import storage, ui_mappings
 from faultbook.ingest.database import UiDatabase
+from faultbook.ingest.errors import ImportConflict
 from faultbook.ingest.jsonl import ADAPTER
 from faultbook.ingest.jsonl.diagnostics import MappingIssue
 from faultbook.ingest.records import Batch, Split
@@ -58,11 +59,11 @@ class StageStamp:
     lease_inode: int | None
 
 
-class StaleJob(ValueError):
+class StaleJob(ImportConflict):
     """The launch no longer owns this import or the job has already moved on."""
 
 
-class SamplingSelectionConflict(ValueError):
+class SamplingSelectionConflict(ImportConflict):
     """The source file already has a hand-picked selection on record."""
 
 
@@ -164,37 +165,30 @@ class ImportLedger:
         *,
         mapping_check: MappingCheck | None = None,
     ) -> Receipt:
-        try:
-            with raw.import_source(path) as source, self._database.transaction() as db:
-                self._require(db, receipt.id, "committing")
-                if batch.split != receipt.split:
-                    raise StaleJob
-                can_remember = batch.adapter == ADAPTER and batch.split == "development"
-                if can_remember:
-                    if mapping_check is None:
-                        raise SavedMappingStale
-                    ui_mappings.require(db, batch, mapping_check)
-                _check_random_selection(db, batch)
-                summary = storage.import_batch(
-                    db, self._database.path.parent / "raw", source, path.name, batch, read
-                )
-                if (
-                    can_remember
-                    and not summary.restricted
-                    and mapping_check is not None
-                    and not mapping_check.reused
-                    and receipt.mapping_reuse_unavailable is None
-                ):
-                    ui_mappings.save(db, batch, replay=summary.replay)
-                complete = replace(receipt, status="complete", summary=summary)
-                self._update(db, complete, "committing")
-            return complete
-        except (SamplingSelectionConflict, SavedMappingStale, StaleJob, storage.ImportRejected):
-            raise
-        except (TypeError, ValueError, OverflowError, RecursionError, sqlite3.IntegrityError):
-            raise storage.ImportRejected("Invalid batch or record") from None
-        except OSError:
-            raise storage.ImportRejected("Could not read or store the import") from None
+        with storage.open_import(path) as source, self._database.transaction() as db:
+            self._require(db, receipt.id, "committing")
+            if batch.split != receipt.split:
+                raise StaleJob
+            can_remember = batch.adapter == ADAPTER and batch.split == "development"
+            if can_remember:
+                if mapping_check is None:
+                    raise SavedMappingStale
+                ui_mappings.require(db, batch, mapping_check)
+            _check_random_selection(db, batch)
+            summary = storage.import_batch(
+                db, self._database.path.parent / "raw", source, path.name, batch, read
+            )
+            if (
+                can_remember
+                and not summary.restricted
+                and mapping_check is not None
+                and not mapping_check.reused
+                and receipt.mapping_reuse_unavailable is None
+            ):
+                ui_mappings.save(db, batch, replay=summary.replay)
+            complete = replace(receipt, status="complete", summary=summary)
+            self._update(db, complete, "committing")
+        return complete
 
     def _active(self, db: sqlite3.Connection) -> bool:
         return (
