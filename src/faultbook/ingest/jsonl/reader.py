@@ -271,7 +271,10 @@ def inspect_upload(lines: Iterable[bytes], batch: Batch) -> tuple[Report, tuple[
     report = Report()
     for _ in _scan(lines, batch, report, True, preview=True):
         pass
-    paths = load_mapping(batch.mapping).roots if batch.mapping is not None else ()
+    if not report.candidates:
+        return report, ()
+    mapping = _mapping(batch, preview=True)
+    paths = set(mapping.schema).union(mapping.roots) if mapping is not None else set[str]()
     return report, report.mapping_issues(paths)
 
 

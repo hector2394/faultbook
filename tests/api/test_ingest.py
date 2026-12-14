@@ -395,3 +395,18 @@ def test_mapping_errors_show_confirmed_paths_only_in_development(tmp_path: Path)
                 assert ui.get(route).json()["issues"] == result.json()["issues"]
             else:
                 assert not result.json().get("issues") and "/result" not in result.text
+
+
+def test_nested_type_error_uses_template_path_without_disclosing_new_keys(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        route = "/api/imports/" + ui.post("/api/imports", json={"source": "synthetic"}).json()["id"]
+        template = {**ROW, "input": {"text": "example", "parts": ["example"]}}
+        invalid = {**ROW, "input": {"text": 42, "private_key": "unknown"}}
+        nested = {**ROW, "input": {"parts": ["first", 42]}}
+        assert put(ui, route, invalid, nested).json()["status"] == "needs_mapping"
+        result = ui.post(route + "/mapping", json={"template": template, "mapping": MAPPING})
+        assert "private_key" not in result.text
+        assert result.json()["issues"] == [
+            {"line": 1, "path": "/input/text", "kind": "incompatible_type"},
+            {"line": 2, "path": "/input/parts", "kind": "incompatible_type"},
+        ]
