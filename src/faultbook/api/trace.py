@@ -1,0 +1,135 @@
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from faultbook.api.models import ToolFlag, TraceEvidence, TraceSpan, TraceValue, value_kind
+from faultbook.api.trace_selections import (
+    elapsed,
+    selected_span,
+    trace_choices,
+    withheld_step_decision,
+)
+from faultbook.ingest.otlp.adapter import summarize_stored
+from faultbook.ingest.otlp.genai import MODEL_FIELDS, TOOL_FIELDS, Operation
+from faultbook.ingest.otlp.summary import SpanEvidence
+from faultbook.ingest.otlp.values import Fields
+from faultbook.ingest.project import Item
+from faultbook.ingest.records import Json, canonical
+
+_ALLOWED_FIELDS = frozenset((*MODEL_FIELDS, *TOOL_FIELDS))
+_CONFLICT_FIELDS = _ALLOWED_FIELDS | {
+    "startTimeUnixNano",
+    "endTimeUnixNano",
+    "status",
+    "name",
+    "parentSpanId",
+    "outcome.state",
+}
+_MAX_SPANS = 32
+_MAX_LOGS = 16
+_MAX_TEXT = 1024
+_MAX_VARIANTS = 4
+_TOOL_FLAGS: tuple[ToolFlag, ...] = ("failed", "missing", "empty", "truncated")
+
+
+@dataclass
+class _Projection:
+    truncated: bool = False
+
+    def _value(self, value: Json) -> str:
+        text = value if isinstance(value, str) else canonical(value)
+        if len(text) > _MAX_TEXT:
+            self.truncated = True
+            text = text[:_MAX_TEXT] + "…"
+        return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+    def span(
+        self,
+        *,
+        key: str | None,
+        name: str | None,
+        operation: Operation,
+        fields: Fields,
+        conflicts: dict[str, tuple[Json, ...]],
+        tool_flags: frozenset[str] = frozenset(),
+        reviewed: Fields | None = None,
+    ) -> TraceSpan:
+        return TraceSpan(
+            id=key,
+            name=self._value(name) if name is not None else None,
+            operation=operation,
+            fields={
+                **{
+                    key: self._value(fields[key]) for key in sorted(fields.keys() & _ALLOWED_FIELDS)
+                },
+                **{
+                    key: self._value(value)
+                    for key, value in (reviewed or {}).items()
+                    if key != "name"
+                },
+            },
+            conflicts=sorted(conflicts.keys() & _CONFLICT_FIELDS),
+            tool_flags=[flag for flag in _TOOL_FLAGS if flag in tool_flags],
+            conflict_values={
+                key: self._variants(conflicts[key])
+                for key in sorted(conflicts.keys() & _CONFLICT_FIELDS)
+            },
+        )
+
+    def _variants(self, values: tuple[Json, ...]) -> list[TraceValue]:
+        if len(values) > _MAX_VARIANTS:
+            self.truncated = True
+        return [
+            TraceValue(text=self._value(value), kind=value_kind(value))
+            for value in values[:_MAX_VARIANTS]
+        ]
+
+
+def trace_of(item: Item) -> tuple[TraceEvidence | None, bool | None]:
+    raw: Iterable[tuple[tuple[Json, ...], Json]] = ((fact.field, fact.value) for fact in item.facts)
+    try:
+        trace = summarize_stored(raw, source=item.source)
+    except (ValueError, RecursionError, OverflowError):
+        return None, None
+    if not trace.spans and not trace.unlinked_logs:
+        return None, False
+    selected = trace_choices(item.resolutions)
+    projected: list[tuple[SpanEvidence, Fields]] = [(span, {}) for span in trace.spans]
+    if selected:
+        projected = [
+            selected_span(span, selected.get(span.span_id or "", {})) for span in trace.spans
+        ]
+        if any("startTimeUnixNano" in reviewed for _, reviewed in projected):
+            projected.sort(key=lambda pair: pair[0].sort_key())
+    withheld = any(withheld_step_decision(fact.field) for fact, _reason in item.resolutions)
+    conflicting = withheld or any(span.conflicts for span, _ in projected)
+    trace_elapsed = elapsed(span for span, _ in projected) if selected else trace.elapsed_ns
+    view = _Projection(
+        truncated=withheld
+        or len(trace.spans) > _MAX_SPANS
+        or len(trace.unlinked_logs) > _MAX_LOGS
+        or any(span.conflicts.keys() - _CONFLICT_FIELDS for span, _ in projected)
+    )
+    spans = [
+        view.span(
+            key=span.span_id,
+            name=span.name,
+            operation=span.operation,
+            fields=span.fields,
+            conflicts=span.conflicts,
+            tool_flags=span.tool_flags,
+            reviewed=reviewed,
+        )
+        for span, reviewed in projected[:_MAX_SPANS]
+    ]
+    logs = [
+        view.span(key=log.span_id, name=None, operation="log", fields=log.attributes, conflicts={})
+        for log in trace.unlinked_logs[:_MAX_LOGS]
+    ]
+    return TraceEvidence(
+        model_calls=trace.model_calls,
+        elapsed_ns=str(trace_elapsed) if trace_elapsed is not None else None,
+        unlinked_logs=len(trace.unlinked_logs),
+        unlinked_log_evidence=logs,
+        truncated=view.truncated,
+        spans=spans,
+    ), conflicting

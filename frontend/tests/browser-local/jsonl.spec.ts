@@ -1,0 +1,185 @@
+import { expect, test, type Page } from '@playwright/test'
+import { restrictToLocal, unlock } from './checks'
+
+const producerId = '90071992547409931234'
+const input = 'What did the meter record?'
+const filename = 'lectura ñ.jsonl'
+
+const template =
+  '{"input":"example","result":{"text":false,"alternate":true},"expected":"reference","run_id":1}'
+const execution = `{"input":"${input}","result":{"text":false,"alternate":true},"expected":"false","run_id":${producerId}}\n`
+
+async function checkJsonlFile(page: Page, source: string) {
+  await page.getByLabel('Execution file', { exact: true }).setInputFiles({
+    name: filename,
+    mimeType: 'application/x-ndjson',
+    buffer: Buffer.from(execution),
+  })
+  await page.getByRole('textbox', { name: /^Source/ }).fill(source)
+  const templateBox = page.getByRole('textbox', { name: /^Synthetic JSON template/ })
+  await expect(templateBox).toHaveCount(0)
+  const upload = page.waitForRequest(
+    (request) => request.method() === 'PUT' && /\/api\/imports\/[^/]+\/file$/.test(request.url()),
+  )
+  await page.getByRole('button', { name: 'Check file format', exact: true }).click()
+  expect((await (await upload).headerValue('x-filename')) ?? '').toBe(encodeURIComponent(filename))
+  await expect(templateBox).toBeVisible()
+}
+
+async function mapExecution(page: Page) {
+  await page.getByRole('textbox', { name: /^Synthetic JSON template/ }).fill(template)
+  await page.getByLabel('Input', { exact: true }).fill('/input')
+  await page.getByLabel('Actual response', { exact: true }).fill('/result/text')
+  await page.getByLabel('Reference', { exact: true }).fill('/expected')
+  await page.getByLabel('Execution ID', { exact: true }).fill('/run_id')
+  await page.getByLabel('Confirm actual response', { exact: true }).check()
+}
+
+test('changing source or mapping requires confirming the actual response again', async ({
+  page,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error('Missing local service URL')
+  const externalRequests: string[] = []
+  await restrictToLocal(page.context(), baseURL, externalRequests)
+  await unlock(page)
+  await page.getByRole('link', { name: 'Import', exact: true }).click()
+  await checkJsonlFile(page, 'meter')
+  await mapExecution(page)
+  const confirmation = page.getByLabel('Confirm actual response', { exact: true })
+  await expect(confirmation).toBeChecked()
+  await expect(page.getByRole('textbox', { name: /^Source/ })).toBeDisabled()
+  await page.getByRole('button', { name: 'Cancel import', exact: true }).click()
+  await checkJsonlFile(page, 'second-meter')
+  await expect(confirmation).not.toBeChecked()
+  await mapExecution(page)
+  await page.getByLabel('Actual response', { exact: true }).fill('/result/alternate')
+  await expect(confirmation).not.toBeChecked()
+  expect(externalRequests).toEqual([])
+})
+
+async function expectMappingRestart(page: Page) {
+  await expect(page.getByText(/previously validated mapping cannot be verified/i)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Confirm import', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: /^Synthetic JSON template/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Cancel import', exact: true })).toBeEnabled()
+}
+
+test('a different or restored view cannot confirm a previously validated JSONL mapping', async ({
+  page,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error('Missing local service URL')
+  const externalRequests: string[] = []
+  await restrictToLocal(page.context(), baseURL, externalRequests)
+  await unlock(page)
+  await page.getByRole('link', { name: 'Import', exact: true }).click()
+  await checkJsonlFile(page, 'mapping-recovery')
+
+  // An ordinary duplicate window inherits the opener's draft before either one validates.
+  const popup = page.waitForEvent('popup')
+  await page.evaluate(() => {
+    window.open(location.href, '_blank')
+  })
+  const competing = await popup
+  try {
+    await mapExecution(page)
+    await mapExecution(competing)
+    await competing.getByLabel('Actual response', { exact: true }).fill('/result/alternate')
+    await competing.getByLabel('Confirm actual response', { exact: true }).check()
+
+    await page.getByRole('button', { name: 'Validate full file' }).click()
+    await expect(page.getByRole('button', { name: 'Confirm import', exact: true })).toBeEnabled()
+
+    const conflicted = competing.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        /\/api\/imports\/[^/]+\/mapping$/.test(response.url()) &&
+        response.status() === 409,
+    )
+    await competing.getByRole('button', { name: 'Validate full file' }).click()
+    await conflicted
+    await expectMappingRestart(competing)
+
+    await page.reload()
+    await expectMappingRestart(page)
+    await page.getByRole('button', { name: 'Cancel import', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Check file format', exact: true })).toBeEnabled()
+    await page.getByRole('link', { name: 'Items', exact: true }).click()
+    await expect(page.getByText('No executions yet', { exact: true })).toBeVisible()
+    expect(externalRequests).toEqual([])
+  } finally {
+    await competing.close()
+  }
+})
+
+test('confirmed JSONL survives a lost receipt and opens the exact evidence and types', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error('Missing local service URL')
+  const externalRequests: string[] = []
+  await restrictToLocal(page.context(), baseURL, externalRequests)
+  await unlock(page)
+  await page.getByRole('link', { name: 'Import', exact: true }).click()
+  await checkJsonlFile(page, 'meter')
+  await mapExecution(page)
+  await page.getByRole('button', { name: 'Validate full file' }).click()
+  const confirmation = page.getByRole('button', { name: 'Confirm import', exact: true })
+  await expect(confirmation).toBeEnabled()
+
+  const freshContext = await browser.newContext({ baseURL, serviceWorkers: 'block' })
+  try {
+    await restrictToLocal(freshContext, baseURL, externalRequests)
+    const fresh = await freshContext.newPage()
+    await unlock(fresh)
+    await expect(fresh.getByText('No executions yet', { exact: true })).toBeVisible()
+
+    let commitStatus: number | undefined
+    await page.route(
+      (url) => url.origin === baseURL && /^\/api\/imports\/[^/]+\/confirm$/.test(url.pathname),
+      async (route) => {
+        commitStatus = (await route.fetch({ maxRedirects: 0 })).status()
+        await route.abort()
+      },
+      { times: 1 },
+    )
+    const reconcile = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' && /\/api\/imports\/[^/]+$/.test(response.url()),
+    )
+    await confirmation.click()
+    expect((await reconcile).ok()).toBe(true)
+    expect(commitStatus).toBe(200)
+    await expect(page.getByRole('heading', { name: 'Import complete' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'View items' })).toBeVisible()
+    await fresh.reload()
+    const executions = fresh.locator('main a[href^="#/items/"]')
+    await expect(executions).toHaveCount(1)
+    const scopedLink = /^#\/items\/([0-9a-f]{32})\/([^/]+)$/
+    await expect(executions).toHaveAttribute('href', scopedLink)
+    const link = (await executions.getAttribute('href'))?.match(scopedLink)
+    const project = link?.[1]
+    const id = link?.[2]
+    if (!project || !id) throw new Error('Missing project-scoped execution link')
+    await executions.click()
+    await fresh.reload()
+
+    await expect(fresh.getByText(producerId, { exact: true })).toBeVisible()
+    await expect(fresh.getByText(input, { exact: true })).toBeVisible()
+    const actual = fresh.getByRole('region', { name: 'Actual response' })
+    const reference = fresh.getByRole('region', { name: 'Reference' })
+    await expect(actual).toContainText('false')
+    await expect(actual.getByText(/^boolean$/i)).toBeVisible()
+    await expect(reference).toContainText('false')
+    await expect(reference.getByText(/^string$/i)).toBeVisible()
+    const differentProject = (project[0] === 'a' ? 'b' : 'a') + project.slice(1)
+    await fresh.goto('/#/items/' + differentProject + '/' + id)
+    await expect(fresh.getByRole('heading', { name: 'Example unavailable' })).toBeVisible()
+    await expect(fresh.getByText(producerId, { exact: true })).toHaveCount(0)
+    expect(externalRequests).toEqual([])
+  } finally {
+    await freshContext.close()
+  }
+})

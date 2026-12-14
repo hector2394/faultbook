@@ -1,0 +1,66 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it } from 'vitest'
+import type { Execution } from '@/local/api'
+import { TraceEvidence } from '@/local/TraceEvidence'
+
+type Trace = NonNullable<Execution['trace']>
+type Span = Trace['spans'][number]
+
+function renderSpan(changes: Partial<Span>) {
+  const span: Span = {
+    id: 'synthetic',
+    name: 'Fictional span',
+    operation: 'tool',
+    fields: {},
+    conflicts: [],
+    conflict_values: {},
+    tool_flags: [],
+    ...changes,
+  }
+  return renderToStaticMarkup(
+    <TraceEvidence
+      trace={{
+        model_calls: 0,
+        elapsed_ns: null,
+        unlinked_logs: 0,
+        unlinked_log_evidence: [],
+        truncated: false,
+        spans: [span],
+      }}
+    />,
+  )
+}
+
+it('keeps visually identical typed conflict values distinct', () => {
+  const html = renderSpan({
+    conflicts: ['flag', 'count'],
+    conflict_values: {
+      flag: [
+        { text: 'true', kind: 'boolean' },
+        { text: 'true', kind: 'string' },
+      ],
+      count: [
+        { text: '8', kind: 'integer' },
+        { text: '8', kind: 'string' },
+      ],
+    },
+  })
+  expect(html).toMatch(/>boolean<\/span><pre[^>]*>true<\/pre>/)
+  expect(html).toMatch(/>string<\/span><pre[^>]*>true<\/pre>/)
+  expect(html).toMatch(/>integer<\/span><pre[^>]*>8<\/pre>/)
+  expect(html).toMatch(/>string<\/span><pre[^>]*>8<\/pre>/)
+})
+
+it('does not infer failure or missing result from an empty projected span', () => {
+  const unspecified = renderSpan({})
+  expect(unspecified).not.toContain('Tool failure')
+  expect(unspecified).not.toContain('Missing tool result')
+
+  const failed = renderSpan({ tool_flags: ['failed'] })
+  expect(failed).toContain('Tool failure')
+  expect(failed).not.toContain('Missing tool result')
+
+  const missing = renderSpan({ tool_flags: ['missing'] })
+  expect(missing).toContain('Missing tool result')
+  expect(missing).not.toContain('Tool failure')
+})

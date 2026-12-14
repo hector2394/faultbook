@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from 'react'
+import { ThemeMenu } from '@/layout/ThemeMenu'
+import type { WorkspaceConnection } from './api'
+import { HistoricalEvidencePage } from './evidence/EvidenceHistory'
+import { EvidenceReviewPage } from './evidence/EvidenceReview'
+import { ImportPage } from './ImportPage'
+import { readLocalRoute } from './itemRoutes'
+import { ExecutionPage, ItemsPage } from './ItemsPage'
+
+export function LocalApp(connection: WorkspaceConnection) {
+  const { api, project, mode } = connection
+  const [hash, setHash] = useState(window.location.hash)
+  const main = useRef<HTMLElement>(null)
+  const route = readLocalRoute(hash, project, mode)
+
+  useEffect(() => {
+    const navigate = () => {
+      if (mode === 'local' && window.location.hash.startsWith('#access=')) return
+      setHash(window.location.hash)
+      window.scrollTo(0, 0)
+      main.current?.focus({ preventScroll: true })
+    }
+    window.addEventListener('hashchange', navigate)
+    setHash(window.location.hash)
+    return () => window.removeEventListener('hashchange', navigate)
+  }, [mode])
+
+  useEffect(() => {
+    const title = route.kind === 'import' ? 'Import' : 'Items'
+    document.title = title + (mode === 'read-only' ? ' · Read-only demo' : '') + ' · faultbook'
+  }, [mode, route.kind])
+
+  return (
+    <>
+      <header className="border-b bg-panel">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-4 px-4 py-3 sm:px-6">
+          <span className="font-semibold">faultbook</span>
+          <nav
+            aria-label={mode === 'local' ? 'Local workspace' : 'Read-only demo menu'}
+            className="flex gap-3"
+          >
+            <a
+              className="text-link underline"
+              aria-current={route.kind === 'items' ? 'page' : undefined}
+              href="#/items"
+            >
+              Items
+            </a>
+            {mode === 'local' && (
+              <a
+                className="text-link underline"
+                aria-current={route.kind === 'import' ? 'page' : undefined}
+                href="#/import"
+              >
+                Import
+              </a>
+            )}
+          </nav>
+          <span className="ml-auto text-secondary">
+            {mode === 'read-only' ? 'Read-only demo' : 'Local project'}
+          </span>
+          <ThemeMenu />
+        </div>
+      </header>
+      <main className="mx-auto max-w-4xl p-4 sm:p-6" tabIndex={-1} ref={main}>
+        {mode === 'read-only' && (
+          <p className="mb-4 rounded-lg border bg-panel p-3 text-secondary">
+            Inspect the fictional execution. Imports and decisions are disabled.
+          </p>
+        )}
+        {route.kind === 'items' && (
+          <ItemsPage api={api} project={project} canImport={mode === 'local'} />
+        )}
+        {mode === 'local' && route.kind === 'import' && <ImportPage api={api} project={project} />}
+        {route.kind === 'execution' && (
+          <ExecutionPage key={route.id} {...connection} id={route.id} />
+        )}
+        {mode === 'local' && route.kind === 'version' && (
+          <HistoricalEvidencePage
+            key={hash}
+            api={api}
+            project={project}
+            item={route.id}
+            entry={route.entry}
+          />
+        )}
+        {mode === 'local' && route.kind === 'review' && (
+          <EvidenceReviewPage key={route.id} api={api} project={project} item={route.id} />
+        )}
+        {route.kind === 'unavailable' && (
+          <div className="space-y-3">
+            <h1>Example unavailable</h1>
+            <a className="text-link underline" href="#/items">
+              Back to items
+            </a>
+          </div>
+        )}
+      </main>
+    </>
+  )
+}

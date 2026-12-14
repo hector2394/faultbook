@@ -3,6 +3,7 @@ import sqlite3
 import stat
 from collections.abc import Generator
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 
@@ -22,7 +23,44 @@ MIGRATIONS = (
     "009_input_review.sql",
     "010_input_protection.sql",
     "011_system_text.sql",
+    "012_ui_scope.sql",
+    "013_import_receipts.sql",
+    "014_import_staging.sql",
+    "015_import_staging_lease.sql",
+    "016_ui_source_mappings.sql",
+    "017_ui_mapping_reuse_receipt.sql",
+    "018_ui_import_split.sql",
+    "019_ui_evidence_refs.sql",
 )
+
+
+class ProjectChanged(RuntimeError):
+    """The database no longer belongs to the project opened by this UI."""
+
+
+@dataclass(frozen=True)
+class UiDatabase:
+    path: Path
+    scope: str
+
+    @contextmanager
+    def transaction(self, *, timeout: float = 5.0) -> Generator[sqlite3.Connection]:
+        with transaction(self.path, timeout=timeout) as db:
+            self._require_scope(db)
+            yield db
+
+    @contextmanager
+    def read_connection(self) -> Generator[sqlite3.Connection]:
+        with read_connection(self.path) as db:
+            # Pin the identity check and the following reads to one SQLite snapshot.
+            db.execute("BEGIN")
+            self._require_scope(db)
+            yield db
+
+    def _require_scope(self, db: sqlite3.Connection) -> None:
+        row = db.execute("SELECT scope FROM ui_scope WHERE singleton = 1").fetchone()
+        if row is None or row[0] != self.scope:
+            raise ProjectChanged("Local project changed")
 
 
 def prepare_project(name: str, home: Path) -> Path:
@@ -64,14 +102,23 @@ def check_project(database: Path) -> None:
 
 
 @contextmanager
-def transaction(database: Path) -> Generator[sqlite3.Connection]:
+def transaction(database: Path, *, timeout: float = 5.0) -> Generator[sqlite3.Connection]:
     check_project(database)
-    with closing(sqlite3.connect(database, autocommit=True)) as db:
+    with closing(sqlite3.connect(database, autocommit=True, timeout=timeout)) as db:
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("PRAGMA trusted_schema = OFF")
         db.execute("BEGIN IMMEDIATE")
         yield db
         db.execute("COMMIT")
+
+
+@contextmanager
+def read_connection(database: Path) -> Generator[sqlite3.Connection]:
+    check_project(database)
+    uri = database.absolute().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, autocommit=True)) as db:
+        db.execute("PRAGMA trusted_schema = OFF")
+        yield db
 
 
 def _migrate(db: sqlite3.Connection) -> None:

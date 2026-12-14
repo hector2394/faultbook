@@ -56,23 +56,19 @@ A disputed JSONL execution opens **Compare mappings**. Selecting a version adds 
 
 After importing `spans.jsonl` and `logs.jsonl` from `grid`, open `grid/run-002`. The logs report a cost. Choose **View spans** to see the original run with unknown cost. Open `grid/run-003` and choose **Inspect logs** or **Inspect spans** to compare conflicting answers. The link `#/items/grid%2Frun-003/batches/logs/steps/span-read-1` stays on the log result even if the decision favors spans. **Compare answers** returns to the available versions. Unknown batches and steps keep the URL and show **Example unavailable**.
 
-## Connect the importer
+## Runtime modes
 
-Replace the [fixture adapter](src/ingest/fixture.ts) at the [entry point](src/main.tsx). Map generated OpenAPI types to the [screen data](src/ingest/display.ts) and [trace fields](src/model.ts). Keep Python records on the server. Return opaque string keys for input groups, executions, steps and calls. Preserve the type and digits of producer IDs before JSON reaches JavaScript.
+The Vite preview uses the [fixture adapter](src/ingest/fixture.ts). It reads no files and keeps the simulated imports and practice decisions in the current tab.
 
-The adapter exposes `preview`, `validate` and `confirm`. In the simulation, only confirmation applies a new workspace or records a reserved replay. A reserved validation result contains only its kind and summary. The browser uses cleared input IDs and content groups to highlight disagreements. The server integration must supply authorized input review data and check access to each batch and version, including direct links.
+The installed app serves the same build from Python. Run `faultbook ui --project my-project` and open the private access link printed in the terminal to import into your workspace. For a sample with no access to your workspace, run `faultbook ui --read-only`. The demo serves one fictional execution and refuses imports and decisions. Both modes bind to the local computer and need no Node.js at runtime. See the [package quickstart](../README.md) for installation.
 
-- The server must clear previews and record exposure before returning development fields, even if the user later cancels. Omit restricted records and unreleased predictions from every response. A reserved preview needs only totals. Keep paths and line diagnostics out of reserved errors.
-- Send confirmed JSON Pointers with the source and sampling role. The two development choices represent different selection methods. Acknowledging changed fields leaves them private. Save mappings by source and version only after success.
-- Return possible matches with safe candidate IDs. Require a decision per ambiguous row before combining runs or counting new ones. Retain the original evidence for each mapping and OTLP batch, including enrichment. Check all unresolved versions for reused input IDs within a source. Once a user records a decision, use the chosen version for grouping. Preserve the reason with the decision.
-- Resolve replay identity, input grouping across sources and reservations on the server. Each example in [the simulation](src/ingest/staging.ts) represents one fixed file. Its row positions apply only to that file and source. Replace the fixture's input keys and in-memory replay history with cleared group IDs and safe summaries.
-- Replace the simulated delay with job status and cancellation. Refresh Items only after the server confirms the whole batch. Keep failed responses, missing results, empty rows and truncated returns distinct.
+The [local client](src/local/api.ts) uses types generated from the private FastAPI schema. The service validates whole imports, checks access to each item, and keeps private data outside the application assets.
 
-[TraceExplorer](src/items/TraceExplorer.tsx) connects [TraceNavigation](src/trace/TraceNavigation.tsx) and [Transcript](src/trace/Transcript.tsx) to the filtered executions. It uses [hash navigation](src/layout/navigation.ts) for evidence links and resets call state on each execution. Imported items supply neither Practice decisions nor study results. Keep report calculations in Python.
+Evidence history shows supported observations from the contributing files. It does not show every ordered JSONL evidence field or serve the original files. Faultbook records exposure to development evidence shown in authorized comparisons.
 
 ## Run locally
 
-Tested with Node 26 and npm 11. From the repository root, install the locked dependencies and run the production preview.
+To work on the frontend, install Node 26 and npm 11. From the repository root, build and preview the simulated sample.
 
 ```sh
 cd frontend
@@ -91,15 +87,19 @@ From `frontend/`, install the browser binaries once after `npm ci`. The binaries
 PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install --no-shell chromium webkit
 ```
 
-Run the checks in order. [Playwright](playwright.config.ts) starts its own production preview.
+Run the checks after syncing the Python dependencies from the repository root. The [static browser suite](playwright.config.ts) starts its own production previews. The [local browser suite](playwright.local.config.ts) starts Faultbook with a temporary SQLite project and synthetic imports.
 
 ```sh
+npm run api:types:check
 npm run lint
 npm run typecheck
 npm test
 npm run build
-npm run test:browser
+PLAYWRIGHT_BROWSERS_PATH=0 npm run test:browser
+PLAYWRIGHT_BROWSERS_PATH=0 npm run test:browser:local
 ```
+
+If the locked browsers are already installed elsewhere, point `PLAYWRIGHT_BROWSERS_PATH` to that directory. The [npm scripts](package.json) also accept the Vitest and Playwright JSON reporter flags used by CI.
 
 | Case | Check |
 | --- | --- |
@@ -117,7 +117,7 @@ npm run test:browser
 | Mode selection, chart scales, both themes and small screens | [Report journey](tests/browser/journey.spec.ts) |
 | Keyboard focus, typing, offline navigation and axe scans | [Keyboard walkthrough](tests/browser/keyboard.spec.ts) and [browser checks](tests/browser/checks.ts) |
 
-The browser tests use Chromium and WebKit. They block requests outside the local static build, disconnect the browser after the first page loads for the keyboard walkthrough and check that switching screens issues no requests. The long practice example has 80 calls. Automated scans do not replace a screen reader walkthrough.
+The static tests use Chromium and WebKit. They block requests outside the static build and check evidence links under a project subpath. The offline walkthroughs check that switching screens issues no requests. The static import stays a simulation with no file picker. The long practice example has 80 calls. Automated scans do not replace a screen reader walkthrough.
 
 ### Measure frontend navigation
 

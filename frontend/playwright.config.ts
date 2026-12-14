@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test'
 
-const baseURL = 'http://127.0.0.1:4174'
+import { projectSite, rootSite } from './tests/browser/sitePaths'
 
 export default defineConfig({
   testDir: './tests/browser',
@@ -8,7 +8,7 @@ export default defineConfig({
   retries: 0,
   workers: 2,
   use: {
-    baseURL,
+    baseURL: rootSite.href,
     viewport: { width: 1360, height: 840 },
     colorScheme: 'light',
     serviceWorkers: 'block',
@@ -17,8 +17,9 @@ export default defineConfig({
     { name: 'chromium', use: { browserName: 'chromium', channel: 'chromium' } },
     { name: 'webkit', use: { browserName: 'webkit' } },
   ],
-  webServer: {
-    command: 'npm run preview -- --port 4174 --strictPort',
-    url: baseURL,
-  },
+  webServer: [rootSite, projectSite].map((site) => ({
+    command: `npm run preview -- --port ${site.port} --strictPort --base ${site.pathname}`,
+    url: site.href,
+    reuseExistingServer: false,
+  })),
 })

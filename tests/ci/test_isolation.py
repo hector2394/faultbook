@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -43,6 +45,19 @@ def test_distributions_reject_unexpected_members(path: str) -> None:
         check_members([f"faultbook-0.0.0/{path}"], source=True)
     with pytest.raises(ValueError):
         check_members([path], source=False)
+
+
+@pytest.mark.parametrize("entry", [("scripts/check_package.py",), ("-m", "scripts.check_package")])
+def test_package_checker_starts_without_pythonpath(entry: tuple[str, ...]) -> None:
+    result = subprocess.run(
+        [sys.executable, "-E", *entry, "--help"],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert "--frontend" in result.stdout and "--out-dir" in result.stdout
 
 
 def test_release_packaging_accepts_checkout_metadata() -> None:

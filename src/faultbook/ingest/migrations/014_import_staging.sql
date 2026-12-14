@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS ui_import_staging (
+    name TEXT PRIMARY KEY NOT NULL,
+    device INTEGER NOT NULL,
+    inode INTEGER NOT NULL
+) STRICT;
+

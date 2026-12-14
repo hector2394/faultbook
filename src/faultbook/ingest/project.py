@@ -1,15 +1,22 @@
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Literal
 
 from faultbook.ingest import decisions, input_review, policy, raw, storage, submissions
 from faultbook.ingest import matches as identity_matches
 from faultbook.ingest.config import resolve_default_home
-from faultbook.ingest.database import prepare_project, transaction
+from faultbook.ingest.database import UiDatabase, prepare_project, transaction
+from faultbook.ingest.detail_budget import enforce_detail_budget
 from faultbook.ingest.evidence import Fact, read_facts
 from faultbook.ingest.records import Batch, Identity
+from faultbook.ingest.ui_jobs import ImportLedger, StageStamp
+
+_VIEW_MAX_ROWS = 50_000
+_VIEW_MAX_BYTES = 64 * 1024**2
 
 
 @dataclass(frozen=True)
@@ -45,6 +52,21 @@ class Project:
     def __init__(self, name: str, *, home: Path | None = None) -> None:
         self.directory = prepare_project(name, resolve_default_home() if home is None else home)
         self._database = self.directory / "faultbook.db"
+
+    def start_import_ledger(self, staging: StageStamp) -> ImportLedger:
+        return ImportLedger(self.ui_database, staging)
+
+    def ui_scope(self) -> str:
+        return self.ui_database.scope
+
+    @cached_property
+    def ui_database(self) -> UiDatabase:
+        with transaction(self._database) as db:
+            row = db.execute("SELECT scope FROM ui_scope WHERE singleton = 1").fetchone()
+            scope: object = row[0] if row is not None else None
+        if not isinstance(scope, str) or re.fullmatch(r"[a-f0-9]{32}", scope) is None:
+            raise ValueError("Invalid local project identity")
+        return UiDatabase(self._database, scope)
 
     def import_file(self, batch: Batch, path: Path, read: storage.Reader) -> storage.Summary:
         return self._import(batch, path, read, submission=False)
@@ -97,7 +119,24 @@ class Project:
             return tuple(item for (item,) in rows)
 
     def read(self, item: int) -> Item | None:
-        with transaction(self._database) as db:
+        return self._read(item, bounded=False)
+
+    def read_for_display(self, item: int) -> Item | None:
+        return self._read(item, bounded=True)
+
+    def _read(self, item: int, *, bounded: bool) -> Item | None:
+        connection = self.ui_database.transaction() if bounded else transaction(self._database)
+        with connection as db:
+            if bounded:
+                group = db.execute(
+                    "SELECT group_id FROM item_state WHERE id = ? AND split = 'development'",
+                    (item,),
+                ).fetchone()
+                if group is None:
+                    return None
+                enforce_detail_budget(
+                    db, item, group[0], max_rows=_VIEW_MAX_ROWS, max_bytes=_VIEW_MAX_BYTES
+                )
             db.row_factory = sqlite3.Row
             row = db.execute(
                 """SELECT group_id, source, execution_id, revision, provisional, needs_confirmation,
@@ -107,8 +146,9 @@ class Project:
             ).fetchone()
             if row is None:
                 return None
-            policy.expose(db, row["group_id"], item, row["revision"])
-            return _read_item(db, item, row)
+            detail = _read_item(db, item, row)
+            policy.expose(db, row["group_id"], item, row["revision"], context_incomplete=bounded)
+            return detail
 
     def resolve(self, item: int, revision: int, selected: Fact, reason: str) -> None:
         """Choose a conflicting value at the revision the caller inspected."""

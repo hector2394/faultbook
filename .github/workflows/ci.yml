@@ -66,24 +66,120 @@ jobs:
       - id: suite
         run: python3 scripts/check_adk.py
 
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: &web-env
+      UV_PYTHON: "3.13"
+      PLAYWRIGHT_BROWSERS_PATH: "0"
+    outputs:
+      tests: ${{ steps.suite.outputs.tests }}
+      build: ${{ steps.build.outputs.build }}
+    steps:
+      - &web-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            src
+            scripts
+            frontend
+      - *uv
+      - &node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: uv sync --locked
+      - run: npm --prefix frontend ci --no-audit --no-fund
+      - name: Check generated types, lint and strict types
+        run: |
+          bash scripts/loopback_only.sh npm --prefix frontend run api:types:check
+          bash scripts/loopback_only.sh npm --prefix frontend run lint
+          bash scripts/loopback_only.sh npm --prefix frontend run typecheck
+      - id: suite
+        run: |
+          report="$RUNNER_TEMP/faultbook-vitest.json"
+          bash scripts/loopback_only.sh npm --prefix frontend run test:ci -- --allowOnly=false --retry=0 --outputFile.json="$report"
+          tests=$(python3 scripts/check_web_results.py vitest "$report")
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+      - id: build
+        run: |
+          bash scripts/loopback_only.sh npm --prefix frontend run build
+          test -s frontend/dist/index.html
+          echo "build=production" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: faultbook-frontend
+          path: frontend/dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  browser:
+    needs: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: *web-env
+    outputs:
+      static_tests: ${{ steps.suite.outputs.static_tests }}
+      local_tests: ${{ steps.suite.outputs.local_tests }}
+    steps:
+      - *web-checkout
+      - *uv
+      - *node
+      - run: uv sync --locked
+      - run: npm --prefix frontend ci --no-audit --no-fund
+      - name: Install Chromium and its system dependencies
+        working-directory: frontend
+        run: npm exec --offline -- playwright install --with-deps chromium
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: faultbook-frontend
+          path: frontend/dist/
+      - id: suite
+        run: |
+          static_report="$RUNNER_TEMP/faultbook-static-chromium.json"
+          local_report="$RUNNER_TEMP/faultbook-local-chromium.json"
+          test -s frontend/dist/index.html
+          bash scripts/loopback_only.sh env PLAYWRIGHT_BROWSERS_PATH=0 PLAYWRIGHT_JSON_OUTPUT_FILE="$static_report" \
+            npm --prefix frontend run test:browser -- --project chromium --reporter=line,json
+          static_tests=$(python3 scripts/check_web_results.py playwright "$static_report")
+          bash scripts/loopback_only.sh env PLAYWRIGHT_BROWSERS_PATH=0 PLAYWRIGHT_JSON_OUTPUT_FILE="$local_report" \
+            npm --prefix frontend run test:browser:local -- --reporter=line,json
+          local_tests=$(python3 scripts/check_web_results.py playwright "$local_report")
+          echo "static_tests=$static_tests" >> "$GITHUB_OUTPUT"
+          echo "local_tests=$local_tests" >> "$GITHUB_OUTPUT"
+
   package:
+    needs: [frontend, browser]
     runs-on: ubuntu-latest
     env:
       UV_PYTHON: "3.12"
     outputs:
       installed: ${{ steps.package.outputs.installed }}
     steps:
-      - *checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            src
+            tests
+            scripts
+            frontend/licenses
       - *uv
       - run: uv sync --locked
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: faultbook-frontend
+          path: frontend/dist/
       - id: package
         run: |
-          uv run --offline --locked python scripts/check_package.py
+          bash scripts/loopback_only.sh uv run --offline --locked python -m scripts.check_package
           echo "installed=both" >> "$GITHUB_OUTPUT"
 
   required:
     if: always()
-    needs: [python312, python315, adk, package]
+    needs: [python312, python315, adk, frontend, browser, package]
     runs-on: ubuntu-latest
     steps:
       - *checkout

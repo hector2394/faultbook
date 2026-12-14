@@ -2,7 +2,14 @@ import json
 import os
 from typing import TypeGuard
 
-SUITES = ("python312", "python315", "adk")
+SUITE_OUTPUTS = {
+    "python312": ("tests",),
+    "python315": ("tests",),
+    "adk": ("tests",),
+    "frontend": ("tests",),
+    "browser": ("static_tests", "local_tests"),
+    "package": (),
+}
 
 
 def _is_object(value: object) -> TypeGuard[dict[object, object]]:
@@ -12,25 +19,31 @@ def _is_object(value: object) -> TypeGuard[dict[object, object]]:
 def check_jobs(jobs: object, attempt: str) -> None:
     if attempt != "1":
         raise ValueError("A workflow retry is diagnostic only")
-    if not _is_object(jobs) or set(jobs) != {*SUITES, "package"}:
-        raise ValueError("Expected both Python versions, ADK and the package job")
-    counts: dict[str, int] = {}
-    for name in (*SUITES, "package"):
+    if not _is_object(jobs):
+        raise ValueError("Expected an object with required jobs")
+    for name in SUITE_OUTPUTS:
+        if name not in jobs:
+            raise ValueError(f"Missing required job: {name}")
+    if len(jobs) != len(SUITE_OUTPUTS):
+        raise ValueError("Expected only the required jobs")
+    counts: dict[tuple[str, str], int] = {}
+    for name, result_keys in SUITE_OUTPUTS.items():
         job = jobs[name]
         if not _is_object(job) or job.get("result") != "success":
             raise ValueError(f"{name} did not succeed")
         outputs = job.get("outputs")
         if not _is_object(outputs):
             raise ValueError(f"{name} has malformed outputs")
-        if name == "package":
-            if outputs.get("installed") != "both":
-                raise ValueError("Missing package install checks")
-        else:
-            count = outputs.get("tests", "")
+        if name == "package" and outputs.get("installed") != "both":
+            raise ValueError("Missing package install checks")
+        if name == "frontend" and outputs.get("build") != "production":
+            raise ValueError("Missing frontend production build")
+        for key in result_keys:
+            count = outputs.get(key, "")
             if not isinstance(count, str) or not count.isdecimal() or int(count) <= 0:
-                raise ValueError(f"{name} has no test results")
-            counts[name] = int(count)
-    if counts["python312"] != counts["python315"]:
+                raise ValueError(f"{name} has no {key} results")
+            counts[name, key] = int(count)
+    if counts["python312", "tests"] != counts["python315", "tests"]:
         raise ValueError("Python suites differ in size")
 
 

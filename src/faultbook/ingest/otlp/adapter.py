@@ -225,7 +225,7 @@ def summarize_stored(
         for path, value in facts:
             match path:
                 case ("steps", step_id, "attributes", str(key)) if key.startswith(prefixes):
-                    yield _restore(source, step_id, key, as_object(value))
+                    yield _with_system_context(_restore(source, step_id, key, as_object(value)))
                 case _:
                     continue
 

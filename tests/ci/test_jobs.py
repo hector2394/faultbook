@@ -8,6 +8,8 @@ def passed() -> dict[str, dict[str, object]]:
         "python312": {"result": "success", "outputs": {"tests": "8"}},
         "python315": {"result": "success", "outputs": {"tests": "8"}},
         "adk": {"result": "success", "outputs": {"tests": "5"}},
+        "frontend": {"result": "success", "outputs": {"tests": "12", "build": "production"}},
+        "browser": {"result": "success", "outputs": {"static_tests": "9", "local_tests": "4"}},
         "package": {"result": "success", "outputs": {"installed": "both"}},
     }
 
@@ -33,7 +35,7 @@ def test_missing_job_and_rerun_cannot_pass() -> None:
         check_jobs(jobs, "1")
 
 
-@pytest.mark.parametrize("job", ["python312", "python315", "adk", "package"])
+@pytest.mark.parametrize("job", ["python312", "python315", "adk", "package", "frontend", "browser"])
 def test_job_status_alone_cannot_replace_results(job: str) -> None:
     jobs = passed()
     jobs[job]["outputs"] = {}
@@ -63,3 +65,38 @@ def test_non_object_job_can_never_report_success() -> None:
         check_jobs(jobs, "1")
     with pytest.raises(ValueError, match="Expected"):
         check_jobs(list(jobs), "1")
+
+
+@pytest.mark.parametrize("job", ["frontend", "browser"])
+def test_successful_python_cannot_replace_missing_web_gate(job: str) -> None:
+    jobs = passed()
+    jobs.pop(job)
+    with pytest.raises(ValueError, match=job):
+        check_jobs(jobs, "1")
+
+
+@pytest.mark.parametrize("status", ["failure", "cancelled", "skipped"])
+@pytest.mark.parametrize("job", ["frontend", "browser"])
+def test_required_web_job_cannot_be_skipped(job: str, status: str) -> None:
+    jobs = passed()
+    jobs[job]["result"] = status
+    with pytest.raises(ValueError, match=job):
+        check_jobs(jobs, "1")
+
+
+@pytest.mark.parametrize(
+    ("job", "outputs"),
+    [
+        ("frontend", {"tests": "12"}),
+        ("frontend", {"tests": "0", "build": "production"}),
+        ("browser", {"static_tests": "9", "local_tests": "0"}),
+        ("browser", {"static_tests": "0", "local_tests": "4"}),
+        ("browser", {"static_tests": "9"}),
+        ("browser", {"local_tests": "4"}),
+    ],
+)
+def test_web_results_are_independently_required(job: str, outputs: object) -> None:
+    jobs = passed()
+    jobs[job]["outputs"] = outputs
+    with pytest.raises(ValueError, match=job):
+        check_jobs(jobs, "1")

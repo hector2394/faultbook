@@ -4,6 +4,24 @@ faultbook compares an automated judge with human labels for one failure mode at 
 
 With a 20% miss limit, a judge that caught all 16 failures still has a 95% upper miss bound of 20.59%. Catching all 17 lowers the bound to 19.51%. Only the second result meets that limit. False alarms have a separate limit.
 
+## Run the packaged app
+
+Install a built wheel with Python 3.12 or newer. The package includes the frontend and needs no Node.js at runtime. To make a wheel from this checkout, follow the [build checks](#run-the-checks).
+
+```sh
+faultbook ui --project my-project
+```
+
+Open the private localhost link printed in the terminal. Use `--home` to choose another private workspace or `--port` if the default port is busy. An existing project is opened as-is. The app does not load sample data unless you import it.
+
+To try an editable import, use [sample-v1.jsonl](src/faultbook/sample-v1.jsonl) in a separate project. Choose **Development**, map `/input` and `/result`, confirm the actual response, and optionally map `/run` to the execution ID. Save the import, then open its answer in **Items**.
+
+```sh
+faultbook ui --read-only
+```
+
+The read-only command serves one fictional execution from the package. It does not open private workspaces. Imports, decisions, exports and downloads are unavailable.
+
 ## Local imports
 
 Pass a batch, a regular file and a reader to [`Project.import_file`](src/faultbook/ingest/project.py). The reader gets a read-only snapshot and yields [records](src/faultbook/ingest/records.py) one fragment at a time. The [synthetic example](scripts/stress_ingest.py) splits each execution across two fragments.
@@ -15,6 +33,39 @@ Select the original file directly. Faultbook rejects a symbolic link at the file
 Use one-based line numbers. Give each fragment on the same line a distinct JSON Pointer. Escape `~` as `~0` and `/` as `~1` inside a path segment. Use string keys in JSON objects, integers for nanosecond timestamps and booleans for truncation flags. A malformed record rejects the whole batch.
 
 The JSONL adapter always treats each line as an independent document, including when you remap fields or approve sharing. For other adapters, set `Batch(..., line_delimited=True)` when each line contains an independent document. If both imports declare this, faultbook compares remapped paths within each line. Otherwise it checks for related paths across the file to protect multiline evidence. Changing this setting triggers a fresh comparison. Earlier imports keep their existing reservations.
+
+### Run the local import preview
+
+[Build the frontend](frontend/README.md#run-locally) from this checkout. From the repository root, start the local service:
+
+```sh
+uv run --locked python -m faultbook.api --home "$HOME/faultbook" --project jsonl-preview --frontend frontend/dist
+```
+
+Open the access link printed in your terminal. It unlocks the app for that tab until the service stops. After a restart, open the fresh link before returning to a saved item. If the project database is replaced while the service is running, restart the service for the intended project and open its new link. Choose the source and file. Faultbook recognizes OTLP span and log exports by their structure, even when both use `.jsonl`. Import related span and log files under the same source. Confirm the save to inspect their trace in Items.
+
+For ordinary JSONL, map fields against a synthetic template with the same shape. Confirm which field holds the actual response. You can correct the mapping without uploading the file again. Validation reads the whole file before offering to save either format. Confirmed JSONL items show actual responses and references separately.
+
+After a successful development JSONL import with no restricted items, the app can remember the mapping for that source. It checks every row before offering the mapping again and asks you to confirm the actual response field. A change inside a mapped object or array may require a new mapping. If you import successfully with a mapping that cannot be reused, the receipt explains why and keeps any previous mapping. Import diagnostics never list the changed field names or values.
+
+Import status survives service restart. A saved receipt confirms the whole batch. A draft interrupted by restart or expired before confirmation needs a fresh upload. If the result cannot be confirmed, check the receipt again before retrying. Reimporting the same bytes and mapping under the same source does not duplicate items.
+
+The browser offers **Development**, **Challenge cases**, **Reserved test**, and **Reserved audit**. Challenge cases are hand-picked and stay in development. Reserved imports return counts only. Matching reruns stay reserved, even when a later import selects Development. A previously visible run becomes unavailable when reserved, but its exposure history is kept.
+
+The browser has no Random option or provenance fields. Use the internal local API to record an owner-declared random draw with its population and procedure, or to supply an optional origin and producer versions. Faultbook does not verify representativeness. It rejects a Random declaration for a previously imported Challenge file under the same source, even if the file is renamed or remapped. Re-upload it as Challenge, or choose a separate draw. Keep the workspace private and leave the service on its loopback address.
+
+Open **Evidence history** on a development execution to see supported observations from the contributing files and their recorded producer versions. Missing provenance stays unknown. History does not show every ordered JSONL evidence field or serve the original files. Old links show the exact available observations or become unavailable when the item is reserved. Faultbook records exposure to development evidence shown in authorized comparisons.
+
+Open **Review evidence** to choose an observed conflicting value, confirm a possible repeat or separate execution, or choose the input for a disputed stable ID. A reason is required. If the evidence or another review changes before you save, reopen the comparison. The original observations stay in history. Unsupported or oversized comparisons stay read-only. A step’s status and outcome stay read-only because changing one alone can misstate the tool result. Source versions and supported step choices show the span they belong to.
+
+To test the local import with a synthetic file and a temporary SQLite project, build the frontend and run the local Playwright configuration from `frontend/`:
+
+```sh
+npm run build
+PLAYWRIGHT_BROWSERS_PATH=0 npm run test:browser:local
+```
+
+Run the command again for another clean project. This suite is separate from the offline demo checks.
 
 ### Private workspace
 
@@ -44,7 +95,7 @@ For a possible match, read both development items and call `project.confirm_matc
 
 Use `project.development_ids()` for the individual observations. Use `project.execution_groups()` for groups of confirmed replays and separate runs. Pending identity matches stay out of those groups. Check provisional status, retirement and unresolved conflicts separately before validation.
 
-Use `project.exposures(item.id)` to check the revision and decisions associated with each development read. SQLite migration 007 retains the original revision for older reads. When a selection event proves a later observation was already present, the recovered revision includes it. Check `legacy` and `uncertain` before using that history. Older reads lack decision snapshots.
+Use `project.exposures(item.id)` to check the revision and decisions associated with each development read. SQLite migration 007 retains the original revision for older reads. When a selection event proves a later observation was already present, the recovered revision includes it. Check `legacy` and `uncertain` before using that history. Older reads lack decision snapshots. The local item and review views mark their records `uncertain` because those views show only part of the decision history. A full `project.read()` records the active decisions.
 
 When known executions have different input IDs but share one complete input, each execution counts separately. Anonymous executions, conflicting IDs on a single execution and incomplete inputs still need review.
 
@@ -76,12 +127,21 @@ uv run --offline --locked ruff format --check src tests experiments scripts
 uv run --offline --locked ruff check src tests experiments scripts
 PYRIGHT_PYTHON_IGNORE_WARNINGS=1 uv run --offline --locked pyright
 uv run --offline --locked python -m scripts.check_tests
-uv run --offline --locked python scripts/check_package.py
 ```
 
-The test runner calls pytest and requires every collected case to pass once. For a single local test file, use `uv run --offline --locked pytest tests/stats/test_intervals.py`. The package check installs the locked runtime dependencies in each test environment. It builds a wheel and source archive directly from the checkout. It checks every archive entry and compares the packaged code, license and source files with the originals. It verifies the SQL migrations and runs the ingest tests in two clean environments outside the checkout, one for the direct wheel and one for the wheel rebuilt from the source archive. Each environment checks the installed package before and after syncing the locked test dependencies offline.
+The test runner requires every collected case to pass once. For a single local test file, use `uv run --offline --locked pytest tests/stats/test_intervals.py`.
 
-[CI](.github/workflows/ci.yml) runs the full Python suite on 3.12 and 3.15. Run `actionlint .github/workflows/ci.yml` to check workflow syntax locally. The `required` job checks both test runs, the package installs and the separate ADK results. A rerun can help diagnose a failure. The gate requires a first-attempt pass and rejects malformed job results. The Python suite checks coverage separately for a random sample and a fixed batch with ten failures.
+Run the [frontend checks](frontend/README.md#tests) first. Use the same `frontend/dist` produced by those checks to build the distributions:
+
+```sh
+uv run --offline --locked python -m scripts.check_package --out-dir dist/package
+```
+
+The build checks every archive member, including the frontend assets, migrations and licenses. It installs the direct wheel and the wheel rebuilt from the source archive in separate offline environments outside the checkout. Each installation launches both app modes, checks the responses and runs the ingest suite. The command keeps verified archives under `dist/package`. From a Python environment, install the wheel with `python -m pip install dist/package/dist/faultbook-*.whl`; on a disconnected machine, install the runtime dependencies from a local wheel cache first.
+
+[CI](.github/workflows/ci.yml) runs Python 3.12 and 3.15, the separate ADK suite, and both package installs. The frontend job checks generated API types and builds the app once. Chromium runs the static demo and the local import workflow against that build, with only loopback available. See the [frontend test commands](frontend/README.md#tests) to run the checks locally.
+
+The `required` job needs first-attempt results from every suite. Missing, skipped, empty or retried runs cannot clear the gate. Use `actionlint .github/workflows/ci.yml` to check workflow syntax locally. The Python suite checks coverage separately for a random sample and a fixed batch with ten failures.
 
 ### Read OTLP files offline
 
