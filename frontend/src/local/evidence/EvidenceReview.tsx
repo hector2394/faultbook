@@ -98,7 +98,7 @@ function ReviewView({
 }) {
   const [state, setState] = useState<SaveState>('idle')
   const locked = useRef(false)
-  const canSave = !!data.snapshot && !data.truncated
+  const canSave = !!data.snapshot
   const hasCases = !!(data.conflicts.length || data.matches.length || data.input)
 
   async function save(choice: ReviewChoice) {
@@ -142,7 +142,11 @@ function ReviewView({
             Decisions keep the original evidence. They do not establish eligibility for independent
             validation.
           </p>
-          {data.truncated || (hasCases && !canSave) ? (
+          {data.truncated && canSave ? (
+            <p className="text-warning" role="status">
+              Some fields are read-only. You can still resolve the choices shown here.
+            </p>
+          ) : data.truncated || (hasCases && !canSave) ? (
             <p className="text-warning" role="status">
               This view is incomplete. You cannot save a decision from it.
             </p>

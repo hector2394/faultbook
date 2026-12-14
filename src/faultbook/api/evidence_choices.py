@@ -49,6 +49,7 @@ class ReviewChoices:
         self.choices: dict[str, Choice] = {}
         self._seals: dict[str, str] = {}
         self.truncated = False
+        self.withheld = False
 
     def _read(self, key: str) -> ReviewMember:
         if key not in self.members:
@@ -107,16 +108,17 @@ class ReviewChoices:
     def conflicts(self) -> list[FieldConflict]:
         fields = set(self.current.conflicting)
         visible: dict[str, list[Fact]] = {}
+        withheld: set[str] = set()
         for fact in self.current.facts:
             key = fact.key
-            if (
-                key[0] in fields
-                and key in self.current.effective
-                and label_for(fact.field)
-                and not withheld_step_decision(fact.field)
-            ):
+            if key[0] not in fields or key not in self.current.effective:
+                continue
+            if withheld_step_decision(fact.field):
+                withheld.add(key[0])
+            elif label_for(fact.field):
                 visible.setdefault(key[0], []).append(fact)
-        self.truncated |= len(visible) != len(fields) or any(
+        self.truncated |= bool(fields - visible.keys() - withheld)
+        self.withheld = bool(withheld) or any(
             chosen.current and withheld_step_decision(chosen.fact.field)
             for chosen in self.current.field_history
         )
@@ -224,7 +226,7 @@ class ReviewChoices:
             matches=matches,
             input=inputs,
             decisions=self.history(),
-            truncated=self.truncated,
+            truncated=self.truncated or self.withheld,
         )
 
 

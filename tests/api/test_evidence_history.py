@@ -580,3 +580,20 @@ def test_otlp_selected_start_reorders_before_display_limit(tmp_path: Path) -> No
         current = ui.get(route).json()["trace"]
         assert current["truncated"] and current["elapsed_ns"] == "15"
         assert [span["id"] for span in current["spans"]] == [disputed, *list(stable)[:-1]]
+
+
+def test_step_name_can_be_resolved_while_status_remains_disputed(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        ids = ("2" * 16,)
+        _otlp(ui, _span_export(ids, model=False), "first.jsonl")
+        _otlp(ui, _span_export(ids, model=False, change="second", status=2), "second.jsonl")
+        (item,) = ui.get("/api/items").json()["items"]
+        route = f"/api/items/{item['id']}"
+        _choose(ui, route, "Step name", "execute_tool second")
+        detail = ui.get(route).json()
+        span = detail["trace"]["spans"][0]
+        assert span["name"] == "execute_tool second"
+        assert "status" in span["conflicts"] and detail["conflicting"]
+        panel = ui.get(route + "/review").json()
+        assert panel["snapshot"] is None and panel["truncated"]
+        assert not panel["conflicts"]
