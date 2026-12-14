@@ -62,10 +62,12 @@ function ReservedReceipt({ count, split }: { count: number; split: ImportSplit }
 
 function ValidationErrors({
   errors,
+  issues,
   message,
   countsOnly,
 }: {
   errors: Record<string, number>
+  issues: Extract<ImportStatus, { errors: unknown }>['issues']
   message: string
   countsOnly: boolean
 }) {
@@ -89,6 +91,15 @@ function ValidationErrors({
           </div>
         ))}
       </dl>
+      {!!issues?.length && (
+        <ul className="space-y-1">
+          {issues.map(({ line, kind, path }) => (
+            <li key={line} className="[overflow-wrap:anywhere]">
+              Line {line} · {kind.replaceAll('_', ' ')} {path && <code>{path}</code>}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
@@ -130,6 +141,7 @@ export function ImportFeedback({ job, busy }: { job?: ImportStatus; busy: string
       return Object.keys(job.errors).length > 0 ? (
         <ValidationErrors
           errors={job.errors}
+          issues={job.issues}
           countsOnly={reserved}
           message="The mapping could not be validated. No items changed. Correct the mapping and try again."
         />
@@ -160,6 +172,7 @@ export function ImportFeedback({ job, busy }: { job?: ImportStatus; busy: string
       return (
         <ValidationErrors
           errors={job.errors}
+          issues={job.issues}
           countsOnly={reserved}
           message="The file could not be imported. No items changed. Cancel this import to try again."
         />

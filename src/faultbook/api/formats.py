@@ -5,11 +5,12 @@ from pathlib import Path
 from faultbook.api.models import ImportFormat
 from faultbook.ingest import records
 from faultbook.ingest.evidence import validate
+from faultbook.ingest.jsonl.diagnostics import MappingIssue
 from faultbook.ingest.jsonl.reader import (
     JsonlError,
     file_reader,
     inspect_stream,
-    preview_jsonl,
+    inspect_upload,
     preview_saved_mapping,
 )
 from faultbook.ingest.otlp.adapter import reader
@@ -31,6 +32,7 @@ class Scan:
     rows: int
     errors: dict[str, int]
     reuse_unavailable: MappingReuseReason | None = None
+    issues: tuple[MappingIssue, ...] = ()
 
 
 def scan_upload(path: Path, batch: Batch) -> Scan:
@@ -44,17 +46,14 @@ def scan_upload(path: Path, batch: Batch) -> Scan:
 
 def scan_jsonl(path: Path, batch: Batch) -> Scan:
     with path.open("rb") as stream:
-        report = preview_jsonl(stream, batch)
-    rows = report["rows"]
-    errors = report["errors"]
-    assert isinstance(rows, int) and isinstance(errors, dict)
-    counts = {key: value for key, value in errors.items() if type(value) is int}
+        report, issues = inspect_upload(stream, batch)
+    counts = dict(report.errors)
     restriction = (
         _manual_restriction(path, batch)
         if batch.mapping is not None and not counts and batch.split == "development"
         else None
     )
-    return Scan(batch, "jsonl", rows, counts, restriction)
+    return Scan(batch, "jsonl", report.rows, counts, restriction, issues)
 
 
 def check_saved_mapping(path: Path, batch: Batch, saved: SourceMapping) -> SavedMapping:

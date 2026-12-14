@@ -376,3 +376,22 @@ def test_malformed_scope_metadata_prevents_local_start(tmp_path: Path) -> None:
         db.execute("UPDATE ui_scope SET scope = ?", ("A" * 32,))
     with raises(ValueError, match="Invalid local project identity"):
         create_app(project, origin=ORIGIN, access_token=ACCESS)
+
+
+def test_mapping_errors_show_confirmed_paths_only_in_development(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        invalid = {"input": "sensitive value", "private_key": "unknown"}
+        for split in ("test", "audit", "development"):
+            draft = ui.post("/api/imports", json={"source": "synthetic", "split": split})
+            route = "/api/imports/" + draft.json()["id"]
+            assert put(ui, route, ROW, invalid).json()["status"] == "needs_mapping"
+            result = ui.post(route + "/mapping", json={"template": ROW, "mapping": MAPPING})
+            assert result.json()["errors"] == {"missing_outcome": 1}
+            assert "sensitive value" not in result.text and "private_key" not in result.text
+            if split == "development":
+                assert result.json()["issues"] == [
+                    {"line": 2, "path": "/result", "kind": "missing_outcome"}
+                ]
+                assert ui.get(route).json()["issues"] == result.json()["issues"]
+            else:
+                assert not result.json().get("issues") and "/result" not in result.text

@@ -10,6 +10,7 @@ from faultbook.api.formats import Scan, check_saved_mapping, reader_for, scan_js
 from faultbook.api.models import ImportFormat, MapImport, Receipt, ReuseMapping, StartImport
 from faultbook.ingest.database import ProjectChanged
 from faultbook.ingest.jsonl import ADAPTER
+from faultbook.ingest.jsonl.diagnostics import MappingIssue
 from faultbook.ingest.jsonl.mapping import confirm_mapping
 from faultbook.ingest.jsonl.pointers import Problem
 from faultbook.ingest.jsonl.reader import JsonlError
@@ -194,7 +195,9 @@ class Jobs:
                 return self._reconcile_worker(job)
         result = scan_upload(job.path, replace(job.batch, file_fingerprint=digest))
         if result.errors:
-            return self.reject_upload(key, result.errors, rows=result.rows, format=result.format)
+            return self.reject_upload(
+                key, result.errors, rows=result.rows, format=result.format, issues=result.issues
+            )
         try:
             suggestion = self._compare_saved_mapping(job.path, result)
         except JobStateUnavailable:
@@ -272,6 +275,7 @@ class Jobs:
             errors=result.errors,
             saved_mapping=suggestion,
             mapping_reuse_unavailable=result.reuse_unavailable,
+            issues=result.issues,
         )
         with self._lock:
             job = self._get(key)
@@ -282,7 +286,13 @@ class Jobs:
         return receipt
 
     def reject_upload(
-        self, key: str, errors: dict[str, int], *, rows: int = 0, format: ImportFormat | None = None
+        self,
+        key: str,
+        errors: dict[str, int],
+        *,
+        rows: int = 0,
+        format: ImportFormat | None = None,
+        issues: tuple[MappingIssue, ...] = (),
     ) -> Receipt:
         with self._lock:
             job = self._get(key)
@@ -292,6 +302,7 @@ class Jobs:
                 split=job.batch.split,
                 rows=rows,
                 errors=errors,
+                issues=issues,
                 format=format,
             )
             try:

@@ -31,6 +31,7 @@ type CheckResult = {
   status: 'needs_mapping' | 'ready' | 'rejected'
   rows: number
   errors: Record<string, number>
+  issues?: Receipt['issues']
   savedMapping: SavedMapping | null
 }
 
@@ -64,6 +65,7 @@ function readReceipt(receipt: Receipt): ImportStatus {
       status,
       rows,
       errors: errors ?? {},
+      issues: isReserved(batch.split) ? [] : receipt.issues,
       savedMapping:
         status === 'needs_mapping' && !isReserved(batch.split)
           ? (receipt.saved_mapping ?? null)
