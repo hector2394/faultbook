@@ -24,10 +24,9 @@ from faultbook.api.evidence_models import (
     ReviewRun,
 )
 from faultbook.api.evidence_projection import label_for, observed_value, safe_text, step_id_for
-from faultbook.api.trace_selections import withheld_step_decision
 from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.evidence import Fact
-from faultbook.ingest.ui_evidence import EvidenceUnavailable, visible_item
+from faultbook.ingest.ui_evidence import EvidenceUnavailable, visible_item, withheld_step_decision
 
 _MAX_CHOICES = 28
 _MAX_SOURCE_LINKS = 4

@@ -6,7 +6,6 @@ from faultbook.api.trace_selections import (
     elapsed,
     selected_span,
     trace_choices,
-    withheld_step_decision,
 )
 from faultbook.ingest.otlp.adapter import summarize_stored
 from faultbook.ingest.otlp.genai import MODEL_FIELDS, TOOL_FIELDS, Operation
@@ -14,6 +13,7 @@ from faultbook.ingest.otlp.summary import SpanEvidence
 from faultbook.ingest.otlp.values import Fields
 from faultbook.ingest.project import Item
 from faultbook.ingest.records import Json, canonical
+from faultbook.ingest.ui_evidence import withheld_step_decision
 
 _ALLOWED_FIELDS = frozenset((*MODEL_FIELDS, *TOOL_FIELDS))
 _CONFLICT_FIELDS = _ALLOWED_FIELDS | {

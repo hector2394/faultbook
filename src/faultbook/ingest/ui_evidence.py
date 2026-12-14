@@ -3,6 +3,8 @@ import sqlite3
 from dataclasses import dataclass
 from uuid import uuid4
 
+from faultbook.ingest.records import Json
+
 _KEY = re.compile(r"[a-f0-9]{32}")
 
 
@@ -18,6 +20,11 @@ class EvidenceItem:
     revision: int
     source: str
     execution: str | None
+
+
+def withheld_step_decision(field: tuple[Json, ...]) -> bool:
+    # Status and outcome jointly determine tool result badges.
+    return len(field) == 3 and field[0] == "steps" and field[2] in ("outcome", "status")
 
 
 def development_keys(db: sqlite3.Connection) -> tuple[str, ...]:
