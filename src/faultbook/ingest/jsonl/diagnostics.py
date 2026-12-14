@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..records import Batch, Json, Location
-from .pointers import Problem
+from .pointers import Problem, ancestors
 
 type Expose = Callable[[Batch, Location], bool]
 _MAX_ISSUES = 20
@@ -34,12 +34,19 @@ class Report:
         if details and self.errors[error.kind] <= _MAX_ISSUES:
             self.candidates.append((self.rows, error.kind, error.path))
 
-    def mapping_issues(self, paths: tuple[str, ...]) -> tuple[MappingIssue, ...]:
+    def mapping_issues(self, paths: set[str]) -> tuple[MappingIssue, ...]:
         if not self.verified:
             return ()
-        # Only echo owner-supplied pointers, never keys discovered in uploaded data.
+
+        def confirmed_path(path: str) -> str:
+            # Array indices and keys discovered only in the upload stay private.
+            for pointer in (path, *ancestors(path)):
+                if pointer in paths and pointer.isprintable():
+                    return pointer
+            return ""
+
         return tuple(
-            MappingIssue(line, kind, path if path in paths and path.isprintable() else "")
+            MappingIssue(line, kind, confirmed_path(path))
             for line, kind, path in self.candidates[:_MAX_ISSUES]
         )
 
