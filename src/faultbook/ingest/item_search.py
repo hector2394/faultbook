@@ -7,6 +7,7 @@ from typing import Literal
 
 from faultbook.ingest import policy
 from faultbook.ingest.database import UiDatabase
+from faultbook.ingest.ui_evidence import withheld_step_decision
 
 _PAGE_SIZE = 25
 _PREVIEW_LENGTH = 180
@@ -45,7 +46,11 @@ SELECT k.key, i.id, i.group_id, i.revision, substr(i.source,1,512),
         LEFT JOIN current_resolutions r ON r.item_id=f.item_id AND r.field=f.field
         WHERE f.item_id=i.id AND f.field='["outcome"]'
           AND (r.fact_id IS NULL OR r.fact_id=f.id)),
-       i.conflicting, i.needs_confirmation OR i.provisional OR i.retired
+       i.conflicting OR EXISTS (
+           SELECT 1 FROM current_resolutions r
+           WHERE r.item_id=i.id AND withheld_step(r.field)
+       ),
+       i.needs_confirmation OR i.provisional OR i.retired
 FROM reviewed_items i JOIN ui_item_keys k ON k.item_id=i.id
 WHERE i.split='development' ORDER BY i.id
 """
@@ -60,9 +65,14 @@ def _preview(raw: str | None) -> str | None:
     return text if len(text) <= _PREVIEW_LENGTH else text[:_PREVIEW_LENGTH] + "…"
 
 
+def _withheld_step(field: str) -> bool:
+    return withheld_step_decision(tuple(json.loads(field)))
+
+
 def _matches(
     db: sqlite3.Connection, search: str, selection: ItemFilter
 ) -> Iterator[tuple[ItemSummary, int, int, int]]:
+    db.create_function("withheld_step", 1, _withheld_step, deterministic=True)
     needle = search.strip().casefold()
     for row in db.execute(_SUMMARIES, {"budget": _MAX_JSON_BYTES}):
         key, item, group, revision, source, execution, prompt, outcome, conflict, review = row

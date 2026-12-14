@@ -465,6 +465,9 @@ def test_tool_outcome_with_missing_result_is_not_offered_or_partly_applied(tmp_p
         (shown,) = detail["trace"]["spans"]
         assert "outcome.state" not in shown["fields"]
         assert "outcome.state" in shown["conflicts"]
+        for selection in ("all", "conflict", "review"):
+            (listed,) = ui.post("/api/items/search", json={"filter": selection}).json()["items"]
+            assert listed["id"] == item["id"] and listed["conflicting"] and listed["needs_review"]
 
 
 def _span_export(

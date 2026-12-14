@@ -15,11 +15,6 @@ _STEP_FIELDS = {
 }
 
 
-def withheld_step_decision(field: tuple[Json, ...]) -> bool:
-    # Status and outcome jointly determine tool result badges.
-    return len(field) == 3 and field[0] == "steps" and field[2] in ("outcome", "status")
-
-
 def trace_choices(resolutions: Iterable[tuple[Fact, str]]) -> dict[str, Fields]:
     selected: dict[str, Fields] = {}
     for fact, _reason in resolutions:
