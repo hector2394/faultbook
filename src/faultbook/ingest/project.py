@@ -6,7 +6,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Literal
 
-from faultbook.ingest import decisions, input_review, policy, raw, storage, submissions
+from faultbook.ingest import decisions, input_review, policy, storage, submissions
 from faultbook.ingest import matches as identity_matches
 from faultbook.ingest.config import resolve_default_home
 from faultbook.ingest.database import UiDatabase, prepare_project, transaction
@@ -74,20 +74,13 @@ class Project:
     def _import(
         self, batch: Batch, path: Path, read: storage.Reader, *, submission: bool
     ) -> storage.Summary:
-        try:
-            with raw.import_source(path) as source:
-                if submission:
-                    return submissions.accept(self._database, source, path.name, batch, read)
-                with transaction(self._database) as db:
-                    return storage.import_batch(
-                        db, self.directory / "raw", source, path.name, batch, read
-                    )
-        except storage.ImportRejected:
-            raise
-        except (TypeError, ValueError, OverflowError, RecursionError, sqlite3.IntegrityError):
-            raise storage.ImportRejected("Invalid batch or record") from None
-        except OSError:
-            raise storage.ImportRejected("Could not read or store the import") from None
+        with storage.open_import(path) as source:
+            if submission:
+                return submissions.accept(self._database, source, path.name, batch, read)
+            with transaction(self._database) as db:
+                return storage.import_batch(
+                    db, self.directory / "raw", source, path.name, batch, read
+                )
 
     def submit_file(self, batch: Batch, path: Path, read: storage.Reader) -> None:
         """A trusted adapter may acknowledge submission without disclosing any counts."""

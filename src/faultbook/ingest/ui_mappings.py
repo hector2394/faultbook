@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import uuid4
 
+from faultbook.ingest.errors import ImportConflict
 from faultbook.ingest.jsonl import ADAPTER
 from faultbook.ingest.jsonl.mapping import FieldMapping, load_mapping
 from faultbook.ingest.records import Batch, Json, canonical
@@ -38,7 +39,7 @@ class MappingCheck:
     reused: bool = False
 
 
-class SavedMappingStale(ValueError):
+class SavedMappingStale(ImportConflict):
     """The staged file is not paired with the current source mapping."""
 
 
