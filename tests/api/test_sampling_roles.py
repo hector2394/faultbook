@@ -290,3 +290,22 @@ def test_challenge_replay_cannot_be_recorded_as_random(
             ("unknown", "development"),
             ("random", "development"),
         ]
+
+
+def test_reserved_bytes_remain_counts_only_after_remapping_and_restart(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    wrong = {"template": ROW, "mapping": {**MAPPING, "response": "/alternate"}}
+    with client(project) as ui:
+        pending = _start(ui, {})
+        assert put(ui, pending, ROW).json()["status"] == "needs_mapping"
+        assert ui.post(pending + "/mapping", json=wrong).json()["issues"]
+        _record(ui, {"split": "audit"}, ROW)
+        staged = _start(ui, {"source": "another-source", **wrong})
+        result = put(ui, staged, ROW, name="renamed.jsonl")
+        assert result.json()["errors"] == {"missing_outcome": 1}
+        assert not result.json()["issues"] and "/alternate" not in result.text
+        assert not ui.get(pending).json()["issues"]
+        assert not ui.post(pending + "/mapping", json=wrong).json()["issues"]
+    with client(project) as after:
+        for route in (staged, pending):
+            assert not after.get(route).json()["issues"]

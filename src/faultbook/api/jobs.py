@@ -117,7 +117,13 @@ class Jobs:
 
     def _advance(self, job: Job, updated: Job) -> Receipt:
         receipt = updated.receipt
-        self._ledger.advance(receipt, previous=job.receipt.status)
+        if receipt.issues:
+            receipt = self._ledger.record_issues(
+                receipt, job.receipt.status, updated.batch.file_fingerprint
+            )
+            updated = replace(updated, receipt=receipt)
+        else:
+            self._ledger.advance(receipt, previous=job.receipt.status)
         if receipt.status == "rejected":
             self._drop(job)
         else:
@@ -150,7 +156,7 @@ class Jobs:
             job = self._get(key)
             batch = job.mapped(request)
             check = self._validation.manual_check(batch)
-            validating = replace(job.receipt, status="validating_mapping")
+            validating = replace(job.receipt, status="validating_mapping", issues=())
             self._advance(job, replace(job, receipt=validating))
         return self._record_scan(validate_mapping(job, batch, check))
 

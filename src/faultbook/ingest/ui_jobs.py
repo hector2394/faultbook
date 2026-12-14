@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
+from pydantic import TypeAdapter
+
 from faultbook.ingest import storage, ui_mappings
 from faultbook.ingest.database import UiDatabase
 from faultbook.ingest.errors import ImportConflict
@@ -48,6 +50,15 @@ class Receipt:
     saved_mapping: SavedMapping | None = None
     mapping_reuse_unavailable: MappingReuseReason | None = None
     issues: tuple[MappingIssue, ...] = ()
+
+
+@dataclass(frozen=True)
+class _IssueReport:
+    digest: str
+    issues: tuple[MappingIssue, ...]
+
+
+_ISSUE_REPORT = TypeAdapter(_IssueReport | list[MappingIssue])
 
 
 @dataclass(frozen=True)
@@ -151,6 +162,13 @@ class ImportLedger:
         with self._database.transaction() as db:
             self._update(db, receipt, previous)
 
+    def record_issues(self, receipt: Receipt, previous: JobStatus, digest: str | None) -> Receipt:
+        with self._database.transaction() as db:
+            if receipt.split != "development" or not _can_show_issues(db, digest):
+                receipt = replace(receipt, issues=())
+            self._update(db, receipt, previous, digest=digest)
+            return receipt
+
     def cancel(self, key: str, *, previous: JobStatus) -> None:
         with self._database.transaction() as db:
             self._require(db, key, previous)
@@ -209,12 +227,19 @@ class ImportLedger:
         ):
             raise StaleJob
 
-    def _update(self, db: sqlite3.Connection, receipt: Receipt, previous: JobStatus) -> None:
+    def _update(
+        self,
+        db: sqlite3.Connection,
+        receipt: Receipt,
+        previous: JobStatus,
+        *,
+        digest: str | None = None,
+    ) -> None:
         self._require(db, receipt.id, previous)
         db.execute(
             """UPDATE ui_import_receipts SET status=?,format=?,rows=?,errors=?,summary=?,
                mapping_reuse_unavailable=?,issues=? WHERE id=?""",
-            (*_encode(receipt), receipt.id),
+            (*_encode(receipt, digest), receipt.id),
         )
 
 
@@ -235,6 +260,19 @@ def _check_random_selection(db: sqlite3.Connection, batch: Batch) -> None:
         raise SamplingSelectionConflict
 
 
+def _can_show_issues(db: sqlite3.Connection, digest: str | None) -> bool:
+    # A renamed or remapped file can still contain a reserved execution.
+    if digest is None:
+        return False
+    reserved = db.execute(
+        """SELECT 1 FROM batches b JOIN fragments f ON f.batch_id=b.id
+           JOIN items i ON i.id=f.item_id JOIN input_groups g ON g.id=i.group_id
+           WHERE b.file_fingerprint=? AND g.split!='development' LIMIT 1""",
+        (digest,),
+    ).fetchone()
+    return reserved is None
+
+
 def _receipt(db: sqlite3.Connection, key: str) -> Receipt | None:
     row = db.execute(
         """SELECT status,split,format,rows,errors,summary,mapping_reuse_unavailable,issues
@@ -243,7 +281,16 @@ def _receipt(db: sqlite3.Connection, key: str) -> Receipt | None:
     ).fetchone()
     if row is None:
         return None
-    status, split, format, rows, errors, summary, reason, issues = row
+    status, split, format, rows, errors, summary, reason, encoded = row
+    issues: tuple[MappingIssue, ...] = ()
+    details = _ISSUE_REPORT.validate_json(encoded)
+    # Older receipts have no fingerprint. Recheck current reservations on every read.
+    if (
+        split == "development"
+        and isinstance(details, _IssueReport)
+        and _can_show_issues(db, details.digest)
+    ):
+        issues = details.issues
     return Receipt(
         key,
         status,
@@ -253,11 +300,13 @@ def _receipt(db: sqlite3.Connection, key: str) -> Receipt | None:
         json.loads(errors),
         Summary(**json.loads(summary)) if summary is not None else None,
         mapping_reuse_unavailable=reason,
-        issues=tuple(MappingIssue(**issue) for issue in json.loads(issues)),
+        issues=issues,
     )
 
 
-def _encode(receipt: Receipt) -> tuple[str, str | None, int, str, str | None, str | None, str]:
+def _encode(
+    receipt: Receipt, digest: str | None = None
+) -> tuple[str, str | None, int, str, str | None, str | None, str]:
     return (
         receipt.status,
         receipt.format,
@@ -267,5 +316,7 @@ def _encode(receipt: Receipt) -> tuple[str, str | None, int, str, str | None, st
         if receipt.summary is not None
         else None,
         receipt.mapping_reuse_unavailable,
-        json.dumps([asdict(issue) for issue in receipt.issues]),
+        json.dumps(asdict(_IssueReport(digest, receipt.issues)))
+        if receipt.issues and digest
+        else "[]",
     )
