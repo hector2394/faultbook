@@ -10,6 +10,7 @@ from pydantic import (
     model_validator,
 )
 
+from faultbook.ingest.item_search import ItemFilter, OutcomeState
 from faultbook.ingest.otlp.genai import Operation
 from faultbook.ingest.records import Json, Split
 from faultbook.ingest.ui_jobs import ImportFormat as ImportFormat
@@ -123,6 +124,13 @@ class ProblemResponse(BaseModel):
     detail: str
 
 
+class ItemSearch(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    search: str = Field(default="", max_length=256)
+    filter: ItemFilter = "all"
+    page: int = Field(default=0, ge=0, le=2**31 - 1)
+
+
 class ItemKey(BaseModel):
     id: str
 
@@ -132,7 +140,7 @@ class Items(BaseModel):
 
 
 class Outcome(BaseModel):
-    state: Literal["response", "error", "missing", "unresolved"]
+    state: OutcomeState
     text: str | None = None
     kind: ValueKind | None = None
 

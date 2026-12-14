@@ -10,6 +10,8 @@ export type MappingSubmission =
   paths['/api/imports/{key}/mapping']['post']['requestBody']['content']['application/json']
 export type SavedMapping = Schemas['SavedMapping']
 export type Summary = Schemas['Summary']
+export type ItemSearch = Schemas['ItemSearch']
+export type ItemPage = Schemas['ItemPage']
 export type Execution = Schemas['DevelopmentItem']
 export type EvidenceHistory = Schemas['EvidenceHistory']
 export type HistoricalEvidence = Schemas['HistoricalEvidence']
@@ -149,6 +151,15 @@ export function createLocalApi(project: string, token: string) {
     return requestApi(path, { ...init, headers })
   }
 
+  async function searchItems(query: ItemSearch): Promise<ItemPage> {
+    const response = await request('/items/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(query),
+    })
+    return response.json()
+  }
+
   async function startImport(payload: ImportStart): Promise<ImportStatus> {
     const response = await request('/imports', {
       method: 'POST',
@@ -225,6 +236,7 @@ export function createLocalApi(project: string, token: string) {
   }
 
   return {
+    searchItems,
     startImport,
     uploadFile,
     validateMapping,

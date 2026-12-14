@@ -5,17 +5,20 @@ import { HistoricalEvidencePage } from './evidence/EvidenceHistory'
 import { EvidenceReviewPage } from './evidence/EvidenceReview'
 import { ImportPage } from './ImportPage'
 import { readLocalRoute } from './itemRoutes'
-import { ExecutionPage, ItemsPage } from './ItemsPage'
+import { ExecutionPage, DemoItems } from './ItemsPage'
+import { ItemBrowser, initialSearch } from './ItemBrowser'
 
 export function LocalApp(connection: WorkspaceConnection) {
   const { api, project, mode } = connection
   const [hash, setHash] = useState(window.location.hash)
+  const [query, setQuery] = useState(initialSearch)
   const main = useRef<HTMLElement>(null)
   const route = readLocalRoute(hash, project, mode)
 
   useEffect(() => {
     const navigate = () => {
       if (mode === 'local' && window.location.hash.startsWith('#access=')) return
+      if (window.location.hash === '#/import') setQuery(initialSearch)
       setHash(window.location.hash)
       window.scrollTo(0, 0)
       main.current?.focus({ preventScroll: true })
@@ -68,9 +71,12 @@ export function LocalApp(connection: WorkspaceConnection) {
             Inspect the fictional execution. Imports and decisions are disabled.
           </p>
         )}
-        {route.kind === 'items' && (
-          <ItemsPage api={api} project={project} canImport={mode === 'local'} />
-        )}
+        {route.kind === 'items' &&
+          (mode === 'local' ? (
+            <ItemBrowser api={api} project={project} query={query} update={setQuery} />
+          ) : (
+            <DemoItems api={api} project={project} />
+          ))}
         {mode === 'local' && route.kind === 'import' && <ImportPage api={api} project={project} />}
         {route.kind === 'execution' && (
           <ExecutionPage key={route.id} {...connection} id={route.id} />

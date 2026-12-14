@@ -173,6 +173,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/items/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search */
+        post: operations["search_api_items_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -307,15 +324,54 @@ export interface components {
             /** Runs */
             runs: components["schemas"]["ReviewRun"][];
         };
+        ItemFilter: ("all" | "conflict" | "review") | components["schemas"]["OutcomeState"];
         /** ItemKey */
         ItemKey: {
             /** Id */
             id: string;
         };
+        /** ItemPage */
+        ItemPage: {
+            /** Items */
+            items: components["schemas"]["ItemSummary"][];
+            /** More */
+            more: boolean;
+        };
         /** Items */
         Items: {
             /** Items */
             items: components["schemas"]["ItemKey"][];
+        };
+        /** ItemSearch */
+        ItemSearch: {
+            /** @default all */
+            filter: components["schemas"]["ItemFilter"];
+            /**
+             * Page
+             * @default 0
+             */
+            page: number;
+            /**
+             * Search
+             * @default
+             */
+            search: string;
+        };
+        /** ItemSummary */
+        ItemSummary: {
+            /** Conflicting */
+            conflicting: boolean;
+            /** Execution Id */
+            execution_id: string | null;
+            /** Id */
+            id: string;
+            /** Input */
+            input: string | null;
+            /** Needs Review */
+            needs_review: boolean;
+            outcome: components["schemas"]["OutcomeState"];
+            /** Source */
+            source: string;
         };
         /** @enum {string} */
         JobStatus: "awaiting_file" | "receiving" | "needs_mapping" | "validating_mapping" | "ready" | "committing" | "interrupted" | "expired" | "rejected" | "complete" | "unconfirmed";
@@ -370,14 +426,12 @@ export interface components {
         /** Outcome */
         Outcome: {
             kind?: components["schemas"]["ValueKind"] | null;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "response" | "error" | "missing" | "unresolved";
+            state: components["schemas"]["OutcomeState"];
             /** Text */
             text?: string | null;
         };
+        /** @enum {string} */
+        OutcomeState: "response" | "error" | "missing" | "unresolved";
         /** ProblemResponse */
         ProblemResponse: {
             /** Detail */
@@ -1643,6 +1697,102 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    search_api_items_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemSearch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemPage"];
+                };
             };
             /** @description Unauthorized */
             401: {
