@@ -1,0 +1,245 @@
+import type { components, paths } from './openapi'
+
+type Schemas = components['schemas']
+
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
+export type Mapping = Schemas['MappingChoices']
+export type ImportStart = Schemas['StartImport']
+export type MappingRequest = Schemas['MapImport']
+export type MappingSubmission =
+  paths['/api/imports/{key}/mapping']['post']['requestBody']['content']['application/json']
+export type SavedMapping = Schemas['SavedMapping']
+export type Summary = Schemas['Summary']
+export type Execution = Schemas['DevelopmentItem']
+export type EvidenceHistory = Schemas['EvidenceHistory']
+export type HistoricalEvidence = Schemas['HistoricalEvidence']
+export type EvidenceReview = Schemas['EvidenceReview']
+export type EvidenceValue = Schemas['EvidenceValue']
+export type EvidenceSource = Schemas['EvidenceSource']
+export type ReviewSubmission =
+  paths['/api/items/{key}/review']['post']['requestBody']['content']['application/json']
+
+type Receipt = Schemas['Receipt']
+export type ImportSplit = Receipt['split']
+
+export function isReserved(split: ImportSplit) {
+  return split !== 'development'
+}
+
+export type MappingReuseUnavailable = NonNullable<Receipt['mapping_reuse_unavailable']>
+type CheckResult = {
+  status: 'needs_mapping' | 'ready' | 'rejected'
+  rows: number
+  errors: Record<string, number>
+  savedMapping: SavedMapping | null
+}
+
+export type ImportStatus = { id: string; format: 'otlp' | 'jsonl' | null; split: ImportSplit } & (
+  | { status: Exclude<Receipt['status'], CheckResult['status'] | 'complete'> }
+  | CheckResult
+  | {
+      status: 'complete'
+      summary: Summary
+      mappingReuseUnavailable: MappingReuseUnavailable | null
+    }
+)
+
+function readReceipt(receipt: Receipt): ImportStatus {
+  const { id, status, rows, errors, summary } = receipt
+  const batch = { id, format: receipt.format ?? null, split: receipt.split }
+  if (status === 'complete') {
+    if (!summary) throw new Error('Completed import has no receipt.')
+    return {
+      ...batch,
+      status,
+      summary,
+      mappingReuseUnavailable: isReserved(batch.split)
+        ? null
+        : (receipt.mapping_reuse_unavailable ?? null),
+    }
+  }
+  if (status === 'ready' || status === 'rejected' || status === 'needs_mapping') {
+    return {
+      ...batch,
+      status,
+      rows,
+      errors: errors ?? {},
+      savedMapping:
+        status === 'needs_mapping' && !isReserved(batch.split)
+          ? (receipt.saved_mapping ?? null)
+          : null,
+    }
+  }
+  return { ...batch, status }
+}
+
+const readTimeout = 15_000
+const importTimeout = 600_000
+
+const projectChangedNotice = 'This local project changed. Reload the page before continuing.'
+export const accessNotice = 'Open the private access link printed when Faultbook starts.'
+
+export class LocalApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly problem?: string,
+  ) {
+    super('Local request failed')
+  }
+}
+
+function importPath(id: string) {
+  return '/imports/' + encodeURIComponent(id)
+}
+
+function itemPath(id: string) {
+  return '/items/' + encodeURIComponent(id)
+}
+
+export function accessProblem(failure: unknown) {
+  if (!(failure instanceof LocalApiError)) return
+  if (failure.status === 401) return accessNotice
+  if (failure.problem === 'project_changed') return projectChangedNotice
+}
+
+type LocalRequest = (path: string, init?: RequestInit) => Promise<Response>
+
+async function requestApi(path: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch('/api' + path, {
+    ...init,
+    cache: 'no-store',
+    redirect: 'error',
+    signal: init?.signal ?? AbortSignal.timeout(readTimeout),
+  })
+  if (!response.ok) {
+    const problem: Schemas['ProblemResponse'] | undefined =
+      (response.status === 409 || response.status === 413) &&
+      response.headers.get('Content-Type')?.startsWith('application/json')
+        ? await response.json()
+        : undefined
+    throw new LocalApiError(response.status, problem?.detail)
+  }
+  return response
+}
+
+function itemReads(request: LocalRequest) {
+  async function listItems(): Promise<Schemas['Items']> {
+    return (await request('/items')).json()
+  }
+
+  async function getItem(id: string): Promise<Execution> {
+    return (await request(itemPath(id))).json()
+  }
+
+  return { listItems, getItem }
+}
+
+export function createReadOnlyApi(): ItemReadApi {
+  return itemReads((path) => requestApi(path, { credentials: 'omit' }))
+}
+
+export function createLocalApi(project: string, token: string) {
+  function request(path: string, init?: RequestInit) {
+    const headers = new Headers(init?.headers)
+    headers.set('X-Faultbook-Local', '1')
+    headers.set('X-Faultbook-Project', project)
+    headers.set('X-Faultbook-Access', token)
+    return requestApi(path, { ...init, headers })
+  }
+
+  async function startImport(payload: ImportStart): Promise<ImportStatus> {
+    const response = await request('/imports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    return readReceipt(await response.json())
+  }
+
+  async function uploadFile(id: string, file: File): Promise<ImportStatus> {
+    const response = await request(importPath(id) + '/file', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'X-Filename': encodeURIComponent(file.name),
+      },
+      body: file,
+      signal: AbortSignal.timeout(importTimeout),
+    })
+    return readReceipt(await response.json())
+  }
+
+  async function validateMapping(id: string, payload: MappingSubmission): Promise<ImportStatus> {
+    const response = await request(importPath(id) + '/mapping', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(importTimeout),
+    })
+    return readReceipt(await response.json())
+  }
+
+  async function confirmImport(id: string): Promise<ImportStatus> {
+    const response = await request(importPath(id) + '/confirm', {
+      method: 'POST',
+      signal: AbortSignal.timeout(importTimeout),
+    })
+    return readReceipt(await response.json())
+  }
+
+  async function getImport(id: string): Promise<ImportStatus> {
+    const response = await request(importPath(id))
+    return readReceipt(await response.json())
+  }
+
+  async function cancelImport(id: string): Promise<void> {
+    await request(importPath(id), { method: 'DELETE' })
+  }
+
+  async function getEvidenceHistory(id: string): Promise<EvidenceHistory> {
+    return (await request(itemPath(id) + '/history')).json()
+  }
+
+  async function getHistoricalEvidence(id: string, entry: string): Promise<HistoricalEvidence> {
+    const response = await request(itemPath(id) + '/history/' + encodeURIComponent(entry))
+    const result: HistoricalEvidence = await response.json()
+    if (result.entry.id !== entry) throw new LocalApiError(404)
+    return result
+  }
+
+  async function getEvidenceReview(id: string): Promise<EvidenceReview> {
+    const response = await request(itemPath(id) + '/review')
+    const result: EvidenceReview = await response.json()
+    if (result.run.item !== id) throw new LocalApiError(404)
+    return result
+  }
+
+  async function saveEvidenceReview(id: string, decision: ReviewSubmission): Promise<void> {
+    await request(itemPath(id) + '/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(decision),
+    })
+  }
+
+  return {
+    startImport,
+    uploadFile,
+    validateMapping,
+    confirmImport,
+    getImport,
+    cancelImport,
+    ...itemReads(request),
+    getEvidenceHistory,
+    getHistoricalEvidence,
+    getEvidenceReview,
+    saveEvidenceReview,
+  }
+}
+
+export type LocalApi = ReturnType<typeof createLocalApi>
+
+export type ItemReadApi = ReturnType<typeof itemReads>
+export type WorkspaceConnection =
+  | { mode: 'local'; api: LocalApi; project: string }
+  | { mode: 'read-only'; api: ItemReadApi; project: string }

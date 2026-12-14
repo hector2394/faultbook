@@ -4,6 +4,9 @@ import { expect, test as base, type Page } from '@playwright/test'
 export { expect }
 export const test = base.extend({
   page: async ({ page, baseURL }, use) => {
+    if (!baseURL) throw new Error('Missing fixture site URL')
+    const site = new URL(baseURL)
+    const assets = site.pathname + 'assets/'
     const unexpected: string[] = []
     page.on('pageerror', (error) => unexpected.push(error.message))
     page.on('console', (message) => {
@@ -13,9 +16,9 @@ export const test = base.extend({
       const request = route.request()
       const url = new URL(request.url())
       if (
-        url.origin === baseURL &&
+        url.origin === site.origin &&
         request.method() === 'GET' &&
-        (url.pathname === '/' || url.pathname.startsWith('/assets/'))
+        (url.pathname === site.pathname || url.pathname.startsWith(assets))
       )
         return route.continue()
       unexpected.push(`${request.method()} ${url.origin}${url.pathname}`)

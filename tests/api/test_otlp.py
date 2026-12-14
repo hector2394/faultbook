@@ -1,0 +1,316 @@
+import json
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from pytest import MonkeyPatch, mark
+
+from faultbook.ingest import project as ingest_project
+from faultbook.ingest.jsonl import ADAPTER
+from faultbook.ingest.jsonl.mapping import confirm_mapping
+from faultbook.ingest.jsonl.reader import file_reader
+from faultbook.ingest.otlp import summary as otlp_summary
+from faultbook.ingest.project import Project
+from faultbook.ingest.records import Batch, Json
+from tests.api.test_ingest import MAPPING, ROW, client, put
+
+_FIXTURES = Path(__file__).parent.parent / "ingest" / "otlp" / "fixtures"
+_SYNTHETIC_SOURCE = "synthetic-otel"
+_TOKENS = "gen_ai.usage.input_tokens"
+_OUTPUT = "gen_ai.output.messages"
+
+
+def _start(ui: TestClient) -> str:
+    response = ui.post("/api/imports", json={"source": _SYNTHETIC_SOURCE})
+    assert response.status_code == 201
+    return "/api/imports/" + response.json()["id"]
+
+
+def _stage(ui: TestClient, route: str, content: bytes, *, filename: str) -> dict[str, Json]:
+    response = ui.put(
+        route + "/file",
+        content=content,
+        headers={"Content-Type": "application/octet-stream", "X-Filename": filename},
+    )
+    assert response.status_code == 200
+    receipt: dict[str, Json] = response.json()
+    return receipt
+
+
+@mark.parametrize("logs_first", [False, True])
+def test_span_log_import_enriches_one_persistent_trace_and_replays(
+    tmp_path: Path, logs_first: bool
+) -> None:
+    project = Project("trial", home=tmp_path)
+    names = ["spans.jsonl", "logs.jsonl"]
+    if logs_first:
+        names.reverse()
+    with client(project) as ui:
+        for index, name in enumerate(names):
+            route = _start(ui)
+            staged = _stage(ui, route, (_FIXTURES / name).read_bytes(), filename=name)
+            assert staged["status"] == "ready" and staged["format"] == "otlp"
+            assert staged["rows"] == 2
+            assert len(ui.get("/api/items").json()["items"]) == index
+            confirmed = ui.post(route + "/confirm").json()
+            assert confirmed["summary"]["new" if index == 0 else "enriched"] == 1
+        (entry,) = ui.get("/api/items").json()["items"]
+        link = f"/api/items/{entry['id']}"
+        assert ui.get(link).json()["trace"]["model_calls"] == 1
+        replay = _start(ui)
+        _stage(ui, replay, (_FIXTURES / names[0]).read_bytes(), filename="renamed.json")
+        assert ui.post(replay + "/confirm").json()["summary"]["replay"] is True
+
+    with client(Project("trial", home=tmp_path)) as ui:
+        trace = ui.get(link).json()["trace"]
+        assert trace["elapsed_ns"] == "50"
+        assert trace["model_calls"] == 1 and trace["unlinked_logs"] == 0
+        assert trace["spans"][1]["fields"][_TOKENS] == "8"
+        assert "Two." in trace["spans"][1]["fields"][_OUTPUT]
+        assert trace["spans"][1]["conflicts"] == []
+
+
+@mark.parametrize("logs_first", [False, True])
+def test_otlp_conflicts_preserve_both_normalized_values(tmp_path: Path, logs_first: bool) -> None:
+    sources = [
+        (_FIXTURES / "spans.jsonl").read_bytes(),
+        (_FIXTURES / "logs.jsonl").read_bytes().replace(b'"intValue":"8"', b'"intValue":"9"'),
+    ]
+    if logs_first:
+        sources.reverse()
+    with client(Project("trial", home=tmp_path)) as ui:
+        for index, content in enumerate(sources):
+            route = _start(ui)
+            assert _stage(ui, route, content, filename="trace.jsonl")["status"] == "ready"
+            receipt = ui.post(route + "/confirm").json()
+            if index == 1:
+                assert receipt["summary"]["conflicting"] == 1
+        (entry,) = ui.get("/api/items").json()["items"]
+        detail = ui.get(f"/api/items/{entry['id']}").json()
+        span = detail["trace"]["spans"][1]
+        assert detail["conflicting"] is True
+        assert _TOKENS not in span["fields"]
+        assert span["conflict_values"][_TOKENS] == [
+            {"text": "8", "kind": "integer"},
+            {"text": "9", "kind": "integer"},
+        ]
+
+
+def test_otlp_rejects_late_malformed_envelope_without_partial_import(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    valid = (_FIXTURES / "spans.jsonl").read_bytes()
+    with client(project) as ui:
+        route = _start(ui)
+        received = _stage(
+            ui, route, valid + b'{"resourceLogs":42,"bad-marker":"private"}\n', filename="all.jsonl"
+        )
+        assert received["format"] == "otlp" and received["status"] == "rejected"
+        assert received["rows"] == 2 and received["errors"] == {"invalid_otlp": 1}
+        assert "bad-marker" not in json.dumps(received)
+        assert ui.post(route + "/confirm").status_code == 409
+        assert project.development_ids() == ()
+        assert list((project.directory / "raw").iterdir()) == []
+        retry = _start(ui)
+        assert _stage(ui, retry, valid, filename="all.jsonl")["status"] == "ready"
+        assert ui.post(retry + "/confirm").json()["summary"]["new"] == 1
+
+
+def test_reserved_jsonl_cannot_be_exposed_via_otlp_api(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    row: dict[str, Json] = {
+        "input": [{"role": "user", "parts": [{"type": "text", "content": "Count samples."}]}],
+        "answer": "Private expected answer",
+    }
+    template = confirm_mapping(
+        row, {"input": "/input", "response": "/answer", "response_confirmed": True}
+    )
+    batch = Batch("reserved-jsonl", ADAPTER, template.to_dict(), split="audit")
+    path = tmp_path / "synthetic-reserved.jsonl"
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    project.import_file(batch, path, file_reader(batch))
+    with client(project) as ui:
+        route = _start(ui)
+        receipt = _stage(ui, route, (_FIXTURES / "logs.jsonl").read_bytes(), filename="logs.jsonl")
+        assert receipt["status"] == "ready" and "Count samples" not in json.dumps(receipt)
+        confirmation = ui.post(route + "/confirm").json()
+        assert confirmation["summary"]["restricted"] == 1
+        assert ui.get("/api/items").json() == {"items": []}
+        assert ui.get(f"/api/items/{project.ui_scope()}-item-2").status_code == 404
+
+
+def test_ordinary_file_can_correct_bad_mapping_without_resending(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        key = _start(ui)
+        staged = put(ui, key, ROW).json()
+        assert staged["status"] == "needs_mapping" and staged["format"] == "jsonl"
+        assert ui.post(key + "/confirm").status_code == 409
+        amended = ui.post(
+            key + "/mapping",
+            json={
+                "template": dict(ROW, another_path="template-only"),
+                "mapping": {**MAPPING, "input": "/another_path"},
+            },
+        )
+        assert amended.status_code == 200
+        assert amended.json()["status"] == "needs_mapping"
+        assert amended.json()["errors"] == {"missing_input": 1}
+        assert not ui.get("/api/items").json()["items"]
+        corrected = ui.post(key + "/mapping", json={"template": ROW, "mapping": MAPPING})
+        assert corrected.json()["status"] == "ready"
+        assert ui.post(key + "/confirm").json()["summary"]["new"] == 1
+
+
+def test_cancelling_staged_otlp_does_not_save_bytes_or_items(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        key = _start(ui)
+        valid = (_FIXTURES / "logs.jsonl").read_bytes()
+        assert _stage(ui, key, valid, filename="trace.jsonl")["status"] == "ready"
+        assert ui.delete(key).status_code == 204
+        assert ui.post(key + "/confirm").status_code == 404
+        assert project.development_ids() == ()
+        assert list((project.directory / "raw").iterdir()) == []
+
+
+def test_invalid_ordinary_rows_stop_before_the_mapper(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        key = _start(ui)
+        receipt = _stage(ui, key, b'{"input":"synthetic"}\n{invalid}\n', filename="rows.jsonl")
+        assert receipt["status"] == "rejected" and receipt["format"] == "jsonl"
+        assert receipt["errors"] == {"invalid_json": 1}
+        assert ui.post(key + "/confirm").status_code == 409
+
+
+def _span_export(rows: list[dict[str, Json]]) -> bytes:
+    return json.dumps({"resourceSpans": [{"scopeSpans": [{"spans": rows}]}]}).encode()
+
+
+def _span(key: int, name: str, attributes: list[Json], *, failed: bool = False) -> dict[str, Json]:
+    return {
+        "traceId": "ab" * 16,
+        "spanId": f"{key:016x}",
+        "name": name,
+        "startTimeUnixNano": str(key),
+        "endTimeUnixNano": str(key + 1),
+        "status": {"code": 2 if failed else 1},
+        "attributes": attributes,
+    }
+
+
+def _import_spans(ui: TestClient, rows: list[dict[str, Json]]) -> None:
+    route = _start(ui)
+    assert _stage(ui, route, _span_export(rows), filename="spans.jsonl")["status"] == "ready"
+    assert ui.post(route + "/confirm").json()["status"] == "complete"
+
+
+@mark.parametrize("offset", [1, 35])
+def test_unlisted_conflict_remains_authoritative_without_revealing_data(
+    tmp_path: Path, offset: int
+) -> None:
+    key = "synthetic-omitted-field"
+    with client(Project("trial", home=tmp_path)) as ui:
+        rows = [_span(i, "synthetic span", []) for i in range(1, offset)]
+        _import_spans(
+            ui,
+            [
+                *rows,
+                _span(
+                    offset,
+                    "synthetic span",
+                    [{"key": key, "value": {"stringValue": "Synthetic first value"}}],
+                ),
+            ],
+        )
+        _import_spans(
+            ui,
+            [
+                _span(
+                    offset,
+                    "synthetic span",
+                    [{"key": key, "value": {"stringValue": "Synthetic second value"}}],
+                )
+            ],
+        )
+        (entry,) = ui.get("/api/items").json()["items"]
+        response = ui.get(f"/api/items/{entry['id']}")
+        detail = response.json()
+        assert detail["conflicting"] is True and detail["unresolved"] is True
+        assert detail["trace"]["truncated"] is True
+        assert key not in response.text and "Synthetic second value" not in response.text
+
+
+@mark.parametrize("batches", [1, 2])
+def test_cumulative_browser_detail_budget_refuses_before_recording_exposure(
+    tmp_path: Path, monkeypatch: MonkeyPatch, batches: int
+) -> None:
+    monkeypatch.setattr(ingest_project, "_VIEW_MAX_BYTES", 5000, raising=False)
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        for index in range(batches):
+            marker = str(index) * (6000 if batches == 1 else 3000)
+            _import_spans(
+                ui,
+                [
+                    _span(
+                        1,
+                        "synthetic span",
+                        [{"key": "synthetic-padding", "value": {"stringValue": marker}}],
+                    )
+                ],
+            )
+        (entry,) = ui.get("/api/items").json()["items"]
+        target = f"/api/items/{entry['id']}"
+        (item_id,) = project.development_ids()
+        response = ui.get(target)
+        assert response.status_code == 413 and response.json() == {
+            "detail": "item_evidence_unavailable"
+        }
+        assert project.exposures(item_id) == ()
+        project.reserve(item_id, "audit", "Synthetic reservation")
+        assert ui.get(target).status_code == 404
+
+
+def test_otlp_tool_flags_and_typed_conflicts_come_from_saved_evidence(tmp_path: Path) -> None:
+    key = "gen_ai.tool.call.result"
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(
+            ui,
+            [
+                _span(1, "execute_tool typed", [{"key": key, "value": {"boolValue": False}}]),
+                _span(
+                    2,
+                    "execute_tool failed",
+                    [{"key": key, "value": {"stringValue": "error"}}],
+                    failed=True,
+                ),
+                _span(3, "execute_tool missing", []),
+            ],
+        )
+        _import_spans(
+            ui,
+            [
+                _span(1, "execute_tool typed", [{"key": key, "value": {"stringValue": "false"}}]),
+            ],
+        )
+        (entry,) = ui.get("/api/items").json()["items"]
+        trace = ui.get(f"/api/items/{entry['id']}").json()["trace"]
+        by_name = {span["name"]: span for span in trace["spans"]}
+        assert by_name["execute_tool typed"]["conflict_values"][key] == [
+            {"text": "false", "kind": "string"},
+            {"text": "false", "kind": "boolean"},
+        ]
+        assert by_name["execute_tool failed"]["tool_flags"] == ["failed"]
+        assert by_name["execute_tool missing"]["tool_flags"] == ["missing"]
+
+
+def test_uncomputable_trace_is_unavailable_not_clean(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    monkeypatch.setattr(otlp_summary, "MAX_TRACE_FRAGMENTS", 1)
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, [_span(1, "first", []), _span(2, "second", [])])
+        (entry,) = ui.get("/api/items").json()["items"]
+        detail = ui.get(f"/api/items/{entry['id']}").json()
+        assert detail["trace"] is None
+        assert detail["trace_unavailable"] is True
+        assert detail["unresolved"] is True
+        assert detail["conflicting"] is None

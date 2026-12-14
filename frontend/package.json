@@ -7,9 +7,13 @@
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:ci": "vitest run --reporter=default --reporter=json --reporter=./scripts/first-attempt.mjs",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test:browser": "PLAYWRIGHT_BROWSERS_PATH=0 playwright test"
+    "test:browser": "playwright test",
+    "test:browser:local": "playwright test --config playwright.local.config.ts",
+    "api:types": "node scripts/api-types.mjs",
+    "api:types:check": "node scripts/api-types.mjs --check"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",
@@ -35,6 +39,7 @@
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "16.5.0",
+    "openapi-typescript": "7.13.0",
     "prettier": "3.10.2",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",

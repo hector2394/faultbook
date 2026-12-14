@@ -1,0 +1,245 @@
+import { expect, type Browser, type Page } from '@playwright/test'
+import { openAccess, restrictToLocal } from './checks'
+import { test } from './recovery-service'
+
+const source = 'saved-meter'
+const privateKey = 'staged_nested_field_not_for_preview'
+const privateValue = 'staged_payload_not_for_preview'
+const template =
+  '{"input":{"prompt":"Invented"},"answer":"Response","alternate":"Alternative","reference":"Expected","execution":"id"}'
+
+type MappingReceipt = {
+  saved_mapping?: {
+    revision: string
+    version: number
+    compatible: boolean
+    new_fields: number
+  } | null
+}
+
+function jsonl(execution: string, drift = false) {
+  const input = {
+    prompt: privateValue + execution,
+    ...(drift ? { [privateKey]: privateValue } : {}),
+  }
+  return Buffer.from(
+    JSON.stringify({
+      input,
+      answer: 'Actual',
+      alternate: 'Alternative',
+      reference: 'Expected',
+      execution,
+    }) + '\n',
+  )
+}
+
+async function openImport(browser: Browser, origin: string, access: string, egress: string[]) {
+  const context = await browser.newContext({ baseURL: origin, serviceWorkers: 'block' })
+  try {
+    await restrictToLocal(context, origin, egress)
+    const page = await context.newPage()
+    await openAccess(page, access)
+    await page.getByRole('link', { name: 'Import', exact: true }).click()
+    return { page, context }
+  } catch (error) {
+    await context.close()
+    throw error
+  }
+}
+
+async function stage(page: Page, name: string, buffer: Buffer) {
+  await page.getByLabel('Execution file', { exact: true }).setInputFiles({
+    name: 'saved-mapping.jsonl',
+    mimeType: 'application/x-ndjson',
+    buffer,
+  })
+  await page.getByRole('textbox', { name: /^Source/ }).fill(name)
+  const staged = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' && /\/api\/imports\/[^/]+\/file$/.test(response.url()),
+  )
+  await page.getByRole('button', { name: 'Check file format', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Map JSONL fields', exact: true })).toBeVisible()
+  const receipt: MappingReceipt = await (await staged).json()
+  return receipt.saved_mapping
+}
+
+async function seedMapping(page: Page) {
+  await stage(page, source, jsonl('seed'))
+  await validateManually(page)
+  await save(page)
+}
+
+async function validateManually(page: Page, responsePath = '/answer') {
+  await page.getByRole('textbox', { name: /^Synthetic JSON template/ }).fill(template)
+  for (const [label, path] of [
+    ['Input', '/input'],
+    ['Actual response', responsePath],
+    ['Reference', '/reference'],
+    ['Execution ID', '/execution'],
+  ] as const) {
+    await page.getByLabel(label, { exact: true }).fill(path)
+  }
+  await page.getByLabel('Confirm actual response', { exact: true }).check()
+  await page.getByRole('button', { name: 'Validate full file', exact: true }).click()
+}
+
+async function save(page: Page) {
+  await page.getByRole('button', { name: 'Confirm import', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Import complete', exact: true })).toBeVisible()
+}
+
+function recordImportReplies(page: Page, origin: string) {
+  const replies: Promise<string>[] = []
+  page.on('response', (response) => {
+    const url = new URL(response.url())
+    if (url.origin === origin && /^\/api\/imports(?:\/|$)/.test(url.pathname)) {
+      replies.push(response.text())
+    }
+  })
+  return replies
+}
+
+test('restarts with an opt-in source mapping but does not silently reuse it after drift', async ({
+  browser,
+  recovery,
+}) => {
+  const externalRequests: string[] = []
+  const initial = await openImport(browser, recovery.origin, recovery.access(), externalRequests)
+  try {
+    await seedMapping(initial.page)
+  } finally {
+    await initial.context.close()
+  }
+  await recovery.restart()
+
+  const fresh = await openImport(browser, recovery.origin, recovery.access(), externalRequests)
+  const { page } = fresh
+  try {
+    const replies = recordImportReplies(page, recovery.origin)
+    const useSaved = page.getByRole('button', { name: 'Use saved mapping', exact: true })
+    const cancelDraft = page.getByRole('button', { name: 'Cancel import', exact: true })
+    const ready = page.getByRole('button', { name: 'Confirm import', exact: true })
+    const responseConsent = page.getByLabel('Confirm actual response', { exact: true })
+    const reused = jsonl('reuse')
+
+    expect((await stage(page, 'different-meter', reused)) ?? null).toBeNull()
+    await expect(useSaved).toHaveCount(0)
+    await expect(page.getByLabel('Actual response', { exact: true })).toHaveValue('')
+    await cancelDraft.click()
+
+    const offered = await stage(page, source, reused)
+    await expect(page.getByText('Saved mapping, version 1', { exact: true })).toBeVisible()
+    expect(offered).toMatchObject({ version: 1, compatible: true })
+    if (!offered?.revision) throw new Error('Missing local source mapping revision')
+    await expect(page.getByLabel('Actual response', { exact: true })).toHaveValue('')
+    await useSaved.click()
+    await expect(page.getByText('/answer', { exact: true })).toBeVisible()
+    await expect(responseConsent).not.toBeChecked()
+    const validate = page.getByRole('button', { name: 'Validate full file', exact: true })
+    await expect(validate).toBeDisabled()
+    await expect(ready).toHaveCount(0)
+    await expect(page.getByText(/does not authorize sharing or exporting data/i)).toBeVisible()
+    await responseConsent.check()
+    const validation = page.waitForRequest(
+      (request) =>
+        request.method() === 'POST' && /\/api\/imports\/[^/]+\/mapping$/.test(request.url()),
+    )
+    await validate.click()
+    expect((await validation).postDataJSON()).toEqual({
+      saved_revision: offered.revision,
+      response_confirmed: true,
+    })
+    await save(page)
+
+    await page.getByRole('button', { name: 'Import another file', exact: true }).click()
+    const drift = await stage(page, source, jsonl('changed', true))
+    expect(drift).toMatchObject({ compatible: false, new_fields: 1 })
+    await expect(
+      page.getByText('The saved mapping is not compatible with this file. Create a new mapping.'),
+    ).toBeVisible()
+    await expect(page.getByText(/^New field occurrences: 1\./)).toBeVisible()
+    await expect(useSaved).toHaveCount(0)
+    await expect(ready).toHaveCount(0)
+    await expect(page.getByLabel('Actual response', { exact: true })).toHaveValue('')
+    await expect(page.locator('main')).not.toContainText(privateValue)
+    await expect(page.locator('main')).not.toContainText(privateKey)
+    const responses = (await Promise.all(replies)).join('\n')
+    expect(responses).not.toContain(privateValue)
+    expect(responses).not.toContain(privateKey)
+
+    await cancelDraft.click()
+    await page.getByRole('link', { name: 'Items', exact: true }).click()
+    await expect(page.locator('main a[href^="#/items/"]')).toHaveCount(2)
+    expect(externalRequests).toEqual([])
+  } finally {
+    await fresh.context.close()
+  }
+})
+
+test('a valid incomplete mapping imports without replacing the prior reusable mapping', async ({
+  browser,
+  recovery,
+}) => {
+  const externalRequests: string[] = []
+  const initial = await openImport(browser, recovery.origin, recovery.access(), externalRequests)
+  let originalRevision: string
+  try {
+    const { page } = initial
+    await seedMapping(page)
+    const replies = recordImportReplies(page, recovery.origin)
+    await page.getByRole('button', { name: 'Import another file', exact: true }).click()
+    const previous = await stage(page, source, jsonl('not-reusable', true))
+    expect(previous).toMatchObject({
+      version: 1,
+      compatible: false,
+      paths: { response: '/answer' },
+    })
+    if (!previous?.revision) throw new Error('Missing prior reusable mapping')
+    originalRevision = previous.revision
+
+    await validateManually(page, '/alternate')
+    const completed = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        /\/api\/imports\/[^/]+\/confirm$/.test(response.url()),
+    )
+    await save(page)
+    await expect(
+      page.getByText('Mapping not saved for reuse: the file structure differs from this mapping.'),
+    ).toBeVisible()
+    expect(await (await completed).json()).toMatchObject({
+      status: 'complete',
+      summary: { new: 1, replay: false },
+      mapping_reuse_unavailable: 'template_shape_incomplete',
+    })
+    await expect(page.locator('main')).not.toContainText(privateValue)
+    await expect(page.locator('main')).not.toContainText(privateKey)
+    const responses = (await Promise.all(replies)).join('\n')
+    expect(responses).not.toContain(privateValue)
+    expect(responses).not.toContain(privateKey)
+  } finally {
+    await initial.context.close()
+  }
+
+  await recovery.restart()
+  const fresh = await openImport(browser, recovery.origin, recovery.access(), externalRequests)
+  try {
+    const { page } = fresh
+    const saved = await stage(page, source, jsonl('check-previous'))
+    expect(saved).toMatchObject({
+      revision: originalRevision,
+      version: 1,
+      compatible: true,
+      paths: { response: '/answer' },
+    })
+    await expect(page.getByText('Saved mapping, version 1', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Use saved mapping', exact: true })).toBeEnabled()
+    await page.getByRole('button', { name: 'Cancel import', exact: true }).click()
+    await page.getByRole('link', { name: 'Items', exact: true }).click()
+    await expect(page.locator('main a[href^="#/items/"]')).toHaveCount(2)
+    expect(externalRequests).toEqual([])
+  } finally {
+    await fresh.context.close()
+  }
+})

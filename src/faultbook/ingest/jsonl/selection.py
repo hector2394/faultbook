@@ -60,6 +60,21 @@ def new_fields(row: dict[str, Json], mapping: FieldMapping) -> Iterator[str]:
             yield pointer
 
 
+def mapped_additions(row: dict[str, Json], mapping: FieldMapping) -> int:
+    additions = 0
+    for path in mapping.roots:
+        value = _resolve_mapped_field(row, path, mapping)
+        if value is ABSENT:
+            continue
+        for pointer, nested, field_type in walk(value, path):
+            known = mapping.schema.get(nested)
+            if known is None:
+                additions += 1
+            elif field_type != "null" and field_type not in known:
+                raise Problem("incompatible_type", pointer)
+    return additions
+
+
 def _validated_fields(row: dict[str, Json], mapping: FieldMapping) -> dict[str, Json]:
     selected: dict[str, Json] = {}
     for path in mapping.roots:

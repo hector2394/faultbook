@@ -1,5 +1,6 @@
 """Build both distributions, then test each install from outside the checkout."""
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -7,12 +8,18 @@ import sys
 import tarfile
 import tomllib
 import venv
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from faultbook.api.demo import write_snapshot
 from faultbook.ingest.database import MIGRATIONS
+
+if __package__:
+    from scripts.bundle_assets import frontend_files
+else:
+    from bundle_assets import frontend_files
 
 ROOT = Path(__file__).resolve().parents[1]
 SMOKE = """
@@ -29,7 +36,9 @@ assert assess(Proportion(0, 17), .2).decision == 'meets'
 """
 
 
-def _package_files(*, source: bool) -> dict[str, Path | None]:
+def _package_files(
+    *, source: bool, packaged: Mapping[str, Path] | None = None
+) -> dict[str, Path | None]:
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = config["project"]
     stem = f"{project['name']}-{project['version']}"
@@ -39,24 +48,53 @@ def _package_files(*, source: bool) -> dict[str, Path | None]:
             files[f"{stem}/{name}"] = ROOT / name
         files[f"{stem}/PKG-INFO"] = None
     else:
-        for name in ("METADATA", "WHEEL", "RECORD"):
+        for name in ("METADATA", "WHEEL", "RECORD", "entry_points.txt"):
             files[f"{stem}.dist-info/{name}"] = None
         files[f"{stem}.dist-info/licenses/LICENSE"] = ROOT / "LICENSE"
     package = ROOT / "src/faultbook"
     migrations = package / "ingest/migrations"
     for module in (
         *package.rglob("*.py"),
+        package / "sample-v1.jsonl",
         *(migrations / name for name in MIGRATIONS),
     ):
         path = module.relative_to(ROOT / "src").as_posix()
         files[f"{stem}/src/{path}" if source else path] = module
+    for path, file in (packaged or {}).items():
+        files[f"{stem}/src/faultbook/{path}" if source else f"faultbook/{path}"] = file
     return files
 
 
+def stage_source(frontend: Path, target: Path) -> dict[str, Path]:
+    for key, path in _package_files(source=True).items():
+        if path is not None:
+            _copy_file(path, target / key.split("/", 1)[1])
+    package = target / "src/faultbook"
+    build = {f"static/{name}": path for name, path in frontend_files(frontend).items()}
+    for name in ("geist.txt", "geist-mono.txt"):
+        build[f"font_licenses/{name}"] = ROOT / "frontend/licenses" / name
+    for name, path in build.items():
+        _copy_file(path, package / name)
+    snapshot = package / "demo-v1.sqlite3"
+    write_snapshot(package / "sample-v1.jsonl", snapshot)
+    return {name: package / name for name in (*build, snapshot.name)}
+
+
+def _copy_file(source: Path, target: Path) -> None:
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("Expected a regular package source file")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+
+
 def check_members(
-    names: list[str], *, source: bool, read: Callable[[str], bytes] | None = None
+    names: list[str],
+    *,
+    source: bool,
+    read: Callable[[str], bytes] | None = None,
+    packaged: Mapping[str, Path] | None = None,
 ) -> None:
-    expected = _package_files(source=source)
+    expected = _package_files(source=source, packaged=packaged)
     if len(names) != len(set(names)) or any(name not in expected for name in names):
         raise ValueError("Unexpected or duplicate distribution member")
     if read is None:
@@ -69,7 +107,7 @@ def check_members(
         raise ValueError("Missing distribution members")
 
 
-def check_source(source: Path) -> None:
+def check_source(source: Path, packaged: Mapping[str, Path]) -> None:
     with tarfile.open(source) as archive:
 
         def read(name: str) -> bytes:
@@ -82,12 +120,12 @@ def check_source(source: Path) -> None:
         if any(not (entry.isfile() or entry.isdir()) for entry in members):
             raise ValueError("Unsupported distribution entry")
         names = [entry.name for entry in members if entry.isfile()]
-        check_members(names, source=True, read=read)
+        check_members(names, source=True, read=read, packaged=packaged)
 
 
-def install_and_test(wheel: Path, directory: Path) -> None:
+def install_and_test(wheel: Path, directory: Path, packaged: Mapping[str, Path]) -> None:
     with ZipFile(wheel) as archive:
-        check_members(archive.namelist(), source=False, read=archive.read)
+        check_members(archive.namelist(), source=False, read=archive.read, packaged=packaged)
     venv.create(directory, with_pip=False)
     python = directory / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
     # Install only locked runtime dependencies before testing the wheel offline.
@@ -112,6 +150,9 @@ def install_and_test(wheel: Path, directory: Path) -> None:
         check=True,
     )
     subprocess.run([python, "-I", "-c", SMOKE], cwd=directory, check=True)
+    subprocess.run(
+        [python, "-I", ROOT / "scripts/check_installed_ui.py"], cwd=directory, check=True
+    )
     # A locked sync caches the wheels, but a fresh runner may lack index metadata.
     subprocess.run(
         [
@@ -138,23 +179,34 @@ def install_and_test(wheel: Path, directory: Path) -> None:
     subprocess.run([python, "-I", ROOT / "scripts/check_tests.py"], cwd=directory, check=True)
 
 
-def main() -> None:
+def _build_and_verify(frontend: Path, work: Path, output: Path) -> None:
     build = ["uv", "build", "--offline", "--no-build-isolation", "--python", sys.executable]
+    staged = work / "source-tree"
+    packaged = stage_source(frontend, staged)
+    dist = output / "dist"
+    dist.mkdir(parents=True)
+    subprocess.run([*build, "--sdist", "--wheel", "--out-dir", dist, staged], cwd=work, check=True)
+    (source,) = dist.glob("*.tar.gz")
+    (wheel,) = dist.glob("*.whl")
+    check_source(source, packaged)
+    install_and_test(wheel, work / "direct", packaged)
+    rebuilt = output / "rebuilt"
+    rebuilt.mkdir()
+    subprocess.run([*build, "--wheel", "--out-dir", rebuilt, source], cwd=work, check=True)
+    (from_source,) = rebuilt.glob("*.whl")
+    install_and_test(from_source, work / "source", packaged)
+    print("Both installations passed")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build and check offline Faultbook distributions")
+    parser.add_argument("--frontend", type=Path, default=ROOT / "frontend/dist")
+    parser.add_argument("--out-dir", type=Path, help="Keep the verified archives in this directory")
+    args = parser.parse_args()
     with TemporaryDirectory() as directory:
-        work = Path(directory)
-        dist = work / "dist"
-        subprocess.run(
-            [*build, "--sdist", "--wheel", "--out-dir", dist, ROOT], cwd=work, check=True
-        )
-        (source,) = dist.glob("*.tar.gz")
-        (wheel,) = dist.glob("*.whl")
-        check_source(source)
-        install_and_test(wheel, work / "direct")
-        rebuilt = work / "rebuilt"
-        subprocess.run([*build, "--wheel", "--out-dir", rebuilt, source], cwd=work, check=True)
-        (from_source,) = rebuilt.glob("*.whl")
-        install_and_test(from_source, work / "source")
-        print("Both installations passed")
+        work = Path(directory).resolve()
+        output = work if args.out_dir is None else Path(args.out_dir).absolute()
+        _build_and_verify(Path(args.frontend).absolute(), work, output)
 
 
 if __name__ == "__main__":

@@ -5,8 +5,13 @@ description = "Offline statistical checks for automated judges against human lab
 requires-python = ">=3.12"
 license = "Apache-2.0"
 dependencies = [
+    "fastapi>=0.167,<1",
     "pydantic>=2.14.4,<3",
+    "uvicorn>=0.56,<1",
 ]
+
+[project.scripts]
+faultbook = "faultbook.cli:main"
 
 [build-system]
 requires = ["hatchling==1.33.0"]
@@ -21,6 +26,7 @@ only-include = ["src/faultbook", "pyproject.toml", "README.md"]
 [dependency-groups]
 dev = [
     "hatchling==1.33.0",
+    "httpx2>=2.18,<3",
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "ruff>=0.17.7",

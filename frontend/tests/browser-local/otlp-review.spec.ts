@@ -1,0 +1,136 @@
+import { expect, type Page } from '@playwright/test'
+import { itemLinks, linkTo, openReview, test } from './evidence-fixtures'
+
+const traceId = 'c3'.repeat(16)
+const spanId = 'd1'.repeat(8)
+const modelCall = 'generate_content readings'
+const outputField = 'gen_ai.output.messages'
+const chosenAnswer = 'The first log reports 18 MWh.'
+const otherAnswer = 'The second log reports 20 MWh.'
+
+const spans = {
+  resourceSpans: [
+    {
+      scopeSpans: [
+        {
+          spans: [
+            {
+              traceId,
+              spanId,
+              name: modelCall,
+              startTimeUnixNano: '10',
+              endTimeUnixNano: '20',
+              attributes: [
+                { key: 'case_study.question_id', value: { stringValue: 'meter-reading' } },
+                {
+                  key: 'gen_ai.input.messages',
+                  value: {
+                    stringValue:
+                      '[{"role":"user","parts":[{"type":"text","content":"Read the meter."}]}]',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+}
+
+function logs(answer: string) {
+  return {
+    resourceLogs: [
+      {
+        scopeLogs: [
+          {
+            logRecords: [
+              {
+                traceId,
+                spanId,
+                observedTimeUnixNano: '18',
+                eventName: 'gen_ai.client.inference.operation.details',
+                attributes: [
+                  {
+                    key: outputField,
+                    value: {
+                      stringValue: JSON.stringify([
+                        { role: 'assistant', parts: [{ type: 'text', content: answer }] },
+                      ]),
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+}
+
+async function upload(page: Page, filename: string, document: object, another = false) {
+  await page.getByRole('link', { name: 'Import', exact: true }).click()
+  if (another) await page.getByRole('button', { name: 'Import another file', exact: true }).click()
+  await page.getByRole('textbox', { name: /^Source/ }).fill('synthetic-trace')
+  await page.getByLabel('Execution file', { exact: true }).setInputFiles({
+    name: filename,
+    mimeType: 'application/x-ndjson',
+    buffer: Buffer.from(JSON.stringify(document)),
+  })
+  await page.getByRole('button', { name: 'Check file format', exact: true }).click()
+  await expect(page.getByText('OTLP file recognized.', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Confirm import', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Import complete', exact: true })).toBeVisible()
+}
+
+test('uses the saved OTLP choice in the current trace without changing either archived log', async ({
+  workspace: { page },
+}) => {
+  await upload(page, 'spans.jsonl', spans)
+  const [detail] = await itemLinks(page, 1)
+  if (!detail) throw new Error('Missing execution')
+  await upload(page, 'first-log.jsonl', logs(chosenAnswer), true)
+  await upload(page, 'second-log.jsonl', logs(otherAnswer), true)
+  expect(await itemLinks(page, 1)).toEqual([detail])
+  await page.goto('/' + detail)
+
+  const first = await linkTo(page.getByRole('link', { name: 'Open version 2', exact: true }))
+  const second = await linkTo(page.getByRole('link', { name: 'Open version 3', exact: true }))
+  const trace = page.getByRole('region', { name: 'Trace evidence', exact: true })
+  await trace.getByText(modelCall, { exact: true }).click()
+  const conflict = trace.getByText('Conflict: ' + outputField, { exact: true })
+  await expect(conflict).toBeVisible()
+  await expect(trace).toContainText(chosenAnswer)
+  await expect(trace).toContainText(otherAnswer)
+
+  await openReview(page)
+  const form = page.getByRole('form', {
+    name: /^gen_ai\.output\.messages conflict · Span [a-f0-9]{16}$/,
+  })
+  await form.getByRole('listitem').filter({ hasText: chosenAnswer }).getByRole('radio').check()
+  const reason = 'The first log was recorded during the measured run.'
+  await form.getByLabel('Reason', { exact: true }).fill(reason)
+  await form.getByRole('button', { name: 'Save decision', exact: true }).click()
+  await expect(page.getByText(reason, { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Back to execution', exact: true }).click()
+  await trace.getByText(modelCall, { exact: true }).click()
+  await expect(conflict).toHaveCount(0)
+  await expect(trace.getByText(outputField, { exact: true }).locator('..')).toContainText(
+    chosenAnswer,
+  )
+  await expect(trace).not.toContainText(otherAnswer)
+  expect(new URL(page.url()).hash).toBe(detail)
+
+  for (const [link, filename, answer, excluded] of [
+    [first, 'first-log.jsonl', chosenAnswer, otherAnswer],
+    [second, 'second-log.jsonl', otherAnswer, chosenAnswer],
+  ] as const) {
+    await page.goto('/' + link)
+    await expect(page.getByRole('heading', { name: 'Evidence version', exact: true })).toBeVisible()
+    await expect(page.getByText(filename, { exact: true })).toBeVisible()
+    const observed = page.getByRole('region', { name: 'Observed evidence', exact: true })
+    await expect(observed).toContainText(answer)
+    await expect(observed).not.toContainText(excluded)
+  }
+})

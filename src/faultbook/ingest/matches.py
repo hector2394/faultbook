@@ -57,6 +57,8 @@ def confirm(
     second: Observation,
     decision: Decision,
     reason: str,
+    *,
+    exposure_complete: bool = True,
 ) -> None:
     left, right = sorted((first, second))
     left_group = _check_revision(db, left)
@@ -66,8 +68,8 @@ def confirm(
     _validate_pair(db, left.id, right.id)
     _record(db, left, right, decision, reason)
     replays.validate(db, left_group, left.id, right.id)
-    policy.expose(db, left_group, *left)
-    policy.expose(db, right_group, *right)
+    policy.expose(db, left_group, *left, context_incomplete=not exposure_complete)
+    policy.expose(db, right_group, *right, context_incomplete=not exposure_complete)
 
 
 def _check_revision(db: sqlite3.Connection, observed: Observation) -> int:

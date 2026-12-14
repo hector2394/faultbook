@@ -42,6 +42,16 @@ class SpanEvidence:
     name: str | None
     parent_id: str | None
 
+    def sort_key(self) -> tuple[bool, int, str, str]:
+        return (
+            self.start_ns is None,
+            self.start_ns or 0,
+            self.span_id or "",
+            ""
+            if self.span_id
+            else canonical([self.name, self.parent_id, self.status, self.end_ns, self.fields]),
+        )
+
 
 @dataclass(frozen=True)
 class TraceSummary:
@@ -234,14 +244,7 @@ def summarize_trace(fragments: Iterable[Fragment]) -> TraceSummary:
         (logs if row.is_log else spans)[key].append(row)
 
     combined = [_combine(group, logs.pop(key, [])) for key, group in spans.items()]
-    combined.sort(
-        key=lambda s: (
-            s.start_ns is None,
-            s.start_ns,
-            s.span_id or "",
-            "" if s.span_id else canonical([s.name, s.parent_id, s.status, s.end_ns, s.fields]),
-        )
-    )
+    combined.sort(key=SpanEvidence.sort_key)
     models = [span for span in combined if span.operation == "model"]
     starts = [s.start_ns for s in combined if s.start_ns is not None]
     ends = [s.end_ns for s in combined if s.end_ns is not None]

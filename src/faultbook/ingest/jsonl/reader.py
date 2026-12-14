@@ -14,7 +14,7 @@ from ..records import Batch, Json, Record
 from .diagnostics import Expose, Report
 from .mapping import ADAPTER, MAX_PREVIEW_FIELDS, FieldMapping, describe_fields, load_mapping
 from .pointers import Problem
-from .selection import build_record, new_fields
+from .selection import build_record, mapped_additions, new_fields
 
 MAX_PROBE_LINES = 65_536
 MAX_ROW_BYTES = 1024 * 1024
@@ -162,14 +162,21 @@ def _mapping(batch: Batch, preview: bool) -> FieldMapping | None:
 
 
 def _process_row(
-    raw: bytes, mapping: FieldMapping | None, report: Report, sample_line: int | None
+    raw: bytes,
+    mapping: FieldMapping | None,
+    report: Report,
+    sample_line: int | None,
+    *,
+    check_reuse: bool,
 ) -> Record | None:
     row = _decode(raw)
     report.objects += 1
     if is_otlp(row):
         raise Problem("otlp")
     changes: list[str] = []
-    if mapping is not None:
+    if mapping is not None and check_reuse:
+        report.new_fields += mapped_additions(row, mapping)
+    elif mapping is not None:
         for pointer in new_fields(row, mapping):
             report.new_fields += 1
             if report.rows == sample_line and len(changes) < MAX_PREVIEW_FIELDS:
@@ -226,6 +233,7 @@ def _scan(
     *,
     sample_line: int | None = None,
     preview: bool = False,
+    check_reuse: bool = False,
 ) -> Iterator[Record]:
     try:
         mapping = _mapping(batch, preview)
@@ -237,7 +245,9 @@ def _scan(
     )
     for raw in _file_lines(lines, report, batch.file_fingerprint, details):
         try:
-            record = _process_row(raw, mapping, report, sample_line if details else None)
+            record = _process_row(
+                raw, mapping, report, sample_line if details else None, check_reuse=check_reuse
+            )
         except Problem as error:
             report.reject(error, details=details)
             continue
@@ -257,6 +267,13 @@ def preview_jsonl(
     for _ in _scan(lines, batch, report, expose, sample_line=sample_line, preview=True):
         pass
     return report.release(batch, expose)
+
+
+def preview_saved_mapping(lines: Iterable[bytes], batch: Batch) -> dict[str, Json]:
+    report = Report()
+    for _ in _scan(lines, batch, report, None, preview=True, check_reuse=True):
+        pass
+    return report.counts()
 
 
 def read_jsonl(
