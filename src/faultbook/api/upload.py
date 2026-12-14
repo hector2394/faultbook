@@ -1,9 +1,13 @@
 import asyncio
 import hashlib
+from collections.abc import Generator
+from contextlib import contextmanager
+from io import BufferedWriter
 from pathlib import Path
 from urllib.parse import unquote
 
 from fastapi import HTTPException, Request
+from fastapi.concurrency import contextmanager_in_threadpool
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
@@ -56,10 +60,16 @@ class _OversizedUpload(ValueError):
     pass
 
 
+@contextmanager
+def _upload_file(path: Path) -> Generator[BufferedWriter]:
+    with path.open("xb") as file:
+        yield file
+
+
 async def _save_stream(request: Request, path: Path) -> str:
     digest = hashlib.sha256()
     remaining = MAX_UPLOAD_BYTES
-    with path.open("xb") as file:
+    async with contextmanager_in_threadpool(_upload_file(path)) as file:
         async for part in request.stream():
             remaining -= len(part)
             if remaining < 0:

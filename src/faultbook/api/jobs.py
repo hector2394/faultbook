@@ -1,28 +1,20 @@
 import logging
 import sqlite3
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from threading import Lock
 from time import monotonic
 from uuid import uuid4
 
-from faultbook.api.formats import Scan, check_saved_mapping, reader_for, scan_jsonl, scan_upload
-from faultbook.api.models import ImportFormat, MapImport, Receipt, ReuseMapping, StartImport
+from faultbook.api.formats import reader_for
+from faultbook.api.import_validation import ImportValidation, Job, new_batch, validate_mapping
+from faultbook.api.import_validation import JobBusy as JobBusy
+from faultbook.api.import_validation import JobStateUnavailable as JobStateUnavailable
+from faultbook.api.models import MapImport, Receipt, ReuseMapping, StartImport
 from faultbook.ingest.database import ProjectChanged
-from faultbook.ingest.jsonl import ADAPTER
-from faultbook.ingest.jsonl.diagnostics import MappingIssue
-from faultbook.ingest.jsonl.mapping import confirm_mapping
-from faultbook.ingest.jsonl.pointers import Problem
-from faultbook.ingest.jsonl.reader import JsonlError
-from faultbook.ingest.records import Batch, Json
 from faultbook.ingest.storage import ImportRejected
 from faultbook.ingest.ui_jobs import ImportLedger, SamplingSelectionConflict, StaleJob
-from faultbook.ingest.ui_mappings import (
-    MappingCheck,
-    SavedMapping,
-    SavedMappingStale,
-    SourceMapping,
-)
+from faultbook.ingest.ui_mappings import SavedMappingStale
 
 _logger = logging.getLogger(__name__)
 
@@ -32,30 +24,14 @@ _IDLE_SECONDS = 15 * 60
 _IDLE = ("awaiting_file", "needs_mapping", "ready")
 
 
-@dataclass(frozen=True)
-class Job:
-    path: Path
-    batch: Batch
-    receipt: Receipt
-    updated_at: float
-    mapping_check: MappingCheck | None = None
-
-
-class JobBusy(ValueError):
-    pass
-
-
 class UnknownJob(ValueError):
-    pass
-
-
-class JobStateUnavailable(ValueError):
     pass
 
 
 class Jobs:
     def __init__(self, ledger: ImportLedger, staging: Path) -> None:
         self._ledger = ledger
+        self._validation = ImportValidation(ledger)
         self._staging = staging
         self._jobs: dict[str, Job] = {}
         self._uncertain: set[str] = set()
@@ -63,15 +39,7 @@ class Jobs:
         self._lock = Lock()
 
     def start(self, request: StartImport) -> Receipt:
-        options = request.mapping
-        if (request.template is None) != (options is None):
-            raise Problem("invalid_mapping")
-        mapping = (
-            confirm_mapping(request.template, options.model_dump(exclude_none=True)).to_dict()
-            if request.template is not None and options is not None
-            else None
-        )
-        batch = _new_batch(request, mapping)
+        batch = new_batch(request)
         key = uuid4().hex
         with self._lock:
             for job in tuple(self._jobs.values()):
@@ -145,33 +113,16 @@ class Jobs:
         if job is not None and uncertain:
             return self._recover(job, rejected=False)
         receipt = self._saved(key)
-        suggestion = job.receipt.saved_mapping if job is not None else None
-        if receipt.status == "needs_mapping" and job is not None and suggestion is not None:
-            current = self._source_mapping(job.batch.source)
-            if current is not None and current.revision == suggestion.revision:
-                return replace(receipt, saved_mapping=suggestion)
-        return receipt
+        return self._validation.restore_suggestion(job, receipt) if job else receipt
 
-    def _source_mapping(self, source: str) -> SourceMapping | None:
-        try:
-            return self._ledger.source_mapping(source)
-        except (OSError, sqlite3.OperationalError):
-            raise JobStateUnavailable from None
-
-    def _manual_check(self, source: str) -> MappingCheck:
-        try:
-            return MappingCheck(self._ledger.source_revision(source))
-        except (OSError, sqlite3.OperationalError):
-            raise JobStateUnavailable from None
-
-    def _advance(self, job: Job, receipt: Receipt, *, batch: Batch | None = None) -> None:
+    def _advance(self, job: Job, updated: Job) -> Receipt:
+        receipt = updated.receipt
         self._ledger.advance(receipt, previous=job.receipt.status)
-        self._jobs[receipt.id] = replace(
-            job,
-            batch=job.batch if batch is None else batch,
-            receipt=receipt,
-            updated_at=monotonic(),
-        )
+        if receipt.status == "rejected":
+            self._drop(job)
+        else:
+            self._jobs[receipt.id] = replace(updated, updated_at=monotonic())
+        return receipt
 
     def claim(self, key: str, filename: str) -> Path:
         with self._lock:
@@ -179,138 +130,51 @@ class Jobs:
             if job.receipt.status != "awaiting_file":
                 raise JobBusy
             path = job.path / filename
-            self._advance(replace(job, path=path), replace(job.receipt, status="receiving"))
+            self._advance(
+                job, replace(job, path=path, receipt=replace(job.receipt, status="receiving"))
+            )
             return path
 
     def finish_upload(self, key: str, digest: str) -> Receipt:
         with self._lock:
             job = self._get(key)
-            try:
-                check = (
-                    self._manual_check(job.batch.source)
-                    if job.batch.mapping is not None and job.batch.split == "development"
-                    else None
-                )
-            except JobStateUnavailable:
-                return self._reconcile_worker(job)
-        result = scan_upload(job.path, replace(job.batch, file_fingerprint=digest))
-        if result.errors:
-            return self.reject_upload(
-                key, result.errors, rows=result.rows, format=result.format, issues=result.issues
-            )
         try:
-            suggestion = self._compare_saved_mapping(job.path, result)
+            updated = self._validation.upload(job, digest)
         except JobStateUnavailable:
             with self._lock:
                 return self._reconcile_worker(job)
-        return self._record_scan(
-            key, result, suggestion=suggestion, check=check if result.format == "jsonl" else None
-        )
-
-    def _compare_saved_mapping(self, path: Path, result: Scan) -> SavedMapping | None:
-        if (
-            result.format != "jsonl"
-            or result.batch.mapping is not None
-            or result.batch.split != "development"
-        ):
-            return None
-        saved = self._source_mapping(result.batch.source)
-        return check_saved_mapping(path, result.batch, saved) if saved is not None else None
+        return self._record_scan(updated)
 
     def apply_mapping(self, key: str, request: MapImport) -> Receipt:
-        mapping = confirm_mapping(request.template, request.mapping.model_dump(exclude_none=True))
         with self._lock:
             job = self._get(key)
-            if job.receipt.status != "needs_mapping":
-                raise JobBusy
-            check = (
-                self._manual_check(job.batch.source) if job.batch.split == "development" else None
-            )
-            self._advance(job, replace(job.receipt, status="validating_mapping"))
-        try:
-            result = scan_jsonl(job.path, replace(job.batch, mapping=mapping.to_dict()))
-        except (JsonlError, OSError):
-            return self.reject_upload(key, {"file_unavailable": 1}, format="jsonl")
-        if "file_changed" in result.errors:
-            return self.reject_upload(key, {"file_changed": 1}, format="jsonl")
-        return self._record_scan(key, result, check=check)
+            batch = job.mapped(request)
+            check = self._validation.manual_check(batch)
+            validating = replace(job.receipt, status="validating_mapping")
+            self._advance(job, replace(job, receipt=validating))
+        return self._record_scan(validate_mapping(job, batch, check))
 
     def reuse_mapping(self, key: str, request: ReuseMapping) -> Receipt:
         with self._lock:
             job = self._get(key)
-            if job.receipt.status != "needs_mapping" or job.batch.split != "development":
-                raise JobBusy
-            current = self._source_mapping(job.batch.source)
-            offered = job.receipt.saved_mapping
-            if (
-                offered is None
-                or current is None
-                or request.saved_revision != offered.revision
-                or request.saved_revision != current.revision
-            ):
-                raise SavedMappingStale
-            if not offered.compatible:
-                raise JobBusy
-            ready = replace(job.receipt, status="ready", saved_mapping=None)
-            batch = replace(job.batch, mapping=current.mapping.to_dict())
-            check = MappingCheck(current.revision, reused=True)
-            self._advance(replace(job, mapping_check=check), ready, batch=batch)
-            return ready
+            return self._advance(job, self._validation.reuse(job, request))
 
-    def _record_scan(
-        self,
-        key: str,
-        result: Scan,
-        *,
-        suggestion: SavedMapping | None = None,
-        check: MappingCheck | None = None,
-    ) -> Receipt:
-        needs_mapping = result.format == "jsonl" and (result.batch.mapping is None or result.errors)
-        receipt = Receipt(
-            id=key,
-            status="needs_mapping" if needs_mapping else "ready",
-            split=result.batch.split,
-            rows=result.rows,
-            format=result.format,
-            errors=result.errors,
-            saved_mapping=suggestion,
-            mapping_reuse_unavailable=result.reuse_unavailable,
-            issues=result.issues,
-        )
+    def _record_scan(self, updated: Job) -> Receipt:
+        with self._lock:
+            job = self._get(updated.receipt.id)
+            return self._finish_worker(job, updated)
+
+    def reject_upload(self, key: str, errors: dict[str, int]) -> Receipt:
         with self._lock:
             job = self._get(key)
-            try:
-                self._advance(replace(job, mapping_check=check), receipt, batch=result.batch)
-            except (OSError, sqlite3.OperationalError):
-                return self._reconcile_worker(job)
-        return receipt
+            receipt = Receipt(id=key, status="rejected", split=job.batch.split, errors=errors)
+            return self._finish_worker(job, replace(job, receipt=receipt))
 
-    def reject_upload(
-        self,
-        key: str,
-        errors: dict[str, int],
-        *,
-        rows: int = 0,
-        format: ImportFormat | None = None,
-        issues: tuple[MappingIssue, ...] = (),
-    ) -> Receipt:
-        with self._lock:
-            job = self._get(key)
-            receipt = Receipt(
-                id=key,
-                status="rejected",
-                split=job.batch.split,
-                rows=rows,
-                errors=errors,
-                issues=issues,
-                format=format,
-            )
-            try:
-                self._ledger.advance(receipt, previous=job.receipt.status)
-            except (OSError, sqlite3.OperationalError):
-                return self._reconcile_worker(job)
-            self._drop(job)
-        return receipt
+    def _finish_worker(self, job: Job, updated: Job) -> Receipt:
+        try:
+            return self._advance(job, updated)
+        except (OSError, sqlite3.OperationalError):
+            return self._reconcile_worker(job)
 
     def _reconcile_worker(self, job: Job) -> Receipt:
         key = job.receipt.id
@@ -334,7 +198,7 @@ class Jobs:
             if job.receipt.status != "ready":
                 raise JobBusy
             committing = replace(job.receipt, status="committing")
-            self._advance(job, committing)
+            self._advance(job, replace(job, receipt=committing))
         try:
             complete = self._commit(committing, job)
         except ProjectChanged:
@@ -390,20 +254,3 @@ class Jobs:
                 raise JobBusy
             self._ledger.cancel(key, previous=job.receipt.status)
             self._drop(job)
-
-
-def _new_batch(request: StartImport, mapping: dict[str, Json] | None) -> Batch:
-    selection = request.selection
-    return Batch(
-        source=request.source,
-        adapter=ADAPTER,
-        mapping=mapping,
-        split=request.split,
-        origin=request.origin,
-        versions=request.versions.model_dump(exclude_none=True) if request.versions else {},
-        selection=(
-            {**selection.model_dump(exclude_none=True), "verification": "owner_declared"}
-            if selection is not None
-            else None
-        ),
-    )
