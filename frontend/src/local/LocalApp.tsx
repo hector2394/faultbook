@@ -1,3 +1,4 @@
+import { Workspace } from '@/review/local/Workspace'
 import { useEffect, useRef, useState } from 'react'
 import { ThemeMenu } from '@/layout/ThemeMenu'
 import type { WorkspaceConnection } from './api'
@@ -12,12 +13,17 @@ export function LocalApp(connection: WorkspaceConnection) {
   const { api, project, mode } = connection
   const [hash, setHash] = useState(window.location.hash)
   const [query, setQuery] = useState(initialSearch)
+  const reviewLocked = useRef(false)
   const main = useRef<HTMLElement>(null)
   const route = readLocalRoute(hash, project, mode)
 
   useEffect(() => {
     const navigate = () => {
       if (mode === 'local' && window.location.hash.startsWith('#access=')) return
+      if (reviewLocked.current) {
+        window.history.replaceState(null, '', '#/review')
+        return
+      }
       if (window.location.hash === '#/import') setQuery(initialSearch)
       setHash(window.location.hash)
       window.scrollTo(0, 0)
@@ -29,9 +35,17 @@ export function LocalApp(connection: WorkspaceConnection) {
   }, [mode])
 
   useEffect(() => {
-    const title = route.kind === 'import' ? 'Import' : 'Items'
+    const title =
+      hash === '#/review' && mode === 'local'
+        ? 'Review'
+        : route.kind === 'import'
+          ? 'Import'
+          : 'Items'
     document.title = title + (mode === 'read-only' ? ' · Read-only demo' : '') + ' · faultbook'
-  }, [mode, route.kind])
+  }, [hash, mode, route.kind])
+
+  if (mode === 'local' && hash === '#/review')
+    return <Workspace locked={reviewLocked} api={api} project={project} />
 
   return (
     <>
@@ -56,6 +70,11 @@ export function LocalApp(connection: WorkspaceConnection) {
                 href="#/import"
               >
                 Import
+              </a>
+            )}
+            {mode === 'local' && (
+              <a className="text-link underline" href="#/review">
+                Review
               </a>
             )}
           </nav>

@@ -1,0 +1,111 @@
+from collections.abc import Mapping
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from faultbook.ingest.project import Project
+from tests.api.test_ingest import ROW, client, put, start
+
+OPEN = {"kind": "open"}
+URL = "/api/review"
+FAIL = {
+    "kind": "decide",
+    "version": 0,
+    "mode": 0,
+    "rubric": 0,
+    "value": "Fail",
+    "note": "The answer omitted the unit",
+    "call": None,
+}
+FIELDS: dict[str, object] = {
+    "name": "Units",
+    "definition": "A measurement lacks units",
+    "rule": "Check for the requested unit",
+    "passed": "Three metres",
+    "failed": "Three",
+    "fix": "Prompt",
+    "predecessors": [],
+}
+
+
+def ingest(ui: TestClient, *rows: Mapping[str, object]) -> None:
+    route = start(ui)
+    assert put(ui, route, *rows).json()["status"] == "ready"
+    assert ui.post(route + "/confirm").json()["status"] == "complete"
+
+
+def test_queue_respects_access_reservations_and_restart(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        ingest(ui, ROW, {**ROW, "run": 2, "input": "Hidden"}, {**ROW, "run": 3, "input": "Next"})
+        assert ui.post(URL, json=OPEN, headers={"X-Faultbook-Access": ""}).status_code == 401
+        assert ui.post(URL, json=OPEN, headers={"X-Faultbook-Project": ""}).status_code == 409
+        order = ui.post(URL, json=OPEN).json()["items"]
+        assert len(order) == 3
+        hidden = ui.get("/api/items").json()["items"][1]["id"]
+        project.reserve(project.development_ids()[1], "audit", "Separate evaluation")
+        assert ui.post(URL, json={**FAIL, "execution": hidden, "revision": 1}).status_code == 409
+    with client(Project("trial", home=tmp_path)) as ui:
+        queue = ui.post(URL, json=OPEN).json()["items"]
+        assert queue == [item for item in order if item["id"] != hidden]
+        assert len(queue) == 2
+
+
+def test_edits_reject_stale_tabs_and_changed_evidence(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        ingest(ui, ROW)
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        action = {**FAIL, "execution": item["id"], "revision": item["revision"]}
+        for change in ({"note": " "}, {"call": "missing"}, {"value": "Absent"}):
+            assert ui.post(URL, json={**action, **change}).status_code == 409
+        saved = ui.post(URL, json=action).json()
+        assert saved["history"][0]["note"] == FAIL["note"]
+        assert ui.post(URL, json=action).status_code == 409
+        ingest(ui, {**ROW, "result": "Updated"})
+        assert ui.post(URL, json={**action, "version": saved["version"]}).status_code == 409
+        latest = ui.post(URL, json=OPEN).json()
+        assert latest["items"][0]["revision"] != item["revision"]
+        assert latest["history"] == saved["history"]
+
+
+def test_grouping_rubric_revisions_and_undo(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        ingest(ui, ROW)
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        action = {**FAIL, "execution": item["id"], "revision": item["revision"]}
+        (note,) = ui.post(URL, json=action).json()["history"]
+        define = {"kind": "define", "mode": 0, "fields": FIELDS, "version": note["id"]}
+        (mode,) = ui.post(URL, json=define).json()["modes"]
+        group = {
+            "kind": "group",
+            "mode": mode["id"],
+            "operation": "add",
+            "notes": [note["id"]],
+            "version": mode["id"],
+        }
+        grouped = ui.post(URL, json=group).json()
+        assert grouped["groups"][str(note["id"])] == [mode["id"]]
+        undo = {"kind": "undo", "version": grouped["version"], "target": grouped["last_group"]}
+        state = ui.post(URL, json=undo).json()
+        assert state["groups"] == {}
+        label = {
+            **action,
+            "mode": mode["id"],
+            "rubric": 1,
+            "note": "",
+            "value": "Present",
+            "version": state["version"],
+        }
+        state = ui.post(URL, json=label).json()
+        assert [x["value"] for x in state["history"]] == ["Fail", "Present"]
+        edit = {
+            **define,
+            "mode": mode["id"],
+            "version": state["version"],
+            "fields": {**FIELDS, "rule": "Require SI units"},
+        }
+        updated = ui.post(URL, json=edit).json()
+        assert updated["modes"][-1]["revision"] == 2
+        assert ui.post(URL, json={**label, "version": updated["version"]}).status_code == 409
+        undone = ui.post(URL, json={**undo, "version": updated["version"], "target": note["id"]})
+        assert undone.json()["history"][0]["reversed"]

@@ -32,6 +32,7 @@ MIGRATIONS = (
     "018_ui_import_split.sql",
     "019_ui_evidence_refs.sql",
     "020_ui_mapping_issues.sql",
+    "021_review.sql",
 )
 
 

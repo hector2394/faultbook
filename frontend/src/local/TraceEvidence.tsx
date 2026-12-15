@@ -15,7 +15,7 @@ function TraceValue({ value }: { value: string }) {
 function SpanFields({ span }: { span: Span }) {
   const values = Object.entries(span.fields)
   return (
-    <details className="group rounded-md border bg-background p-3">
+    <details data-span={span.id} className="group rounded-md border bg-background p-3">
       <summary className="flex flex-wrap items-center gap-2 font-medium">
         <ChevronRight className="size-4 group-open:rotate-90" aria-hidden="true" />
         <span>{span.name ?? (span.operation === 'log' ? 'Unlinked log' : 'Unnamed span')}</span>

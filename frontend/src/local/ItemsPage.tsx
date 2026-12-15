@@ -56,7 +56,7 @@ const missingOutcome = {
   unresolved: 'The available evidence does not establish a response',
 }
 
-function ExecutionDetail({ item }: { item: Execution }) {
+export function ExecutionDetail({ item }: { item: Execution }) {
   const { outcome } = item
   const hasTrace = !!item.trace || item.trace_unavailable
   return (
