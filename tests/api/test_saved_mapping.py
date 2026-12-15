@@ -335,3 +335,24 @@ def test_selected_metadata_is_private_and_reusable(tmp_path: Path) -> None:
         assert saved["metadata"] == metadata
         _reuse(ui, draft, saved["revision"])
         assert _confirm(ui, draft).json()["summary"]["replay"]
+
+
+@mark.parametrize("metadata", ["/steps/0/note", "/input", "/data", "/run", ""])
+def test_private_metadata_cannot_also_be_displayed(tmp_path: Path, metadata: str) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        row = {**ROW, "data": {"response": "Answer"}, "steps": [{"note": "private"}]}
+        mapping = {
+            **MAPPING,
+            "response": "/data/response",
+            "evidence": "/steps",
+            "metadata": [metadata],
+        }
+        request = {"template": row, "mapping": mapping}
+        route = _start(ui)
+        put(ui, route, row)
+        for response in (
+            ui.post(route + "/mapping", json=request),
+            ui.post("/api/imports", json={"source": _SOURCE, **request}),
+        ):
+            assert response.status_code == 422 and "private" not in response.text
+        assert ui.post(route + "/confirm").status_code == 409
