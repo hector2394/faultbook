@@ -10,13 +10,14 @@ from faultbook.ingest.jsonl.diagnostics import IdentityKeys
 from faultbook.ingest.jsonl.mapping import confirm_mapping
 from faultbook.ingest.jsonl.pointers import Problem
 from faultbook.ingest.jsonl.reader import JsonlError
-from faultbook.ingest.records import Batch
+from faultbook.ingest.records import Batch, Json
 from faultbook.ingest.ui_jobs import ImportLedger
 from faultbook.ingest.ui_mappings import (
     MappingCheck,
     SavedMapping,
     SavedMappingStale,
     SourceMapping,
+    metadata_overlaps,
 )
 
 
@@ -28,6 +29,13 @@ class JobStateUnavailable(ValueError):
     pass
 
 
+def _confirmed_mapping(request: MapImport) -> dict[str, Json]:
+    mapping = confirm_mapping(request.template, request.mapping.model_dump(exclude_none=True))
+    if metadata_overlaps(mapping):
+        raise Problem("ambiguous_mapping")
+    return mapping.to_dict()
+
+
 def new_batch(request: StartImport) -> Batch:
     options = request.mapping
     if (request.template is None) != (options is None):
@@ -37,7 +45,7 @@ def new_batch(request: StartImport) -> Batch:
         source=request.source,
         adapter=ADAPTER,
         mapping=(
-            confirm_mapping(request.template, options.model_dump(exclude_none=True)).to_dict()
+            _confirmed_mapping(MapImport(template=request.template, mapping=options))
             if request.template is not None and options is not None
             else None
         ),
@@ -62,10 +70,10 @@ class Job:
     identities: tuple[IdentityKeys, ...] = ()
 
     def mapped(self, request: MapImport) -> Batch:
-        mapping = confirm_mapping(request.template, request.mapping.model_dump(exclude_none=True))
+        mapping = _confirmed_mapping(request)
         if self.receipt.status != "needs_mapping":
             raise JobBusy
-        return replace(self.batch, mapping=mapping.to_dict())
+        return replace(self.batch, mapping=mapping)
 
     def scanned(
         self, result: Scan, check: MappingCheck | None, suggestion: SavedMapping | None = None

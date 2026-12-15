@@ -55,7 +55,7 @@ export function MappingFields({
         <details>
           <summary className="cursor-pointer">Private metadata (optional)</summary>
           <p className="my-2 text-sm text-secondary">
-            Keep these fields in the local project. Their values stay out of evidence views.
+            Choose fields outside the other mapped paths. Their values stay out of evidence views.
           </p>
           <div className="grid max-h-48 gap-2 overflow-auto p-1 sm:grid-cols-2">
             {fields.map((path) => (

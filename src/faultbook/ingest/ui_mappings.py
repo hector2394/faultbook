@@ -11,6 +11,7 @@ from pydantic import Field
 from faultbook.ingest.errors import ImportConflict
 from faultbook.ingest.jsonl import ADAPTER
 from faultbook.ingest.jsonl.mapping import FieldMapping, load_mapping
+from faultbook.ingest.jsonl.pointers import is_within
 from faultbook.ingest.records import Batch, Json, canonical
 from faultbook.ingest.ui_reservations import file_allowed, mapping_allowed
 
@@ -83,7 +84,7 @@ def lookup(
             return None
     except (ValueError, RecursionError):
         return None
-    if mapping.judge or mapping.export or mapping.verdicts:
+    if mapping.judge or mapping.export or mapping.verdicts or metadata_overlaps(mapping):
         return None
     if Batch(source, ADAPTER, mapping.to_dict()).mapping_fingerprint != stored:
         return None
@@ -104,6 +105,14 @@ def metadata_restriction(mapping: Json) -> MappingReuseReason | None:
     if not _displayable(load_mapping(mapping)):
         return "mapping_not_displayable"
     return None
+
+
+def metadata_overlaps(mapping: FieldMapping) -> bool:
+    return any(
+        is_within(private, shown) or is_within(shown, private)
+        for private in mapping.metadata
+        for shown in mapping.paths.values()
+    )
 
 
 def _displayable(mapping: FieldMapping) -> bool:
