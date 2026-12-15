@@ -307,3 +307,31 @@ def test_valid_mapping_that_cannot_be_displayed_can_still_import_without_a_profi
         assert confirmed["summary"]["new"] == 1
         assert confirmed["mapping_reuse_unavailable"] == "mapping_not_displayable"
         assert put(ui, _start(ui), row).json()["saved_mapping"] is None
+
+
+def test_selected_metadata_is_private_and_reusable(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    row = {**ROW, "context": {"region": "synthetic area"}, "rank": 0, "ignored": "private"}
+    with client(project) as ui:
+        route = _start(ui)
+        put(ui, route, row)
+        metadata = ["/context/region", "/rank"]
+        mapped = ui.post(
+            route + "/mapping", json={"template": row, "mapping": {**MAPPING, "metadata": metadata}}
+        )
+        assert mapped.status_code == 200 and mapped.json()["status"] == "ready"
+        _confirm(ui, route)
+        (number,) = project.development_ids()
+        item = project.read(number)
+        assert item is not None
+        assert {f.field[1]: f.value for f in item.facts if f.field[0] == "metadata"} == {
+            "/context/region": "synthetic area",
+            "/rank": 0,
+        }
+        draft = _start(ui)
+        result = put(ui, draft, row)
+        assert "synthetic area" not in result.text
+        saved = result.json()["saved_mapping"]
+        assert saved["metadata"] == metadata
+        _reuse(ui, draft, saved["revision"])
+        assert _confirm(ui, draft).json()["summary"]["replay"]

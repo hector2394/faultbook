@@ -1,10 +1,12 @@
 import json
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
+
+from pydantic import Field
 
 from faultbook.ingest.errors import ImportConflict
 from faultbook.ingest.jsonl import ADAPTER
@@ -26,6 +28,9 @@ class SavedMapping:
     paths: dict[str, str]
     compatible: bool
     new_fields: int
+    metadata: Annotated[tuple[str, ...], Field(exclude_if=lambda paths: not paths)] = field(
+        default_factory=tuple
+    )
 
 
 @dataclass(frozen=True)
@@ -78,7 +83,7 @@ def lookup(
             return None
     except (ValueError, RecursionError):
         return None
-    if mapping.metadata or mapping.judge or mapping.export or mapping.verdicts:
+    if mapping.judge or mapping.export or mapping.verdicts:
         return None
     if Batch(source, ADAPTER, mapping.to_dict()).mapping_fingerprint != stored:
         return None
@@ -103,7 +108,7 @@ def metadata_restriction(mapping: Json) -> MappingReuseReason | None:
 
 def _displayable(mapping: FieldMapping) -> bool:
     try:
-        for path in mapping.paths.values():
+        for path in mapping.roots:
             path.encode("utf-8")
     except UnicodeError:
         return False

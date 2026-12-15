@@ -67,6 +67,7 @@ def check_saved_mapping(path: Path, batch: Batch, saved: SourceMapping) -> Saved
         saved.mapping.paths,
         not report["errors"] and not new_fields,
         new_fields,
+        saved.mapping.metadata,
     )
 
 

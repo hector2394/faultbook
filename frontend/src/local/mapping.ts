@@ -62,5 +62,7 @@ export function readMapping(form: FormData): MappingRequest | undefined {
     const path = String(form.get(key) ?? '')
     if (path) mapping[key] = path
   }
+  const metadata = form.getAll('metadata').map(String)
+  if (metadata.length) mapping.metadata = metadata
   return { template, mapping }
 }
