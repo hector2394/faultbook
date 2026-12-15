@@ -6,6 +6,7 @@ from pydantic import TypeAdapter
 from faultbook.api.trace import trace_of
 from faultbook.ingest.database import UiDatabase
 from faultbook.ingest.project import read_development_item
+from faultbook.review.exposure import blind_snapshots
 from faultbook.review.models import (
     Change,
     Command,
@@ -32,16 +33,16 @@ def _review(db: sqlite3.Connection, command: Command) -> ReviewState:
     if isinstance(command, Open):
         enqueue(db)
     rows = db.execute("""
-        SELECT k.key,q.item_id,q.revision,q.selection
+        SELECT k.key,q.item_id,q.revision,q.selection,g.policy_id
         FROM review_queue q JOIN ui_item_keys k ON q.item_id=k.item_id
         JOIN items i ON i.id=q.item_id JOIN input_groups g ON g.id=i.group_id
         WHERE g.split='development' AND NOT g.retired ORDER BY q.position
     """).fetchall()
-    evidence = {key: item for key, item, _, _ in rows}
-    order = {key: route for key, _, _, route in rows}
+    evidence = {key: item for key, item, _, _, _ in rows}
+    order = {key: route for key, _, _, route, _ in rows}
     state = ReviewState(
         version=0,
-        items=[ReviewItem(id=key, revision=revision) for key, _, revision, _ in rows],
+        items=[ReviewItem(id=key, revision=revision) for key, _, revision, _, _ in rows],
         modes=[],
         history=[],
         groups={},
@@ -102,6 +103,12 @@ def _review(db: sqlite3.Connection, command: Command) -> ReviewState:
     state.last_group = None
     for key, group in groups.items():
         _apply_group(state, group, key, labels.keys())
+    if state.history and db.execute("PRAGMA user_version").fetchone()[0] >= 22:
+        snapshots = blind_snapshots(db)
+        by_key = {key: snapshots.get(group) for key, _, _, _, group in rows}
+        for label in state.history:
+            first = by_key[label.execution]
+            label.informed = first is not None and label.id > first.version
     return state
 
 

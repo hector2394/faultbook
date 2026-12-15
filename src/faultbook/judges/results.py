@@ -1,10 +1,10 @@
-import json
 import sqlite3
 from collections import defaultdict
 
 from faultbook.judges.checks import Result
 from faultbook.judges.evidence import Trace
 from faultbook.judges.models import Prediction, Reveal, Run
+from faultbook.review.exposure import BlindSnapshot, blind_snapshots
 from faultbook.review.models import ReviewState
 from faultbook.review.session import ReviewError
 
@@ -37,6 +37,7 @@ def history(
     reveal: Reveal | None,
 ) -> list[Run]:
     decisions = _decisions(review, traces)
+    snapshots = blind_snapshots(db)
     runs: list[Run] = []
     found = False
     for run, candidate, status in db.execute(
@@ -66,7 +67,10 @@ def history(
                     raise ReviewError("Complete blind review for every run of this input first.")
                 found = True
                 if blind is None:
-                    blind = json.dumps(labels)
+                    first = snapshots.setdefault(
+                        trace.group, BlindSnapshot(version=review.version, labels=labels)
+                    )
+                    blind = first.model_dump_json()
                     db.execute(
                         """UPDATE judge_results SET blind_labels=?,revealed=CURRENT_TIMESTAMP
                                WHERE run=? AND item=?""",
@@ -80,7 +84,7 @@ def history(
                     done=raw is not None,
                     stale=changed
                     or candidate in stale
-                    or (blind is not None and json.loads(blind) != labels),
+                    or (blind is not None and snapshots[trace.group].labels != labels),
                     result=Result.model_validate_json(raw) if blind and not remaining else None,
                 )
             )

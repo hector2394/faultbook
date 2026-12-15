@@ -552,6 +552,11 @@ export interface components {
             /** Id */
             id: number;
             /**
+             * Informed
+             * @default false
+             */
+            informed: boolean;
+            /**
              * Kind
              * @constant
              */

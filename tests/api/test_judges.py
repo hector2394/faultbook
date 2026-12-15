@@ -349,3 +349,98 @@ def test_reservation_between_dispatch_and_execution_stops_job(
         assert job["completed"] == 0 and job["status"] == "interrupted"
         assert job["predictions"] == []
         assert item["id"] not in ui.post(JUDGES, json=INSPECT).text
+
+
+def test_relabel_after_first_group_reveal_cannot_restore_blindness(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        one, two = setup(ui, ROW, {**ROW, "run": 2, "result": "2 metres"})
+        decide(ui, one)
+        decide(ui, two)
+        run(ui)
+        reveal(ui, one["id"])
+    with client(Project("trial", home=tmp_path)) as ui:
+        ui.post(URL, json={"kind": "undo", "version": 5, "target": 5}).raise_for_status()
+        ui.post(
+            URL,
+            json={
+                **FAIL,
+                **MODE,
+                "execution": two["id"],
+                "revision": 1,
+                "note": "",
+                "value": "Absent",
+                "version": 6,
+            },
+        ).raise_for_status()
+        assert reveal(ui, two["id"])["stale"]
+        assert ui.post(URL, json=OPEN).json()["history"][-1]["informed"]
+    with project.ui_database.read_connection() as db:
+        snapshots = db.execute("SELECT DISTINCT blind_labels FROM judge_results").fetchall()
+        assert len(snapshots) == 1 and "7" not in snapshots[0][0]
+
+
+@pytest.mark.parametrize("path", ["/label", "/decision"])
+def test_protected_jsonl_values_never_reach_preview_or_check(tmp_path: Path, path: str) -> None:
+    import json
+
+    from faultbook.ingest.jsonl import ADAPTER
+    from faultbook.ingest.jsonl.mapping import confirm_mapping
+    from faultbook.ingest.jsonl.reader import file_reader
+    from faultbook.ingest.records import Batch, Json
+
+    project = Project("trial", home=tmp_path)
+    row: dict[str, Json] = {"input": "Question", path[1:]: "synthetic verdict"}
+    mapping = confirm_mapping(
+        row,
+        {
+            "input": "/input",
+            "response": path,
+            "response_confirmed": True,
+            "verdicts": ["/decision"],
+        },
+    )
+    batch = Batch("ratings", ADAPTER, mapping.to_dict())
+    source = tmp_path / "ratings.jsonl"
+    source.write_text(json.dumps(row) + "\n")
+    project.import_file(batch, source, file_reader(batch))
+    with client(project) as ui:
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        ui.post(URL, json=DEFINE).raise_for_status()
+        response = ui.post(
+            JUDGES,
+            json={
+                **MODE,
+                "kind": "preview",
+                "settings": SETTINGS,
+                "execution": item["id"],
+                "revision": 1,
+            },
+        )
+        assert "synthetic verdict" not in response.text
+        assert response.json()["preview"] is None
+        decide(ui, item)
+        run(ui)
+        assert reveal(ui, item["id"])["result"]["status"] == "Missing evidence"
+
+
+def test_undone_label_before_first_reveal_is_still_blind(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        (item,) = setup(ui, ROW)
+        decide(ui, item)
+        ui.post(
+            URL,
+            json={
+                **FAIL,
+                **MODE,
+                "execution": item["id"],
+                "revision": 1,
+                "version": 3,
+                "value": "Absent",
+                "note": "",
+            },
+        ).raise_for_status()
+        ui.post(URL, json={"kind": "undo", "version": 4, "target": 4}).raise_for_status()
+        run(ui)
+        reveal(ui, item["id"])
+        assert not any(label["informed"] for label in ui.post(URL, json=OPEN).json()["history"])

@@ -1,9 +1,12 @@
+import json
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from faultbook.api.trace import trace_of
 from faultbook.ingest import policy
 from faultbook.ingest.detail_budget import DetailUnavailable
+from faultbook.ingest.jsonl.mapping import ADAPTER, load_mapping
+from faultbook.ingest.jsonl.pointers import Problem
 from faultbook.ingest.project import Item, read_development_item
 from faultbook.judges.checks import Evidence, Payload, Result, Snapshot, render
 from faultbook.review.session import ReviewError
@@ -27,13 +30,25 @@ def development(db: sqlite3.Connection) -> dict[str, Trace]:
     return {row[1]: Trace(*row) for row in rows}
 
 
-def _text(item: Item, name: str) -> str | None:
-    values = [fact.value for fact, _ in item.resolutions if fact.field == (name,)]
-    if not values:
-        values = [fact.value for fact in item.facts if fact.field == (name,)]
-    if len(values) != 1:
+def _text(db: sqlite3.Connection, item: Item, name: str) -> str | None:
+    facts = [fact for fact, _ in item.resolutions if fact.field == (name,)]
+    if not facts:
+        facts = [fact for fact in item.facts if fact.field == (name,)]
+    if len(facts) != 1:
         return None
-    value = values[0]
+    fact = facts[0]
+    for batch in fact.batches:
+        adapter, raw = db.execute(
+            "SELECT adapter,mapping FROM batches WHERE id=?", (batch,)
+        ).fetchone()
+        if adapter == ADAPTER:
+            try:
+                mapping = load_mapping(json.loads(raw))
+                path = mapping.paths["response" if name == "outcome" else "input"]
+                replace(mapping, judge=(path,)).validate_sharing()
+            except Problem:
+                return None
+    value = fact.value
     if name == "outcome":
         if (
             not isinstance(value, dict)
@@ -67,7 +82,7 @@ def prepare(db: sqlite3.Connection, trace: Trace, snapshot: Snapshot) -> Payload
                 return Result(status="Missing evidence", reason="Complete tool spans required.")
             evidence[field] = sum("failed" in span.tool_flags for span in tools)
         else:
-            text = _text(item, "outcome" if field == "answer" else "input")
+            text = _text(db, item, "outcome" if field == "answer" else "input")
             if text is None:
                 return Result(status="Missing evidence", reason=f"Missing plain text for {field}.")
             evidence[field] = text

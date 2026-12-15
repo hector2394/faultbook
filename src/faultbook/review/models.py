@@ -68,6 +68,7 @@ class Label(Decide):
     reviewer: str
     selection: str
     reversed: bool
+    informed: bool = False
 
 
 class ReviewItem(BaseModel):

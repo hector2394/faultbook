@@ -96,9 +96,9 @@ Open **Review** and choose **Judges**. If the project has no failure modes, save
 
 The text checks accept plain strings. The character limit adds the lengths of all selected fields. The tool check counts recorded errors, including errors followed by a successful retry. Missing text or incomplete tool evidence produces **Missing evidence**. **Check error** means the check raised an exception. Neither counts as a failed verdict.
 
-Editing a frozen judge starts a new draft. Open **Revision history** to compare versions. A changed rubric or development batch requires a new freeze. Renaming a mode leaves the judge unchanged. The project keeps earlier results and the label IDs recorded at reveal. Restarting the server marks unfinished runs interrupted. Start a new run to try again.
+Editing a frozen judge starts a new draft. Open **Revision history** to compare versions. A changed rubric or development batch requires a new freeze. Renaming a mode leaves the judge unchanged. The project keeps earlier results and the original decisions across reruns of an input. After the first reveal, Review history marks new labels for that input as informed by the judge. Restarting the server marks unfinished runs interrupted. Start a new run to try again.
 
-The [packaged checks](src/faultbook/judges/checks.py) run offline. They accept no scripts or module paths. Reference fields, review notes, human decisions and reserved traces stay outside the payload. These development results do not establish judge accuracy.
+The [packaged checks](src/faultbook/judges/checks.py) run offline. They accept no scripts or module paths. Protected JSONL paths, reference fields, review notes, human decisions and reserved traces stay outside the payload. These development results do not establish judge accuracy.
 
 ### Private workspace
 
