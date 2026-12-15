@@ -16,13 +16,11 @@ function StructuralDrift({ count }: { count: number }) {
 function SavedMappingForm({
   saved,
   disabled,
-  validated,
   onValidate,
   onManual,
 }: {
   saved: SavedMapping
   disabled: boolean
-  validated: boolean
   onValidate: (payload: MappingSubmission) => Promise<void>
   onManual: () => void
 }) {
@@ -30,7 +28,7 @@ function SavedMappingForm({
 
   function validate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!disabled && !validated && confirmed) {
+    if (!disabled && confirmed) {
       setConfirmed(false)
       void onValidate({ saved_revision: saved.revision, response_confirmed: true })
     }
@@ -38,7 +36,7 @@ function SavedMappingForm({
 
   return (
     <form className="space-y-4 rounded-lg border bg-panel p-4 sm:p-5" onSubmit={validate}>
-      <h2>{validated ? 'Validated JSONL mapping' : 'Review saved JSONL mapping'}</h2>
+      <h2>Review saved JSONL mapping</h2>
       <p className="text-secondary">Saved mapping, version {saved.version}</p>
       <dl className="grid gap-3 sm:grid-cols-2">
         {mappingFields.map(([key, label]) => {
@@ -67,25 +65,23 @@ function SavedMappingForm({
         Using this mapping selects fields for this local import. It does not authorize sharing or
         exporting data.
       </p>
-      {!validated && (
-        <fieldset className="space-y-4 disabled:opacity-70" disabled={disabled}>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              required
-              checked={confirmed}
-              onChange={(event) => setConfirmed(event.target.checked)}
-            />
-            Confirm actual response
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <Button disabled={!confirmed}>Validate full file</Button>
-            <Button type="button" variant="outline" onClick={onManual}>
-              Use a new mapping
-            </Button>
-          </div>
-        </fieldset>
-      )}
+      <fieldset className="space-y-4 disabled:opacity-70" disabled={disabled}>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            required
+            checked={confirmed}
+            onChange={(event) => setConfirmed(event.target.checked)}
+          />
+          Confirm actual response
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={!confirmed}>Validate full file</Button>
+          <Button type="button" variant="outline" onClick={onManual}>
+            Use a new mapping
+          </Button>
+        </div>
+      </fieldset>
     </form>
   )
 }
@@ -101,15 +97,15 @@ export function MappingStep({
   validated: boolean
   onValidate: (payload: MappingSubmission) => Promise<void>
 }) {
-  const [selected, setSelected] = useState<SavedMapping>()
+  const [selected, setSelected] = useState<string>()
 
-  if (selected) {
+  if (selected && validated) return <p role="status">Mapping validated.</p>
+  if (offer && selected === offer.revision) {
     return (
       <SavedMappingForm
-        key={selected.revision}
-        saved={selected}
+        key={offer.revision}
+        saved={offer}
         disabled={disabled}
-        validated={validated}
         onValidate={onValidate}
         onManual={() => setSelected(undefined)}
       />
@@ -129,7 +125,7 @@ export function MappingStep({
               type="button"
               variant="outline"
               disabled={disabled}
-              onClick={() => setSelected(offer)}
+              onClick={() => setSelected(offer.revision)}
             >
               Use saved mapping
             </Button>
