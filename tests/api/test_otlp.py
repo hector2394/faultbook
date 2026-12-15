@@ -396,3 +396,58 @@ def test_tool_errors_use_full_spans_and_require_outcome(tmp_path: Path) -> None:
             run(ui, settings)
             result = reveal(ui, item["id"])["result"]
             assert result["status"] == ("Fail" if name == "long" else "Missing evidence")
+
+
+def test_unavailable_trace_cannot_interrupt_clean_judge_batch(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    from tests.api.test_judges import DEFINE, run
+    from tests.api.test_review import ingest
+
+    monkeypatch.setattr(otlp_summary, "MAX_TRACE_FRAGMENTS", 1)
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, [_span(1, "first", []), _span(2, "second", [])])
+        ingest(ui, ROW)
+        ui.post(URL, json=OPEN).raise_for_status()
+        ui.post(URL, json=DEFINE).raise_for_status()
+        job = run(ui)
+        assert job["status"] == "complete" and job["completed"] == job["total"] == 1
+
+
+def test_rejected_tool_error_is_not_counted(tmp_path: Path) -> None:
+    from tests.api.test_judges import DEFINE, decide, reveal, run
+
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        span = _span(1, "execute_tool reading", [])
+        _import_spans(ui, [span])
+        logs = [
+            {
+                "traceId": span["traceId"],
+                "spanId": span["spanId"],
+                "observedTimeUnixNano": str(i),
+                "attributes": [{"key": "error.type", "value": {"stringValue": value}}],
+            }
+            for i, value in enumerate(("Timeout", ""), 3)
+        ]
+        route = _start(ui)
+        content = json.dumps({"resourceLogs": [{"scopeLogs": [{"logRecords": logs}]}]}).encode()
+        assert _stage(ui, route, content, filename="logs.jsonl")["status"] == "ready"
+        ui.post(route + "/confirm").raise_for_status()
+        (key,) = project.development_ids()
+        item = project.read(key)
+        assert item
+        choice = next(f for f in item.facts if f.field[-1] == "error.type" and f.value == "")
+        project.resolve(key, item.revision, choice, "Confirmed successful tool call")
+        (trace,) = ui.post(URL, json=OPEN).json()["items"]
+        ui.post(URL, json=DEFINE).raise_for_status()
+        decide(ui, trace)
+        run(
+            ui,
+            {
+                "instructions": "Count errors",
+                "fields": ["tool_errors"],
+                "rule": {"check": "tool_errors", "allowed": 0},
+            },
+        )
+        assert reveal(ui, trace["id"])["result"]["status"] == "Pass"

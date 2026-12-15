@@ -6,7 +6,7 @@ from fastapi import BackgroundTasks
 from faultbook.ingest.database import UiDatabase
 from faultbook.judges import jobs
 from faultbook.judges.checks import Criteria, Result, Settings, Snapshot, render
-from faultbook.judges.evidence import Trace, development, prepare, source_fields
+from faultbook.judges.evidence import development, eligible_traces, prepare, source_fields
 from faultbook.judges.models import (
     Candidate,
     Edit,
@@ -61,17 +61,6 @@ def _candidates(
     return candidates
 
 
-def _eligible(db: sqlite3.Connection, traces: dict[str, Trace]) -> list[Trace]:
-    eligible = {
-        row[0]
-        for row in db.execute("""
-        SELECT id FROM reviewed_items WHERE split='development' AND NOT retired
-        AND NOT needs_confirmation AND NOT conflicting
-    """)
-    }
-    return [t for t in traces.values() if t.item in eligible]
-
-
 def judge(database: UiDatabase, action: JudgeCommand, tasks: BackgroundTasks) -> JudgeState:
     with database.transaction() as db:
         review = open_queue(db)
@@ -80,7 +69,7 @@ def judge(database: UiDatabase, action: JudgeCommand, tasks: BackgroundTasks) ->
             raise ReviewError("Rubric changed. Reload before continuing.")
         traces = development(db)
         sources = source_fields(db)
-        eligible = _eligible(db, traces)
+        eligible = eligible_traces(db, traces)
         batch = hashlib.sha256(repr(eligible).encode()).hexdigest()
         candidates = _candidates(db, mode, batch, sources)
         latest = candidates[-1] if candidates else None

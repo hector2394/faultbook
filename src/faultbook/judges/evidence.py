@@ -34,6 +34,30 @@ def development(db: sqlite3.Connection) -> dict[str, Trace]:
     return {row[1]: Trace(*row) for row in rows}
 
 
+def eligible_traces(db: sqlite3.Connection, traces: dict[str, Trace]) -> list[Trace]:
+    rows = db.execute(
+        """
+        SELECT i.id, EXISTS (
+            SELECT 1 FROM fragments f JOIN batches b ON b.id=f.batch_id
+            WHERE f.item_id=i.id AND b.adapter != ?
+        ) FROM reviewed_items i WHERE i.split='development' AND NOT i.retired
+        AND NOT i.needs_confirmation AND NOT i.conflicting
+    """,
+        (ADAPTER,),
+    )
+    eligible = {key for key, has_spans in rows if not has_spans or _resolved(db, key)}
+    return [t for t in traces.values() if t.item in eligible]
+
+
+def _resolved(db: sqlite3.Connection, key: int) -> bool:
+    try:
+        item = read_development_item(db, key, bounded=True)
+    except DetailUnavailable:
+        # The runner records oversized evidence as missing without calling the check.
+        return True
+    return item is not None and resolved_trace(item)[2] is False
+
+
 def _source_field(source: str, raw: str, field: Literal["input", "answer"]) -> SourceField | None:
     try:
         mapping = load_mapping(json.loads(raw))

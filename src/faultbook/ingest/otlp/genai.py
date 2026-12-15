@@ -133,18 +133,28 @@ def initial_input(fields: Fields) -> Value:
 def tool_result(
     row: Fragment,
 ) -> tuple[Literal["missing", "response", "error"] | None, frozenset[str]]:
-    fields = row.attributes
+    flags = tool_flags(
+        row.attributes,
+        row.status,
+        not row.is_log and (row.start_ns is None or row.end_ns is not None),
+    )
+    if RESULT in row.attributes:
+        return ("error" if "failed" in flags else "response"), flags
+    return ("missing" if "missing" in flags else None), flags
+
+
+def tool_flags(fields: Fields, status: str | None, expect_result: bool) -> frozenset[str]:
     flags: set[str] = set()
     value = fields.get(RESULT)
     if (
-        row.status == "error"
+        status == "error"
         or fields.get("error.type")
         or (isinstance(value, dict) and value.get("error"))
     ):
         flags.add("failed")
     if RESULT not in fields:
         # A start without an end can gain a response in a later fragment.
-        if not row.is_log and (row.start_ns is None or row.end_ns is not None):
+        if expect_result:
             flags.add("missing")
     elif value in (None, "", [], {}) or (
         isinstance(value, dict)
@@ -155,6 +165,4 @@ def tool_result(
         TRUNCATED
     ) is True:
         flags.add("truncated")
-    if RESULT in fields:
-        return ("error" if "failed" in flags else "response"), frozenset(flags)
-    return ("missing" if "missing" in flags else None), frozenset(flags)
+    return frozenset(flags)
