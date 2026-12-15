@@ -1,5 +1,4 @@
-from faultbook.api.evidence_models import EvidenceValue
-from faultbook.api.models import value_kind
+from faultbook.api.models import EvidenceValue, value_kind
 from faultbook.ingest.otlp.genai import MODEL_FIELDS, TOOL_FIELDS
 from faultbook.ingest.records import Json, canonical
 
@@ -15,7 +14,19 @@ _STEP_LABELS = {
 _KNOWN_PARTS = frozenset((*MODEL_FIELDS, *TOOL_FIELDS))
 
 
+def evidence_path(field: tuple[Json, ...]) -> str | None:
+    if len(field) != 2 or field[0] != "parts" or not isinstance(field[1], str):
+        return None
+    path = field[1]
+    index = path.rpartition("/")[2]
+    if path.startswith("/") and index.isascii() and index.isdecimal() and path.isprintable():
+        return path
+    return None
+
+
 def label_for(field: tuple[Json, ...]) -> str | None:
+    if path := evidence_path(field):
+        return f"Evidence {path}"
     if len(field) == 1 and isinstance(field[0], str):
         return _TOP_LABELS.get(field[0])
     if len(field) == 3 and field[0] == "steps" and isinstance(field[2], str):
@@ -51,6 +62,8 @@ def observed_value(field: tuple[Json, ...], value: Json) -> EvidenceValue:
         and not value.get("truncated")
         and "value" in value
     ):
+        value = value["value"]
+    if evidence_path(field) and isinstance(value, dict) and value.get("kind") == "evidence":
         value = value["value"]
     text = value if isinstance(value, str) else canonical(value)
     rendered = safe_text(text, limit=MAX_EVIDENCE_TEXT)

@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import type { Execution, ItemReadApi, WorkspaceConnection } from './api'
 import { itemHref, reviewHref } from './itemRoutes'
+import { EvidenceText } from './evidence/EvidenceText'
 import { EvidenceHistoryPanel } from './evidence/EvidenceHistory'
 import { useLocalRead } from './useLocalRead'
 import { TraceEvidence } from './TraceEvidence'
@@ -117,6 +118,21 @@ function ExecutionDetail({ item }: { item: Execution }) {
           kind={item.reference_kind}
           unavailable="No reference recorded"
         />
+      )}
+      {!!item.evidence?.length && (
+        <section aria-label="Ordered evidence" className="space-y-3 rounded-lg border bg-panel p-4">
+          <h2>Ordered evidence</h2>
+          <dl className="space-y-3">
+            {item.evidence.map(({ label, value }) => (
+              <div key={label} className="[overflow-wrap:anywhere]">
+                <dt className="font-medium">{label}</dt>
+                <dd>
+                  <EvidenceText value={value} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       )}
       {item.trace && <TraceEvidence trace={item.trace} />}
       {item.trace_unavailable && (

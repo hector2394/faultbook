@@ -1,5 +1,15 @@
-from faultbook.api.models import DevelopmentItem, ItemKey, Items, Outcome, ValueKind, value_kind
+from faultbook.api.evidence_projection import evidence_path, observed_value
+from faultbook.api.models import (
+    DevelopmentItem,
+    EvidenceFact,
+    ItemKey,
+    Items,
+    Outcome,
+    ValueKind,
+    value_kind,
+)
 from faultbook.api.trace import trace_of
+from faultbook.ingest.evidence import Fact
 from faultbook.ingest.project import Item, Project
 from faultbook.ingest.records import Json, canonical
 from faultbook.ingest.ui_evidence import (
@@ -70,6 +80,7 @@ def _present_item(item: Item, key: str) -> DevelopmentItem:
         input_kind=input_kind,
         reference=reference,
         reference_kind=reference_kind,
+        evidence=_ordered_evidence(item),
         outcome=_outcome(item),
         conflicting=conflicting,
         unresolved=item.provisional
@@ -80,6 +91,23 @@ def _present_item(item: Item, key: str) -> DevelopmentItem:
         trace=trace,
         trace_unavailable=trace_unavailable,
     )
+
+
+def _ordered_evidence(item: Item) -> list[EvidenceFact]:
+    parts: dict[str, Fact | None] = {}
+    for fact in item.facts:
+        if path := evidence_path(fact.field):
+            parts[path] = None if path in parts else fact
+    for choice, _ in item.resolutions:
+        if path := evidence_path(choice.field):
+            parts[path] = choice
+    # Array indices are decimal, so sort by digit count before comparing text.
+    ordered = sorted(parts, key=lambda p: (p.rpartition("/")[0], len(p), p))
+    return [
+        EvidenceFact(label=f"Evidence {path}", value=observed_value(part.field, part.value))
+        for path in ordered
+        if (part := parts[path]) is not None
+    ]
 
 
 def _values(item: Item, name: str) -> list[Json]:

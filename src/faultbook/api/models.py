@@ -169,7 +169,20 @@ class TraceEvidence(BaseModel):
     spans: list[TraceSpan]
 
 
+class EvidenceValue(BaseModel):
+    text: str
+    kind: ValueKind
+    truncated: bool
+
+
+class EvidenceFact(BaseModel):
+    label: str
+    step_id: str | None = None
+    value: EvidenceValue
+
+
 class DevelopmentItem(ItemKey):
+    evidence: list[EvidenceFact] = Field(default_factory=list[EvidenceFact])
     source: str
     execution_id: str | None
     execution_id_kind: Literal["integer", "string"] | None
