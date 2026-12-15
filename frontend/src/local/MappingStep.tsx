@@ -51,6 +51,16 @@ function SavedMappingForm({
             </div>
           )
         })}
+        {!!saved.metadata?.length && (
+          <div className="rounded-md border bg-background p-3">
+            <dt>Private metadata</dt>
+            {saved.metadata.map((path) => (
+              <dd key={path} className="font-mono [overflow-wrap:anywhere]">
+                {path}
+              </dd>
+            ))}
+          </div>
+        )}
       </dl>
       <StructuralDrift count={saved.new_fields} />
       <p className="text-secondary">

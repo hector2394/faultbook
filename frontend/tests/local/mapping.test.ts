@@ -31,3 +31,14 @@ describe('local JSONL mapping', () => {
     })
   })
 })
+
+it('submits each selected metadata path without template values in the mapping', () => {
+  const form = new FormData()
+  form.set('template', '{"input":"x","answer":"y","region":"north","rank":0}')
+  form.set('input', '/input')
+  form.set('response', '/answer')
+  form.set('confirmed', 'on')
+  form.append('metadata', '/region')
+  form.append('metadata', '/rank')
+  expect(readMapping(form)?.mapping).toMatchObject({ metadata: ['/region', '/rank'] })
+})

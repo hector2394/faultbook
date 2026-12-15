@@ -219,3 +219,58 @@ test('keeps both observed run inputs and hides prior history once the group is r
     expect(new URL(page.url()).hash).toBe(link)
   }
 })
+
+test('reviews ordered steps and remembers only the selected metadata paths', async ({
+  workspace,
+}) => {
+  const { page } = workspace
+  const row = {
+    ...conflicts,
+    result: firstAnswer,
+    steps: ['Read', 'Calculate'],
+    region: 'private sample',
+  }
+  const template = { input: 'prompt', result: 'reply', steps: ['example'], region: 'example' }
+
+  async function stage() {
+    await page.getByRole('textbox', { name: /^Source/ }).fill('steps')
+    await page.getByLabel('Execution file', { exact: true }).setInputFiles({
+      name: 'steps.jsonl',
+      mimeType: 'application/x-ndjson',
+      buffer: Buffer.from(JSON.stringify(row) + '\n'),
+    })
+    await page.getByRole('button', { name: 'Check file format', exact: true }).click()
+  }
+
+  await page.getByRole('link', { name: 'Import', exact: true }).click()
+  await stage()
+  await page
+    .getByRole('textbox', { name: /^Synthetic JSON template/ })
+    .fill(JSON.stringify(template))
+  await page.getByLabel('Input', { exact: true }).fill('/input')
+  await page.getByLabel('Actual response', { exact: true }).fill('/result')
+  await page.getByLabel('Ordered evidence', { exact: true }).fill('/steps')
+  const confirm = page.getByLabel('Confirm actual response', { exact: true })
+  await confirm.check()
+  await page.getByText('Private metadata (optional)').click()
+  await page.getByLabel('/region', { exact: true }).check()
+  await expect(confirm).not.toBeChecked()
+  await confirm.check()
+  await page.getByRole('button', { name: 'Validate full file' }).click()
+  await page.getByRole('button', { name: 'Confirm import' }).click()
+  await expect(page.getByRole('heading', { name: 'Import complete' })).toBeVisible()
+  const [detail] = await itemLinks(page, 1)
+  await page.goto('/' + detail)
+  const steps = page.getByRole('region', { name: 'Ordered evidence' })
+  await expect(steps.locator('pre')).toHaveText(row.steps)
+  await expect(page.getByRole('main')).not.toContainText(row.region)
+  await page.getByRole('link', { name: 'Open version 1' }).click()
+  await expect(page.getByRole('region', { name: 'Observed evidence' })).toContainText('Calculate')
+  await expect(page.getByRole('main')).not.toContainText(row.region)
+  await page.getByRole('link', { name: 'Import', exact: true }).click()
+  await page.getByRole('button', { name: 'Import another file', exact: true }).click()
+  await stage()
+  await page.getByRole('button', { name: 'Use saved mapping' }).click()
+  await expect(page.getByText('/region', { exact: true })).toBeVisible()
+  await expect(page.getByRole('main')).not.toContainText(row.region)
+})

@@ -398,6 +398,8 @@ export interface components {
             input: string;
             /** Input Id */
             input_id?: string | null;
+            /** Metadata */
+            metadata?: string[];
             /** Missing */
             missing?: string | null;
             /** Reference */
@@ -528,6 +530,8 @@ export interface components {
         SavedMapping: {
             /** Compatible */
             compatible: boolean;
+            /** Metadata */
+            metadata?: string[];
             /** New Fields */
             new_fields: number;
             /** Paths */

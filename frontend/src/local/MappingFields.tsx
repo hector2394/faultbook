@@ -51,6 +51,25 @@ export function MappingFields({
           </label>
         ))}
       </div>
+      {fields.length > 0 && (
+        <details>
+          <summary className="cursor-pointer">Private metadata (optional)</summary>
+          <p className="my-2 text-sm text-secondary">
+            Keep these fields in the local project. Their values stay out of evidence views.
+          </p>
+          <div className="grid max-h-48 gap-2 overflow-auto p-1 sm:grid-cols-2">
+            {fields.map((path) => (
+              <label
+                key={path}
+                className="flex items-start gap-2 font-mono [overflow-wrap:anywhere]"
+              >
+                <input type="checkbox" name="metadata" value={path} />
+                {path}
+              </label>
+            ))}
+          </div>
+        </details>
+      )}
       <label className="flex items-center gap-2">
         <input
           type="checkbox"
