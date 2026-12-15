@@ -202,3 +202,7 @@ def _validate(
 def review(database: UiDatabase, action: Command) -> ReviewState:
     with database.transaction() as db:
         return _review(db, action)
+
+
+def open_queue(db: sqlite3.Connection) -> ReviewState:
+    return _review(db, Open(kind="open"))

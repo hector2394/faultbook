@@ -1,0 +1,81 @@
+from typing import Literal
+
+from faultbook.judges.checks import Payload, Result, Settings, Snapshot, Strict
+from faultbook.review.models import ReviewItem, Text
+
+
+class SelectJudge(Strict):
+    mode: int
+    rubric: int
+
+
+class Inspect(SelectJudge):
+    kind: Literal["inspect"]
+
+
+class Edit(SelectJudge):
+    settings: Settings
+
+
+class PreviewJudge(Edit):
+    kind: Literal["preview"]
+    execution: str
+    revision: int
+
+
+class SaveJudge(Edit):
+    kind: Literal["save"]
+    previous: int
+    reason: Text
+
+
+class Transition(SelectJudge):
+    kind: Literal["freeze", "run"]
+    candidate: int
+    batch: str
+
+
+class Reveal(SelectJudge):
+    kind: Literal["reveal"]
+    run: int
+    execution: str
+    review_version: int
+
+
+type JudgeCommand = Inspect | PreviewJudge | SaveJudge | Transition | Reveal
+
+
+class Candidate(Strict):
+    id: int
+    snapshot: Snapshot
+    reason: str
+    frozen: bool
+    stale: bool
+
+
+class Prediction(Strict):
+    execution: str
+    revision: int
+    remaining: int
+    stale: bool
+    done: bool
+    result: Result | None
+
+
+class Run(Strict):
+    id: int
+    candidate: int
+    status: Literal["running", "complete", "interrupted"]
+    total: int
+    completed: int
+    predictions: list[Prediction]
+
+
+class JudgeState(Strict):
+    candidates: list[Candidate]
+    runs: list[Run]
+    batch: str
+    items: list[ReviewItem]
+    eligible: list[str]
+    preview: Payload | None
+    missing: str | None

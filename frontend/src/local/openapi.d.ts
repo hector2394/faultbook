@@ -190,6 +190,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/judges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Update Judge */
+        post: operations["update_judge_api_judges_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/review": {
         parameters: {
             query?: never;
@@ -211,8 +228,47 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Candidate */
+        Candidate: {
+            /** Frozen */
+            frozen: boolean;
+            /** Id */
+            id: number;
+            /** Reason */
+            reason: string;
+            snapshot: components["schemas"]["Snapshot"];
+            /** Stale */
+            stale: boolean;
+        };
         /** @constant */
         ConfirmedResponse: true;
+        /** Contains */
+        Contains: {
+            /** Case Sensitive */
+            case_sensitive: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            check: "contains";
+            /** Text */
+            text: string;
+        };
+        /** Criteria */
+        Criteria: {
+            /** Definition */
+            definition: string;
+            /** Failed */
+            failed: string;
+            /** Mode */
+            mode: number;
+            /** Passed */
+            passed: string;
+            /** Rubric */
+            rubric: number;
+            /** Rule */
+            rule: string;
+        };
         /** Decide */
         Decide: {
             /** Call */
@@ -280,6 +336,9 @@ export interface components {
             /** Unresolved */
             unresolved: boolean;
         };
+        Evidence: {
+            [key: string]: string | number;
+        };
         /** EvidenceChoice */
         EvidenceChoice: {
             /** Id */
@@ -307,6 +366,8 @@ export interface components {
             step_id?: string | null;
             value: components["schemas"]["EvidenceValue"];
         };
+        /** @enum {string} */
+        EvidenceField: "input" | "answer" | "tool_errors";
         /** EvidenceHistory */
         EvidenceHistory: {
             /** Entries */
@@ -402,6 +463,18 @@ export interface components {
             /** Runs */
             runs: components["schemas"]["ReviewRun"][];
         };
+        /** Inspect */
+        Inspect: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "inspect";
+            /** Mode */
+            mode: number;
+            /** Rubric */
+            rubric: number;
+        };
         ItemFilter: ("all" | "conflict" | "review") | components["schemas"]["OutcomeState"];
         /** ItemKey */
         ItemKey: {
@@ -454,6 +527,22 @@ export interface components {
         /** @enum {string} */
         JobStatus: "awaiting_file" | "receiving" | "needs_mapping" | "validating_mapping" | "ready" | "committing" | "interrupted" | "expired" | "rejected" | "complete" | "unconfirmed";
         JsonValue: unknown;
+        /** JudgeState */
+        JudgeState: {
+            /** Batch */
+            batch: string;
+            /** Candidates */
+            candidates: components["schemas"]["Candidate"][];
+            /** Eligible */
+            eligible: string[];
+            /** Items */
+            items: components["schemas"]["ReviewItem"][];
+            /** Missing */
+            missing: string | null;
+            preview: components["schemas"]["Payload"] | null;
+            /** Runs */
+            runs: components["schemas"]["Run"][];
+        };
         /** Label */
         Label: {
             /** Call */
@@ -488,6 +577,16 @@ export interface components {
             value: "Pass" | "Fail" | "Defer" | "Present" | "Absent" | "Unreviewed";
             /** Version */
             version: number;
+        };
+        /** Length */
+        Length: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            check: "length";
+            /** Maximum */
+            maximum: number;
         };
         /** MapImport */
         MapImport: {
@@ -579,6 +678,44 @@ export interface components {
         };
         /** @enum {string} */
         OutcomeState: "response" | "error" | "missing" | "unresolved";
+        /** Payload */
+        Payload: {
+            evidence: components["schemas"]["Evidence"];
+            /** Instructions */
+            instructions: string;
+            judge: components["schemas"]["Snapshot"];
+        };
+        /** Prediction */
+        Prediction: {
+            /** Done */
+            done: boolean;
+            /** Execution */
+            execution: string;
+            /** Remaining */
+            remaining: number;
+            result: components["schemas"]["Result"] | null;
+            /** Revision */
+            revision: number;
+            /** Stale */
+            stale: boolean;
+        };
+        /** PreviewJudge */
+        PreviewJudge: {
+            /** Execution */
+            execution: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "preview";
+            /** Mode */
+            mode: number;
+            /** Revision */
+            revision: number;
+            /** Rubric */
+            rubric: number;
+            settings: components["schemas"]["Settings"];
+        };
         /** ProblemResponse */
         ProblemResponse: {
             /** Detail */
@@ -621,11 +758,39 @@ export interface components {
             status: components["schemas"]["JobStatus"];
             summary?: components["schemas"]["Summary"] | null;
         };
+        /** Result */
+        Result: {
+            /** Reason */
+            reason: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "Pass" | "Fail" | "Missing evidence" | "Check error";
+        };
         /** ReuseMapping */
         ReuseMapping: {
             response_confirmed: components["schemas"]["ConfirmedResponse"];
             /** Saved Revision */
             saved_revision: string;
+        };
+        /** Reveal */
+        Reveal: {
+            /** Execution */
+            execution: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "reveal";
+            /** Mode */
+            mode: number;
+            /** Review Version */
+            review_version: number;
+            /** Rubric */
+            rubric: number;
+            /** Run */
+            run: number;
         };
         /** @enum {string} */
         ReviewAction: "choose_field" | "replay" | "separate" | "choose_input";
@@ -703,6 +868,24 @@ export interface components {
             /** Rule */
             rule: string;
         };
+        /** Run */
+        Run: {
+            /** Candidate */
+            candidate: number;
+            /** Completed */
+            completed: number;
+            /** Id */
+            id: number;
+            /** Predictions */
+            predictions: components["schemas"]["Prediction"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "complete" | "interrupted";
+            /** Total */
+            total: number;
+        };
         /** SamplingSelection */
         SamplingSelection: {
             /**
@@ -730,6 +913,23 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** SaveJudge */
+        SaveJudge: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "save";
+            /** Mode */
+            mode: number;
+            /** Previous */
+            previous: number;
+            /** Reason */
+            reason: string;
+            /** Rubric */
+            rubric: number;
+            settings: components["schemas"]["Settings"];
+        };
         /** SelectionProvenance */
         SelectionProvenance: {
             /**
@@ -739,6 +939,24 @@ export interface components {
             method: "unknown" | "challenge" | "random";
             /** Owner Declared */
             owner_declared: boolean;
+        };
+        /** Settings */
+        Settings: {
+            /** Fields */
+            fields: components["schemas"]["EvidenceField"][];
+            /** Instructions */
+            instructions: string;
+            /** Rule */
+            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"];
+        };
+        /** Snapshot */
+        Snapshot: {
+            /** Check Version */
+            check_version: number;
+            criteria: components["schemas"]["Criteria"];
+            /** Output */
+            output: string;
+            settings: components["schemas"]["Settings"];
         };
         SourceText: string;
         /** @enum {string} */
@@ -773,6 +991,16 @@ export interface components {
             unchanged: number;
             /** Unresolved */
             unresolved: number;
+        };
+        /** ToolErrors */
+        ToolErrors: {
+            /** Allowed */
+            allowed: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            check: "tool_errors";
         };
         /** @enum {string} */
         ToolFlag: "failed" | "missing" | "empty" | "truncated";
@@ -816,6 +1044,22 @@ export interface components {
             kind: components["schemas"]["ValueKind"];
             /** Text */
             text: string;
+        };
+        /** Transition */
+        Transition: {
+            /** Batch */
+            batch: string;
+            /** Candidate */
+            candidate: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "freeze" | "run";
+            /** Mode */
+            mode: number;
+            /** Rubric */
+            rubric: number;
         };
         /** Undo */
         Undo: {
@@ -1997,6 +2241,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    update_judge_api_judges_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Inspect"] | components["schemas"]["PreviewJudge"] | components["schemas"]["SaveJudge"] | components["schemas"]["Transition"] | components["schemas"]["Reveal"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeState"];
                 };
             };
             /** @description Unauthorized */

@@ -333,3 +333,43 @@ def test_review_only_links_a_tool_from_the_checked_trace(tmp_path: Path) -> None
         assert ui.post(URL, json={**decision, "call": model["spanId"]}).status_code == 409
         saved = ui.post(URL, json={**decision, "call": tool["spanId"]}).json()
         assert saved["history"][0]["call"] == tool["spanId"]
+
+
+def test_judge_counts_recorded_errors_without_passing_tool_content(tmp_path: Path) -> None:
+    from tests.api.test_judges import DEFINE, JUDGES, MODE, decide, reveal, run
+
+    settings = {
+        "instructions": "Inspect {tool_errors}",
+        "fields": ["tool_errors"],
+        "rule": {"check": "tool_errors", "allowed": 0},
+    }
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(
+            ui,
+            [
+                _span(
+                    1,
+                    "execute_tool reading",
+                    [{"key": "gen_ai.tool.call.result", "value": {"stringValue": "private"}}],
+                    failed=True,
+                ),
+                _span(2, "execute_tool retry", []),
+            ],
+        )
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        ui.post(URL, json=DEFINE).raise_for_status()
+        preview = ui.post(
+            JUDGES,
+            json={
+                **MODE,
+                "kind": "preview",
+                "settings": settings,
+                "execution": item["id"],
+                "revision": 1,
+            },
+        )
+        assert preview.json()["preview"]["evidence"] == {"tool_errors": 1}
+        assert "private" not in preview.text
+        decide(ui, item)
+        run(ui, settings)
+        assert reveal(ui, item["id"])["result"]["status"] == "Fail"

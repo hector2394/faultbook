@@ -41,6 +41,7 @@ def test_read_only_server_has_exact_synthetic_data_without_writes(tmp_path: Path
             for method in ("POST", "PUT", "PATCH", "DELETE"):
                 assert ui.request(method, f"/api/items/{DEMO_ITEM}/review").status_code == 403
                 assert ui.request(method, "/api/imports").status_code == 403
+                assert ui.request(method, "/api/judges").status_code == 403
             assert ui.get("/api/items", headers={"Host": "unrelated.invalid"}).status_code == 403
     assert snapshot.read_bytes() == before
     assert not list(tmp_path.glob("approved.sqlite3-*"))

@@ -6,6 +6,7 @@ import { canUseShortcut } from '@/layout/keys'
 import { LocalApiError, accessProblem, type LocalApi } from '@/local/api'
 import { modes, type State, type Save } from './session'
 import { readPreferences, savePreferences } from './preferences'
+import { Judges } from '@/judges/Judges'
 import { Queue } from './Queue'
 import { Modes } from './Modes'
 
@@ -140,7 +141,7 @@ export function Workspace({
           </a>
         </Button>
         <nav aria-label="Review queues" className="flex flex-wrap gap-1">
-          {['Outcome', 'Failure modes', 'Group notes'].map((name) => (
+          {['Outcome', 'Failure modes', 'Group notes', 'Judges'].map((name) => (
             <Button
               size="sm"
               key={name}
@@ -182,7 +183,19 @@ export function Workspace({
             busy={busy}
             dirty={setDirty}
           />
-        ) : page === 'Failure modes' && !mode ? (
+        ) : page === 'Judges' && options.length ? (
+          <Judges
+            api={api}
+            project={project}
+            state={state}
+            active={active}
+            select={setActive}
+            busy={busy}
+            setBusy={setBusy}
+            dirty={dirty}
+            setDirty={setDirty}
+          />
+        ) : (page === 'Failure modes' || page === 'Judges') && !mode ? (
           <main className="page space-y-4">
             <h1>No failure modes yet</h1>
             <p>Group failure notes and write a decision rule to start this pass.</p>

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -39,6 +39,9 @@ from faultbook.ingest.project import Project
 from faultbook.ingest.ui_evidence import EvidenceUnavailable
 from faultbook.ingest.ui_jobs import SamplingSelectionConflict, StaleJob
 from faultbook.ingest.ui_mappings import SavedMappingStale
+from faultbook.judges.jobs import interrupt_pending
+from faultbook.judges.models import JudgeCommand, JudgeState
+from faultbook.judges.session import judge
 from faultbook.review.models import Command, ReviewState
 from faultbook.review.session import ReviewError, review
 
@@ -60,6 +63,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         with stage_jobs(project) as jobs:
+            interrupt_pending(project.ui_database)
             app.state.jobs = jobs
             yield
 
@@ -110,6 +114,13 @@ def _routes(project: Project, scope: str) -> APIRouter:
     )
 
     evidence = LocalEvidenceReview(project.ui_database)
+
+    @router.post("/judges", max_body_size=_MAX_SETTINGS_BYTES)
+    def update_judge(action: JudgeCommand, tasks: BackgroundTasks) -> JudgeState:
+        try:
+            return judge(project.ui_database, action, tasks)
+        except ReviewError as error:
+            raise HTTPException(409, str(error)) from None
 
     @router.post("/review", max_body_size=_MAX_SETTINGS_BYTES)
     def update_review(action: Command) -> ReviewState:
