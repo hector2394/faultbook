@@ -243,3 +243,32 @@ test('a valid incomplete mapping imports without replacing the prior reusable ma
     await fresh.context.close()
   }
 })
+
+test('withdraws an open saved mapping after a reservation in a second tab', async ({
+  browser,
+  recovery,
+}) => {
+  const requests: string[] = []
+  const pending = await openImport(browser, recovery.origin, recovery.access(), requests)
+  const audit = await openImport(browser, recovery.origin, recovery.access(), requests)
+  try {
+    await seedMapping(pending.page)
+    await pending.page.getByRole('button', { name: 'Import another file' }).click()
+    await stage(pending.page, source, jsonl('pending'))
+    await pending.page.getByRole('button', { name: 'Use saved mapping' }).click()
+    const saved = pending.page.getByText('/answer', { exact: true })
+    await expect(saved).toBeVisible()
+    await audit.page.getByLabel('Sampling role').selectOption({ label: 'Reserved audit' })
+    await stage(audit.page, source, jsonl('seed'))
+    await validateManually(audit.page)
+    await save(audit.page)
+    await pending.page.bringToFront()
+    await expect(saved).toHaveCount(0)
+    await expect(pending.page.getByRole('button', { name: 'Use saved mapping' })).toHaveCount(0)
+    await expect(pending.page.getByLabel('Synthetic JSON template')).toBeVisible()
+    expect(requests).toEqual([])
+  } finally {
+    await audit.context.close()
+    await pending.context.close()
+  }
+})

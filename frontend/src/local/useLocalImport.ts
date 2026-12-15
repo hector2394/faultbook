@@ -85,7 +85,11 @@ export function useLocalImport(api: LocalApi, project: string) {
   }, [api, restoreId])
 
   useEffect(() => {
-    if (!job || !isInFlight(job) || busy || unknown) return
+    if (!job || busy || unknown) return
+    const hasDetails =
+      (job.status === 'needs_mapping' || job.status === 'rejected') &&
+      (job.savedMapping || job.issues?.length)
+    if (!isInFlight(job) && !hasDetails) return
     let current = true
     const timer = window.setTimeout(() => {
       void api.getImport(job.id).then(
@@ -94,6 +98,7 @@ export function useLocalImport(api: LocalApi, project: string) {
         },
         (failure: unknown) => {
           if (!current) return
+          if (hasDetails) setJob({ ...job, savedMapping: null, issues: [] })
           setUnknown(true)
           setMissingReceipt(isMissing(failure))
           setError(problem(failure, statusUnavailable))
