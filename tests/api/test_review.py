@@ -85,9 +85,20 @@ def test_grouping_rubric_revisions_and_undo(tmp_path: Path) -> None:
         }
         grouped = ui.post(URL, json=group).json()
         assert grouped["groups"][str(note["id"])] == [mode["id"]]
-        undo = {"kind": "undo", "version": grouped["version"], "target": grouped["last_group"]}
+        removed = ui.post(
+            URL, json={**group, "operation": "remove", "version": grouped["version"]}
+        ).json()
+        assert removed["groups"][str(note["id"])] == []
+        restored = ui.post(
+            URL,
+            json={"kind": "undo", "version": removed["version"], "target": removed["last_group"]},
+        ).json()
+        assert restored["groups"] == grouped["groups"]
+        assert restored["last_group"] == grouped["last_group"]
+        undo = {"kind": "undo", "version": restored["version"], "target": restored["last_group"]}
         state = ui.post(URL, json=undo).json()
         assert state["groups"] == {}
+        assert ui.post(URL, json=OPEN).json() == state
         label = {
             **action,
             "mode": mode["id"],
@@ -109,3 +120,4 @@ def test_grouping_rubric_revisions_and_undo(tmp_path: Path) -> None:
         assert ui.post(URL, json={**label, "version": updated["version"]}).status_code == 409
         undone = ui.post(URL, json={**undo, "version": updated["version"], "target": note["id"]})
         assert undone.json()["history"][0]["reversed"]
+        assert ui.post(URL, json=OPEN).json() == undone.json()

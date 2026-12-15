@@ -81,7 +81,7 @@ Open **Review** in the local workspace. The queue shuffles new inputs and keeps 
 2. In **Group notes**, create a failure mode with a decision rule and contrasting examples. Select notes and add them to one or more modes. Export selected examples only if you can store their evidence and review history safely. These hand-picked examples cannot establish a failure rate.
 3. In **Failure modes**, choose a rubric and mark the issue Present (P), Absent (F) or Unreviewed (D). A passing answer can still have a tool failure. Changing the rule or examples starts a new revision. Renaming a mode keeps its labels.
 
-Decisions stay in the local project. The browser remembers queue positions and filters. If another tab changes the review, reload before saving again. Opening a project upgrades its database to version 21. Keep a backup before upgrading if you need to reopen it with an older release.
+Decisions stay in the local project. The browser remembers queue positions and filters when local storage is available. If preferences cannot be loaded or saved, Review shows a warning and you can keep labeling. If another tab changes the review, reload before saving again. Opening a project upgrades its database to version 21. Keep a backup before upgrading if you need to reopen it with an older release.
 
 ### Private workspace
 

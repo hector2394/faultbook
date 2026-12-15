@@ -5,6 +5,7 @@ import { ThemeMenu } from '@/layout/ThemeMenu'
 import { canUseShortcut } from '@/layout/keys'
 import { LocalApiError, accessProblem, type LocalApi } from '@/local/api'
 import { modes, type State, type Save } from './session'
+import { readPreferences, savePreferences } from './preferences'
 import { Queue } from './Queue'
 import { Modes } from './Modes'
 
@@ -19,6 +20,7 @@ export function Workspace({
 }) {
   const [state, setState] = useState<State>()
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [page, setPage] = useState('Outcome')
@@ -37,9 +39,9 @@ export function Workspace({
       .updateReview({ kind: 'open' })
       .then((data) => {
         if (!live) return
-        const saved = localStorage.getItem('review.' + project)
-        if (saved) {
-          const view = JSON.parse(saved)
+        const view = readPreferences(project)
+        if (view === null) setNotice('Queue preferences could not be loaded. Using defaults.')
+        if (view) {
           setPage(view.page)
           setActive(view.active)
           setPositions(view.positions)
@@ -55,11 +57,11 @@ export function Workspace({
     }
   }, [api, project])
   useEffect(() => {
-    if (state)
-      localStorage.setItem(
-        'review.' + project,
-        JSON.stringify({ page, active, positions, filters }),
+    if (state && !savePreferences(project, { page, active, positions, filters })) {
+      setNotice(
+        'Queue preferences could not be saved in this browser. Decisions stay in the project.',
       )
+    }
   }, [project, state, page, active, positions, filters])
   function allow() {
     if (busy || dirty) return false
@@ -156,6 +158,11 @@ export function Workspace({
         <ThemeMenu />
       </header>
       <div className="review-frame">
+        {notice && (
+          <p role="status" className="bg-muted px-5 py-2 text-sm">
+            {notice}
+          </p>
+        )}
         {error && (
           <p role="alert" className="bg-muted px-5 py-2 text-danger">
             {error}

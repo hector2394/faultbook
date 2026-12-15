@@ -1,4 +1,5 @@
 import sqlite3
+from collections.abc import KeysView
 
 from pydantic import TypeAdapter
 
@@ -25,8 +26,8 @@ class ReviewError(ValueError):
     pass
 
 
-def _state(db: sqlite3.Connection, start: bool) -> tuple[ReviewState, dict[str, int]]:
-    if start:
+def _review(db: sqlite3.Connection, command: Command) -> ReviewState:
+    if isinstance(command, Open):
         enqueue(db)
     rows = db.execute("""
         SELECT k.key,q.item_id,q.revision,q.selection
@@ -44,14 +45,10 @@ def _state(db: sqlite3.Connection, start: bool) -> tuple[ReviewState, dict[str, 
         groups={},
         last_group=None,
     )
-    events = [
-        (key, reviewer, _CHANGE.validate_json(raw))
-        for key, reviewer, raw in db.execute(
-            "SELECT id,reviewer,action_json FROM review_events ORDER BY id"
-        )
-    ]
-    reversed_ids = {action.target for _, _, action in events if isinstance(action, Undo)}
-    for key, reviewer, action in events:
+    labels: dict[int, Label] = {}
+    groups: dict[int, Group] = {}
+
+    def apply(key: int, reviewer: str, action: Change) -> None:
         state.version = key
         if isinstance(action, Define):
             previous = next((m for m in reversed(state.modes) if m.id == action.mode), None)
@@ -65,22 +62,48 @@ def _state(db: sqlite3.Connection, start: bool) -> tuple[ReviewState, dict[str, 
                 Mode(id=action.mode or key, revision=revision, **action.fields.model_dump())
             )
         elif isinstance(action, Decide) and action.execution in evidence:
-            state.history.append(
-                Label(
-                    **action.model_dump(),
-                    id=key,
-                    reviewer=reviewer,
-                    selection=order[action.execution],
-                    reversed=key in reversed_ids,
-                )
+            labels[key] = Label(
+                **action.model_dump(),
+                id=key,
+                reviewer=reviewer,
+                selection=order[action.execution],
+                reversed=False,
             )
-        elif isinstance(action, Group) and key not in reversed_ids:
-            _apply_group(state, action, key)
-    return state, evidence
+            state.history.append(labels[key])
+        elif isinstance(action, Group):
+            groups[key] = action
+        elif isinstance(action, Undo):
+            if action.target in labels:
+                labels[action.target].reversed = True
+            else:
+                groups.pop(action.target, None)
+
+    for key, reviewer, raw in db.execute(
+        "SELECT id,reviewer,action_json FROM review_events ORDER BY id"
+    ):
+        apply(key, reviewer, _CHANGE.validate_json(raw))
+
+    if not isinstance(command, Open):
+        if isinstance(command, Undo):
+            state.last_group = next(
+                (key for key in reversed(groups) if all(n in labels for n in groups[key].notes)),
+                None,
+            )
+        item = _validate(state, evidence, command)
+        key, reviewer = db.execute(
+            "INSERT INTO review_events(item_id,action_json) VALUES(?,?) RETURNING id,reviewer",
+            (item, command.model_dump_json()),
+        ).fetchone()
+        apply(key, reviewer, command)
+
+    # Defer membership changes until all undone groups have been removed.
+    state.last_group = None
+    for key, group in groups.items():
+        _apply_group(state, group, key, labels.keys())
+    return state
 
 
-def _apply_group(state: ReviewState, action: Group, key: int) -> None:
-    visible = {entry.id for entry in state.history}
+def _apply_group(state: ReviewState, action: Group, key: int, visible: KeysView[int]) -> None:
     for note in action.notes:
         if note not in visible:
             continue
@@ -92,7 +115,7 @@ def _apply_group(state: ReviewState, action: Group, key: int) -> None:
         else:
             members.add(action.mode)
         state.groups[str(note)] = sorted(members)
-    if visible.issuperset(action.notes):
+    if all(note in visible for note in action.notes):
         state.last_group = key
 
 
@@ -157,12 +180,4 @@ def _validate(state: ReviewState, keys: dict[str, int], action: Change) -> int |
 
 def review(database: UiDatabase, action: Command) -> ReviewState:
     with database.transaction() as db:
-        state, keys = _state(db, isinstance(action, Open))
-        if isinstance(action, Open):
-            return state
-        evidence = _validate(state, keys, action)
-        db.execute(
-            "INSERT INTO review_events(item_id,action_json) VALUES(?,?)",
-            (evidence, action.model_dump_json()),
-        )
-        return _state(db, False)[0]
+        return _review(db, action)
