@@ -11,10 +11,10 @@ from typing import BinaryIO, Never, cast
 from ..otlp.recognition import is_otlp, probe
 from ..otlp.stream import MAX_ENVELOPE_BYTES, OtlpError, OtlpReadError, documents
 from ..records import Batch, Json, Record
-from .diagnostics import Expose, MappingIssue, Report
+from .diagnostics import Expose, IdentityKeys, MappingIssue, Report
 from .mapping import ADAPTER, MAX_PREVIEW_FIELDS, FieldMapping, describe_fields, load_mapping
 from .pointers import Problem
-from .selection import build_record, mapped_additions, new_fields
+from .selection import build_record, mapped_additions, mapped_identity, new_fields
 
 MAX_PROBE_LINES = 65_536
 MAX_ROW_BYTES = 1024 * 1024
@@ -247,7 +247,12 @@ def _scan(
                 raw, mapping, report, sample_line if details else None, check_reuse=check_reuse
             )
         except Problem as error:
-            report.reject(error, details=details)
+            identity = IdentityKeys()
+            if details and mapping is not None and report.needs_identity:
+                record = _row_identity(raw, mapping, report.rows)
+                if record is not None:
+                    identity = IdentityKeys.from_record(record, batch.source)
+            report.reject(error, details=details, identity=identity)
             continue
         if record is not None:
             yield record
@@ -265,6 +270,18 @@ def preview_jsonl(
     for _ in _scan(lines, batch, report, expose is not None, sample_line=sample_line, preview=True):
         pass
     return report.release(batch, expose)
+
+
+def _row_identity(raw: bytes, mapping: FieldMapping, line: int) -> Record | None:
+    try:
+        return mapped_identity(_decode(raw), mapping, line)
+    except Problem:
+        return None
+
+
+def upload_identities(lines: Iterable[bytes], mapping: FieldMapping) -> Iterator[Record | None]:
+    for line, raw in enumerate(_readable(lines), start=1):
+        yield _row_identity(raw, mapping, line)
 
 
 def inspect_upload(lines: Iterable[bytes], batch: Batch) -> tuple[Report, tuple[MappingIssue, ...]]:

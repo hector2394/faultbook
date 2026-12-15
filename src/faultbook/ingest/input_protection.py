@@ -39,6 +39,10 @@ def _digests(field: str, content: str) -> Iterator[str]:
         if part["kind"] != "messages":
             return
         messages = part["value"]
+    yield from input_digests(messages)
+
+
+def input_digests(messages: Json) -> Iterator[str]:
     yield from _request_keys(messages)
     if not isinstance(messages, list):
         return

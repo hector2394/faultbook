@@ -47,6 +47,21 @@ def _resolve_mapped_field(row: dict[str, Json], path: str, mapping: FieldMapping
     return value
 
 
+def mapped_identity(row: dict[str, Json], mapping: FieldMapping, line: int) -> Record:
+    # A missing outcome can invalidate the record while its input is still reserved.
+    paths = mapping.paths
+
+    def read(role: str) -> Json | Absent:
+        return resolve(row, paths[role]) if role in paths else ABSENT
+
+    return Record(
+        location=Location(line),
+        input=read("input"),
+        input_id=_identity(read("input_id"), paths.get("input_id", "")),
+        execution_id=_identity(read("execution_id"), paths.get("execution_id", "")),
+    )
+
+
 def select_record(
     row: dict[str, Json], mapping: FieldMapping, line: int
 ) -> tuple[Record, list[str]]:

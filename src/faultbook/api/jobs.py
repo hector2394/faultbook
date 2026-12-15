@@ -119,7 +119,7 @@ class Jobs:
         receipt = updated.receipt
         if receipt.issues:
             receipt = self._ledger.record_issues(
-                receipt, job.receipt.status, updated.batch.file_fingerprint
+                receipt, job.receipt.status, updated.batch, updated.identities
             )
             updated = replace(updated, receipt=receipt)
         else:

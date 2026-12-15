@@ -309,3 +309,68 @@ def test_reserved_bytes_remain_counts_only_after_remapping_and_restart(tmp_path:
     with client(project) as after:
         for route in (staged, pending):
             assert not after.get(route).json()["issues"]
+
+
+@mark.parametrize("match", ["reordered", "input", "execution", "input_id"])
+def test_mapping_errors_recheck_reserved_identity_beyond_file_bytes(
+    tmp_path: Path, match: str
+) -> None:
+    project = Project("trial", home=tmp_path)
+    row = {**ROW, "group": "stable"}
+    mapping = {**MAPPING, "input_id": "/group"}
+    request = {"template": row, "mapping": mapping}
+    other = {**row, "input": "Different", "run": 11, "group": "another"}
+    variants = {
+        "reordered": dict(reversed(row.items())),
+        "input": {**other, "input": row["input"]},
+        "execution": {**other, "run": row["run"]},
+        "input_id": {**other, "group": row["group"]},
+    }
+    wrong = {"template": row, "mapping": {**mapping, "response": "/alternate"}}
+    with client(project) as ui:
+        pending = _start(ui, {})
+        put(ui, pending, variants[match])
+        assert ui.post(pending + "/mapping", json=wrong).json()["issues"]
+        audit = _start(ui, {**request, "split": "audit"})
+        assert put(ui, audit, row).json()["status"] == "ready"
+        _confirm(ui, audit)
+        assert not ui.get(pending).json()["issues"]
+        response = ui.post(pending + "/mapping", json=wrong).json()
+        assert response["errors"] == {"missing_outcome": 1} and not response["issues"]
+        safe = _start(ui, wrong)
+        assert put(ui, safe, other).json()["issues"][0]["path"] == "/alternate"
+    with client(project) as after:
+        assert not after.get(pending).json()["issues"]
+
+
+@mark.parametrize("reserve_profile", [True, False])
+def test_reservation_revokes_pending_and_validated_saved_mapping(
+    tmp_path: Path, reserve_profile: bool
+) -> None:
+    project = Project("trial", home=tmp_path)
+    other = {**ROW, "input": "Different", "run": 11}
+    with client(project) as ui:
+        _record(ui, {}, ROW)
+        pending = _start(ui, {})
+        offer = put(ui, pending, other).json()["saved_mapping"]
+        reuse = {"saved_revision": offer["revision"], "response_confirmed": True}
+        validated = _start(ui, {})
+        put(ui, validated, other)
+        assert ui.post(validated + "/mapping", json=reuse).json()["status"] == "ready"
+        _record(ui, {"split": "audit"}, ROW if reserve_profile else other)
+        assert ui.get(pending).json()["saved_mapping"] is None
+        assert put(ui, _start(ui, {}), other).json()["saved_mapping"] is None
+        assert ui.post(pending + "/mapping", json=reuse).status_code == 409
+        assert ui.post(validated + "/confirm").status_code == 409
+
+
+def test_new_development_import_can_replace_a_reserved_mapping(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        _record(ui, {}, ROW)
+        _record(ui, {"split": "audit"}, ROW)
+        other = {**ROW, "input": "Unrelated input", "run": 11}
+        _record(ui, {}, other)
+        saved = put(ui, _start(ui, {}), other).json()["saved_mapping"]
+        assert saved and saved["compatible"]
+        rerun = {**ROW, "run": 12}
+        assert put(ui, _start(ui, {}), rerun).json()["saved_mapping"] is None

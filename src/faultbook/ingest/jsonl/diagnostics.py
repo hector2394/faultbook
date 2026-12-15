@@ -2,7 +2,8 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ..records import Batch, Json, Location
+from ..input_protection import input_digests
+from ..records import ABSENT, Batch, Json, Location, Record, canonical, fingerprint
 from .pointers import Problem, ancestors
 
 type Expose = Callable[[Batch, Location], bool]
@@ -16,8 +17,26 @@ class MappingIssue:
     path: str
 
 
+@dataclass(frozen=True)
+class IdentityKeys:
+    inputs: tuple[str, ...] = ()
+    input_id: str | None = None
+    execution: str | None = None
+
+    @classmethod
+    def from_record(cls, record: Record, source: str) -> "IdentityKeys":
+        return cls(
+            tuple(input_digests(record.input)) if record.input is not ABSENT else (),
+            fingerprint(record.input_id) if record.input_id is not None else None,
+            fingerprint([source, canonical(record.execution_id)])
+            if record.execution_id is not None
+            else None,
+        )
+
+
 @dataclass
 class Report:
+    identities: list[IdentityKeys] = field(default_factory=list[IdentityKeys], repr=False)
     rows: int = 0
     objects: int = 0
     new_fields: int = 0
@@ -28,11 +47,19 @@ class Report:
     sample: tuple[int, dict[str, Json]] | None = field(default=None, repr=False)
     verified: bool = False
 
-    def reject(self, error: Problem, *, details: bool) -> None:
+    @property
+    def needs_identity(self) -> bool:
+        return len(self.identities) < _MAX_ISSUES
+
+    def reject(
+        self, error: Problem, *, details: bool, identity: IdentityKeys = IdentityKeys()
+    ) -> None:
         self.errors[error.kind] += 1
         # Keep bounded examples per kind until we know the digest of the complete file.
         if details and self.errors[error.kind] <= _MAX_ISSUES:
             self.candidates.append((self.rows, error.kind, error.path))
+            if self.needs_identity:
+                self.identities.append(identity)
 
     def mapping_issues(self, paths: set[str]) -> tuple[MappingIssue, ...]:
         if not self.verified:

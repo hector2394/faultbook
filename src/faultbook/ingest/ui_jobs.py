@@ -7,11 +7,11 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter
 
-from faultbook.ingest import storage, ui_mappings
+from faultbook.ingest import storage, ui_mappings, ui_reservations
 from faultbook.ingest.database import UiDatabase
 from faultbook.ingest.errors import ImportConflict
 from faultbook.ingest.jsonl import ADAPTER
-from faultbook.ingest.jsonl.diagnostics import MappingIssue
+from faultbook.ingest.jsonl.diagnostics import IdentityKeys, MappingIssue
 from faultbook.ingest.records import Batch, Split
 from faultbook.ingest.summary import Summary
 from faultbook.ingest.ui_mappings import (
@@ -56,6 +56,7 @@ class Receipt:
 class _IssueReport:
     digest: str
     issues: tuple[MappingIssue, ...]
+    identities: tuple[IdentityKeys, ...] | None = None
 
 
 _ISSUE_REPORT = TypeAdapter(_IssueReport | list[MappingIssue])
@@ -138,9 +139,11 @@ class ImportLedger:
         with self._database.read_connection() as db:
             return _receipt(db, key)
 
-    def source_mapping(self, source: str) -> SourceMapping | None:
+    def source_mapping(
+        self, batch: Batch, path: Path, previous: MappingCheck | None
+    ) -> SourceMapping | None:
         with self._database.read_connection() as db:
-            return ui_mappings.lookup(db, source)
+            return ui_mappings.lookup(db, batch, path, previous)
 
     def source_revision(self, source: str) -> str | None:
         with self._database.read_connection() as db:
@@ -162,11 +165,18 @@ class ImportLedger:
         with self._database.transaction() as db:
             self._update(db, receipt, previous)
 
-    def record_issues(self, receipt: Receipt, previous: JobStatus, digest: str | None) -> Receipt:
+    def record_issues(
+        self,
+        receipt: Receipt,
+        previous: JobStatus,
+        batch: Batch,
+        identities: tuple[IdentityKeys, ...],
+    ) -> Receipt:
+        report = _IssueReport(batch.file_fingerprint or "", receipt.issues, identities)
         with self._database.transaction() as db:
-            if receipt.split != "development" or not _can_show_issues(db, digest):
+            if receipt.split != "development" or not _can_show_issues(db, report):
                 receipt = replace(receipt, issues=())
-            self._update(db, receipt, previous, digest=digest)
+            self._update(db, receipt, previous, report=report)
             return receipt
 
     def cancel(self, key: str, *, previous: JobStatus) -> None:
@@ -191,7 +201,7 @@ class ImportLedger:
             if can_remember:
                 if mapping_check is None:
                     raise SavedMappingStale
-                ui_mappings.require(db, batch, mapping_check)
+                ui_mappings.require(db, batch, path, mapping_check)
             _check_random_selection(db, batch)
             summary = storage.import_batch(
                 db, self._database.path.parent / "raw", source, path.name, batch, read
@@ -233,13 +243,13 @@ class ImportLedger:
         receipt: Receipt,
         previous: JobStatus,
         *,
-        digest: str | None = None,
+        report: _IssueReport | None = None,
     ) -> None:
         self._require(db, receipt.id, previous)
         db.execute(
             """UPDATE ui_import_receipts SET status=?,format=?,rows=?,errors=?,summary=?,
                mapping_reuse_unavailable=?,issues=? WHERE id=?""",
-            (*_encode(receipt, digest), receipt.id),
+            (*_encode(receipt, report), receipt.id),
         )
 
 
@@ -260,17 +270,13 @@ def _check_random_selection(db: sqlite3.Connection, batch: Batch) -> None:
         raise SamplingSelectionConflict
 
 
-def _can_show_issues(db: sqlite3.Connection, digest: str | None) -> bool:
-    # A renamed or remapped file can still contain a reserved execution.
-    if digest is None:
-        return False
-    reserved = db.execute(
-        """SELECT 1 FROM batches b JOIN fragments f ON f.batch_id=b.id
-           JOIN items i ON i.id=f.item_id JOIN input_groups g ON g.id=i.group_id
-           WHERE b.file_fingerprint=? AND g.split!='development' LIMIT 1""",
-        (digest,),
-    ).fetchone()
-    return reserved is None
+def _can_show_issues(db: sqlite3.Connection, report: _IssueReport) -> bool:
+    return (
+        report.identities is not None
+        and len(report.identities) == len(report.issues)
+        and ui_reservations.file_allowed(db, report.digest)
+        and ui_reservations.issues_allowed(db, report.identities)
+    )
 
 
 def _receipt(db: sqlite3.Connection, key: str) -> Receipt | None:
@@ -284,11 +290,11 @@ def _receipt(db: sqlite3.Connection, key: str) -> Receipt | None:
     status, split, format, rows, errors, summary, reason, encoded = row
     issues: tuple[MappingIssue, ...] = ()
     details = _ISSUE_REPORT.validate_json(encoded)
-    # Older receipts have no fingerprint. Recheck current reservations on every read.
+    # Older receipts lack row fingerprints and cannot establish eligibility.
     if (
         split == "development"
         and isinstance(details, _IssueReport)
-        and _can_show_issues(db, details.digest)
+        and _can_show_issues(db, details)
     ):
         issues = details.issues
     return Receipt(
@@ -305,7 +311,7 @@ def _receipt(db: sqlite3.Connection, key: str) -> Receipt | None:
 
 
 def _encode(
-    receipt: Receipt, digest: str | None = None
+    receipt: Receipt, report: _IssueReport | None = None
 ) -> tuple[str, str | None, int, str, str | None, str | None, str]:
     return (
         receipt.status,
@@ -316,7 +322,5 @@ def _encode(
         if receipt.summary is not None
         else None,
         receipt.mapping_reuse_unavailable,
-        json.dumps(asdict(_IssueReport(digest, receipt.issues)))
-        if receipt.issues and digest
-        else "[]",
+        json.dumps(asdict(report)) if receipt.issues and report else "[]",
     )
