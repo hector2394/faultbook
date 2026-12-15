@@ -66,6 +66,9 @@ def test_edits_reject_stale_tabs_and_changed_evidence(tmp_path: Path) -> None:
         latest = ui.post(URL, json=OPEN).json()
         assert latest["items"][0]["revision"] != item["revision"]
         assert latest["history"] == saved["history"]
+        fresh = {**action, "version": latest["version"], "revision": latest["items"][0]["revision"]}
+        assert ui.post(URL, json=fresh).status_code == 409
+        assert ui.post(URL, json=OPEN).json() == latest
 
 
 def test_grouping_rubric_revisions_and_undo(tmp_path: Path) -> None:
@@ -121,3 +124,47 @@ def test_grouping_rubric_revisions_and_undo(tmp_path: Path) -> None:
         undone = ui.post(URL, json={**undo, "version": updated["version"], "target": note["id"]})
         assert undone.json()["history"][0]["reversed"]
         assert ui.post(URL, json=OPEN).json() == undone.json()
+
+
+def test_conflict_blocks_both_verdicts_until_resolved(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        ingest(ui, ROW)
+        ingest(ui, {**ROW, "result": "Contradiction"})
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        define = {"kind": "define", "mode": 0, "fields": FIELDS, "version": 0}
+        state = ui.post(URL, json=define).json()
+        (mode,) = state["modes"]
+        failure = {
+            **FAIL,
+            "execution": item["id"],
+            "revision": item["revision"],
+            "version": state["version"],
+        }
+        blank = {**failure, "note": ""}
+        rubric = {**blank, "mode": mode["id"], "rubric": mode["revision"]}
+        for decision in (
+            failure,
+            {**blank, "value": "Pass"},
+            {**rubric, "value": "Present"},
+            {**rubric, "value": "Absent"},
+        ):
+            rejected = ui.post(URL, json=decision)
+            assert rejected.status_code == 409
+            assert "conflict" in rejected.json()["detail"].lower()
+        assert ui.post(URL, json=OPEN).json() == state
+        deferred = ui.post(URL, json={**blank, "value": "Defer"}).json()
+        assert deferred["history"][-1]["value"] == "Defer"
+        (number,) = project.development_ids()
+        evidence = project.read(number)
+        assert evidence is not None
+        choice = next(f for f in evidence.facts if f.field == ("outcome",))
+        project.resolve(number, evidence.revision, choice, "Checked source")
+        (resolved,) = ui.post(URL, json=OPEN).json()["items"]
+        current = {**failure, "version": deferred["version"]}
+        assert ui.post(URL, json=current).status_code == 409
+        ui.get("/api/items/" + resolved["id"]).raise_for_status()
+        views = project.exposures(number)
+        saved = ui.post(URL, json={**current, "revision": resolved["revision"]}).json()
+        assert project.exposures(number) == views
+        assert [row["value"] for row in saved["history"]] == ["Defer", "Fail"]

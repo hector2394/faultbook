@@ -3,7 +3,9 @@ from collections.abc import KeysView
 
 from pydantic import TypeAdapter
 
+from faultbook.api.trace import trace_of
 from faultbook.ingest.database import UiDatabase
+from faultbook.ingest.project import read_development_item
 from faultbook.review.models import (
     Change,
     Command,
@@ -89,7 +91,7 @@ def _review(db: sqlite3.Connection, command: Command) -> ReviewState:
                 (key for key in reversed(groups) if all(n in labels for n in groups[key].notes)),
                 None,
             )
-        item = _validate(state, evidence, command)
+        item = _validate(db, state, evidence, command)
         key, reviewer = db.execute(
             "INSERT INTO review_events(item_id,action_json) VALUES(?,?) RETURNING id,reviewer",
             (item, command.model_dump_json()),
@@ -136,7 +138,25 @@ def _check_label(action: Decide, modes: dict[int, Mode]) -> None:
         raise ReviewError("Only failures can have notes or linked calls.")
 
 
-def _validate(state: ReviewState, keys: dict[str, int], action: Change) -> int | None:
+def _check_evidence(db: sqlite3.Connection, number: int, action: Decide) -> None:
+    if action.value in ("Defer", "Unreviewed"):
+        return
+    item = read_development_item(db, number, bounded=True)
+    if item is None:
+        raise ReviewError("Trace unavailable or evidence changed.")
+    trace, conflicting = trace_of(item)
+    if item.conflicting or conflicting is not False:
+        raise ReviewError("Resolve evidence conflicts before recording a verdict.")
+    if action.call is not None and (
+        not trace
+        or not any(span.operation == "tool" and span.id == action.call for span in trace.spans)
+    ):
+        raise ReviewError("This call is unavailable.")
+
+
+def _validate(
+    db: sqlite3.Connection, state: ReviewState, keys: dict[str, int], action: Change
+) -> int | None:
     if action.version != state.version:
         raise ReviewError("Review changed in another tab. Reload before saving.")
     modes = {mode.id: mode for mode in state.modes}
@@ -157,6 +177,7 @@ def _validate(state: ReviewState, keys: dict[str, int], action: Change) -> int |
             raise ReviewError("Trace unavailable or evidence changed.")
         evidence = keys[action.execution]
         _check_label(action, modes)
+        _check_evidence(db, evidence, action)
         return evidence
     active = {
         (label.execution, label.mode): label

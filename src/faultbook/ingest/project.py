@@ -120,27 +120,11 @@ class Project:
     def _read(self, item: int, *, bounded: bool) -> Item | None:
         connection = self.ui_database.transaction() if bounded else transaction(self._database)
         with connection as db:
-            if bounded:
-                group = db.execute(
-                    "SELECT group_id FROM item_state WHERE id = ? AND split = 'development'",
-                    (item,),
-                ).fetchone()
-                if group is None:
-                    return None
-                enforce_detail_budget(
-                    db, item, group[0], max_rows=_VIEW_MAX_ROWS, max_bytes=_VIEW_MAX_BYTES
+            detail = read_development_item(db, item, bounded=bounded)
+            if detail is not None:
+                policy.expose(
+                    db, detail.group_id, item, detail.revision, context_incomplete=bounded
                 )
-            db.row_factory = sqlite3.Row
-            row = db.execute(
-                """SELECT group_id, source, execution_id, revision, provisional, needs_confirmation,
-                          conflicting, retired FROM reviewed_items
-                   WHERE id = ? AND split = 'development'""",
-                (item,),
-            ).fetchone()
-            if row is None:
-                return None
-            detail = _read_item(db, item, row)
-            policy.expose(db, row["group_id"], item, row["revision"], context_incomplete=bounded)
             return detail
 
     def resolve(self, item: int, revision: int, selected: Fact, reason: str) -> None:
@@ -174,6 +158,30 @@ class Project:
     def retire(self, item: int, reason: str) -> None:
         with transaction(self._database) as db:
             policy.retire(db, _group(db, item), reason)
+
+
+def read_development_item(db: sqlite3.Connection, item: int, *, bounded: bool) -> Item | None:
+    """Read the evidence within the caller's project transaction."""
+    if bounded:
+        group = db.execute(
+            "SELECT group_id FROM item_state WHERE id = ? AND split = 'development'",
+            (item,),
+        ).fetchone()
+        if group is None:
+            return None
+        enforce_detail_budget(
+            db, item, group[0], max_rows=_VIEW_MAX_ROWS, max_bytes=_VIEW_MAX_BYTES
+        )
+    db.row_factory = sqlite3.Row
+    row = db.execute(
+        """SELECT group_id, source, execution_id, revision, provisional, needs_confirmation,
+                  conflicting, retired FROM reviewed_items
+           WHERE id = ? AND split = 'development'""",
+        (item,),
+    ).fetchone()
+    if row is None:
+        return None
+    return _read_item(db, item, row)
 
 
 def _check_review(db: sqlite3.Connection, group: int, item: Item) -> None:

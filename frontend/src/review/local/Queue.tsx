@@ -8,6 +8,7 @@ import { Decisions } from './Decisions'
 type Summary = State['items'][number]
 
 type Props = {
+  project: string
   api: LocalApi
   state: State
   mode?: Mode
@@ -59,6 +60,7 @@ function Load({
 }
 
 export function Queue({
+  project,
   api,
   state,
   mode,
@@ -147,6 +149,7 @@ export function Queue({
       </div>
       {active ? (
         <Load
+          project={project}
           api={api}
           key={active.id + ':' + active.revision}
           item={active}

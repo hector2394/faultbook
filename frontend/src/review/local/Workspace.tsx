@@ -213,6 +213,7 @@ export function Workspace({
               </div>
             )}
             <Queue
+              project={project}
               api={api}
               key={key}
               state={state}

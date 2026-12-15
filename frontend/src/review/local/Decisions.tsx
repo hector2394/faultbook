@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, Clock3, Undo2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { canUseShortcut } from '@/layout/keys'
+import { reviewHref } from '@/local/itemRoutes'
 import type { Execution } from '@/local/api'
 import { ExecutionDetail } from '@/local/ItemsPage'
 import type { Label, Mode, Save } from './session'
 
 type Props = {
+  project: string
   trace: Execution
   revision: number
   mode?: Mode
@@ -22,6 +24,7 @@ type Props = {
 }
 
 export function Decisions({
+  project,
   trace,
   revision,
   mode,
@@ -35,6 +38,7 @@ export function Decisions({
   dirty,
   busy,
 }: Props) {
+  const blocked = trace.conflicting !== false
   const evidence = useRef<HTMLDivElement>(null)
   const calls = trace.trace?.spans.filter((span) => span.operation === 'tool' && span.id) ?? []
   function inspect(id: string) {
@@ -92,7 +96,7 @@ export function Decisions({
       } else if (k === 'j' || k === 'arrowright') move(1)
       else if (k === 'k' || k === 'arrowleft') move(-1)
       else if (k === 'u' && canUndo && !writing) undo()
-      else if (writing) return
+      else if (writing || (blocked && (k === 'p' || k === 'f'))) return
       else if (k === 'p') void decide(mode ? 'Present' : 'Pass')
       else if (k === 'f') {
         if (mode) void decide('Absent')
@@ -136,6 +140,16 @@ export function Decisions({
             </>
           )}
         </div>
+        {blocked && (
+          <p role="status" className="text-warning">
+            {trace.conflicting
+              ? 'Resolve the conflicting evidence before recording a verdict.'
+              : 'The evidence could not be checked for conflicts.'}{' '}
+            <a className="text-link underline" href={reviewHref(project, trace.id)}>
+              Review evidence
+            </a>
+          </p>
+        )}
         {label && (
           <div className="space-y-2 rounded-lg border bg-background p-3">
             <div className="font-medium">Saved · {label.value}</div>
@@ -150,11 +164,19 @@ export function Decisions({
         <fieldset disabled={busy} className="min-w-0 space-y-3">
           {!writing ? (
             <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" onClick={() => decide(mode ? 'Present' : 'Pass')}>
+              <Button
+                disabled={blocked}
+                variant="outline"
+                onClick={() => decide(mode ? 'Present' : 'Pass')}
+              >
                 <Check />
                 {mode ? 'Present' : 'Pass'} <kbd>P</kbd>
               </Button>
-              <Button variant="outline" onClick={() => (mode ? decide('Absent') : fail())}>
+              <Button
+                disabled={blocked}
+                variant="outline"
+                onClick={() => (mode ? decide('Absent') : fail())}
+              >
                 <X />
                 {mode ? 'Absent' : 'Fail'} <kbd>F</kbd>
               </Button>
