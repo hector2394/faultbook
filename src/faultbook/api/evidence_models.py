@@ -2,15 +2,9 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from faultbook.api.models import ValueKind
+from faultbook.api.models import EvidenceFact, EvidenceValue
 
 type ReviewAction = Literal["choose_field", "replay", "separate", "choose_input"]
-
-
-class EvidenceValue(BaseModel):
-    text: str
-    kind: ValueKind
-    truncated: bool
 
 
 class SelectionProvenance(BaseModel):
@@ -26,12 +20,6 @@ class EvidenceSource(BaseModel):
     origin: str | None
     versions: dict[str, str]
     selection: SelectionProvenance | None = None
-
-
-class EvidenceFact(BaseModel):
-    label: str
-    step_id: str | None = None
-    value: EvidenceValue
 
 
 class EvidenceHistory(BaseModel):

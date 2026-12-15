@@ -600,3 +600,61 @@ def test_step_name_can_be_resolved_while_status_remains_disputed(tmp_path: Path)
         panel = ui.get(route + "/review").json()
         assert panel["snapshot"] is None and panel["truncated"]
         assert not panel["conflicts"]
+
+
+def test_historical_exposure_uses_the_revision_at_that_version(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        row = {**ROW, "group": "shared"}
+        _record(ui, row, name="first.jsonl")
+        _record(ui, dict(reversed(row.items())), name="same.jsonl")
+        (number,) = project.development_ids()
+        original = project.read(number)
+        assert original is not None
+        _record(ui, {**row, "result": "Updated"}, name="changed.jsonl")
+        (item,) = ui.get("/api/items").json()["items"]
+        history = f"/api/items/{item['id']}/history"
+        _, same, changed = ui.get(history).json()["entries"]
+        assert ui.get(history + "/" + same["id"]).status_code == 200
+        assert project.exposures(number)[-1].revision == original.revision
+        assert ui.get(history + "/" + changed["id"]).status_code == 200
+        assert project.exposures(number)[-1].revision > original.revision
+
+
+def test_ordered_evidence_history_and_independent_choices(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        parts = [f"Step {i}" for i in range(12)]
+        for answer, first in (("Earlier", "Start"), ("Later", "Restart")):
+            row = {**ROW, "result": answer, "steps": [first, *parts[1:]]}
+            request = {
+                "source": "synthetic",
+                "template": row,
+                "mapping": {**MAPPING, "evidence": "/steps"},
+            }
+            draft = "/api/imports/" + ui.post("/api/imports", json=request).json()["id"]
+            assert put(ui, draft, row).json()["status"] == "ready"
+            assert ui.post(draft + "/confirm").json()["status"] == "complete"
+        (item,) = ui.get("/api/items").json()["items"]
+        path = "/api/items/" + item["id"]
+        history = ui.get(path + "/history").json()["entries"]
+        for entry, first in zip(history, ("Start", "Restart"), strict=True):
+            version = ui.get(path + "/history/" + entry["id"]).json()
+            shown = [
+                f["value"]["text"] for f in version["facts"] if f["label"].startswith("Evidence ")
+            ]
+            assert shown == [first, *parts[1:]]
+        assert "Restart" not in ui.get(path).text
+        for label, desired in (("Actual response", "Earlier"), ("Evidence /steps/0", "Restart")):
+            panel = ui.get(path + "/review").json()
+            conflict = next(c for c in panel["conflicts"] if c["label"] == label)
+            option = next(o for o in conflict["options"] if o["value"]["text"] == desired)
+            decision = {
+                "snapshot": panel["snapshot"],
+                "choice": option["id"],
+                "action": "choose_field",
+                "reason": "Checked original",
+            }
+            assert ui.post(path + "/review", json=decision).is_success
+        detail = ui.get(path).json()
+        assert detail["outcome"]["text"] == "Earlier" and not detail["conflicting"]
+        assert [p["value"]["text"] for p in detail["evidence"]] == ["Restart", *parts[1:]]

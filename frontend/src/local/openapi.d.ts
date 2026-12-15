@@ -200,6 +200,8 @@ export interface components {
         DevelopmentItem: {
             /** Conflicting */
             conflicting: boolean | null;
+            /** Evidence */
+            evidence?: components["schemas"]["EvidenceFact"][];
             /** Execution Id */
             execution_id: string | null;
             /** Execution Id Kind */

@@ -2,14 +2,13 @@ import json
 import sqlite3
 
 from faultbook.api.evidence_models import (
-    EvidenceFact,
     EvidenceHistory,
     EvidenceSource,
-    EvidenceValue,
     HistoricalEvidence,
     SelectionProvenance,
 )
 from faultbook.api.evidence_projection import label_for, observed_value, safe_text, step_id_for
+from faultbook.api.models import EvidenceFact, EvidenceValue
 from faultbook.ingest import policy
 from faultbook.ingest.database import UiDatabase
 from faultbook.ingest.records import Json
@@ -66,7 +65,14 @@ def historical_evidence(database: UiDatabase, key: str, entry: str) -> Historica
         facts, truncated = _observations(db, item.id, batch)
         execution: Json = json.loads(item.execution) if item.execution is not None else None
         input_id = _observed_input_id(db, item.id, batch)
-        policy.expose(db, item.group, item.id, batch, choices_shown=False)
+        # A second export of unchanged facts creates a batch without a new revision.
+        revision = db.execute(
+            "SELECT max(first_batch) FROM facts WHERE item_id=? AND first_batch<=?",
+            (item.id, batch),
+        ).fetchone()[0]
+        if revision is None:
+            raise EvidenceUnavailable
+        policy.expose(db, item.group, item.id, revision, context_incomplete=True)
         return HistoricalEvidence(
             entry=source,
             facts=facts,
@@ -162,10 +168,12 @@ def _observations(db: sqlite3.Connection, item: int, batch: int) -> tuple[list[E
         """SELECT f.field, CASE WHEN length(CAST(f.value AS BLOB))<=? THEN f.value END
            FROM facts f WHERE f.item_id=?
              AND (f.field IN ('["input"]','["reference"]','["outcome"]')
-                  OR f.field LIKE '["steps",%')
+                  OR f.field LIKE '["steps",%'
+                  OR f.field LIKE '["parts",%')
              AND EXISTS (SELECT 1 FROM contributions c JOIN fragments loc ON loc.id=c.fragment_id
                          WHERE c.fact_id=f.id AND loc.item_id=? AND loc.batch_id=?)
-           ORDER BY f.field,f.digest LIMIT ?""",
+           ORDER BY CASE WHEN f.field LIKE '["parts",%' THEN length(f.field) ELSE 0 END,
+                    f.field,f.digest LIMIT ?""",
         (_MAX_VALUE_BYTES, item, item, batch, _FACT_LIMIT + 1),
     ).fetchall()
     facts: list[EvidenceFact] = []
