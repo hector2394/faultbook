@@ -19,12 +19,12 @@ def blind_snapshots(db: sqlite3.Connection) -> dict[int, BlindSnapshot]:
         JOIN review_events e ON e.id=label.value
         JOIN items i ON i.id=e.item_id JOIN input_groups g ON g.id=i.group_id
         WHERE r.revealed IS NOT NULL AND g.split='development' AND NOT g.retired
-        ORDER BY r.revealed,r.run,r.item
     """):
-        if group not in snapshots:
-            saved = _SNAPSHOT.validate_json(raw)
-            # Early local runs kept only the active label IDs.
-            if isinstance(saved, list):
-                saved = BlindSnapshot(version=max(saved), labels=saved)
+        saved = _SNAPSHOT.validate_json(raw)
+        # Early local runs kept only the active label IDs.
+        if isinstance(saved, list):
+            saved = BlindSnapshot(version=max(saved), labels=saved)
+        # Linked inputs can have distinct first reveals within the same second.
+        if group not in snapshots or saved.version < snapshots[group].version:
             snapshots[group] = saved
     return snapshots

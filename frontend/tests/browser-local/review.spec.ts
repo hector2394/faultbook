@@ -276,12 +276,29 @@ test('changing metres to meters keeps the first run intact after reload', async 
     }
   }
   await page.getByRole('button', { name: 'Judges' }).click()
+  let starts = 0
+  await page.route('**/api/judges', async (route) => {
+    if (route.request().postDataJSON().kind === 'run' && ++starts === 1) {
+      const accepted = await route.fetch({ maxRedirects: 0 })
+      expect(accepted.ok()).toBe(true)
+      return route.abort()
+    }
+    return route.continue()
+  })
   async function check(text: string, reason: string) {
     await page.getByLabel('Required text', { exact: true }).fill(text)
     await page.getByLabel('Reason for this revision').fill(reason)
     await page.getByText('Save draft').click()
     await page.getByText('Freeze revision').click()
-    await page.getByRole('button', { name: 'Run on 3 development traces' }).click()
+    const run = page.getByRole('button', { name: 'Run on 3 development traces' })
+    await run.click()
+    if (text === 'metres') {
+      await expect(page.getByRole('alert')).toContainText('Run status unknown')
+      await expect(run).toBeDisabled()
+      await page.getByRole('button', { name: 'Retry loading judges' }).click()
+      await expect(page.getByText('Run 1 · Judge #1 · complete · 3/3')).toBeVisible()
+      expect(starts).toBe(1)
+    }
     const reveal = page.getByRole('button', { name: 'Reveal result' })
     for (let remaining = 3; remaining > 0; remaining--) {
       await expect(reveal).toHaveCount(remaining)

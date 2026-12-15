@@ -515,3 +515,26 @@ def test_mapping_approval_is_specific_to_source_and_selected_paths(tmp_path: Pat
         )
         assert ui.post(JUDGES, json={**preview, "approvals": [answer]}).status_code == 409
         assert ui.post(JUDGES, json={**preview, "approvals": approvals(ui)}).json()["preview"]
+
+
+def test_linked_inputs_use_earliest_review_version_for_same_second_reveals(tmp_path: Path) -> None:
+    from faultbook.ingest.policy import share_policy
+
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        items = setup(ui, ROW, {**ROW, "run": 2, "input": "Other reading"})
+        run(ui)
+        with project.ui_database.read_connection() as db:
+            keys = [
+                row[0] for row in db.execute("SELECT key FROM ui_item_keys ORDER BY item_id DESC")
+            ]
+        by_key = {item["id"]: item for item in items}
+        for key in keys:
+            decide(ui, by_key[key])
+            reveal(ui, key)
+        with project.ui_database.transaction() as db:
+            db.execute("UPDATE judge_results SET revealed=CURRENT_TIMESTAMP")
+            share_policy(db, {row[0] for row in db.execute("SELECT group_id FROM items")})
+    with client(Project("trial", home=tmp_path)) as ui:
+        history = ui.post(URL, json=OPEN).raise_for_status().json()["history"]
+        assert [label["informed"] for label in history] == [False, False, True, True]

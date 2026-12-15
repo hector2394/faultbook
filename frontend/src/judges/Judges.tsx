@@ -71,7 +71,7 @@ function Editor({
   setDirty,
 }: Props & { mode: Mode }) {
   const [data, setData] = useState<Data>()
-  const [retry, setRetry] = useState(0)
+  const [runUnknown, setRunUnknown] = useState(false)
   const [approved, setApproved] = useState<string[]>()
   const [draft, setDraft] = useState<Settings>()
   const [reason, setReason] = useState('')
@@ -100,16 +100,18 @@ function Editor({
         })
         if (!live) return
         setData(next)
+        setRunUnknown(false)
       } catch (error) {
         if (live) setError(problem(error))
       }
     }
-    if (!data || running) timer = window.setTimeout(read, running ? 500 : 0)
+    if (!error && (!data || running || runUnknown))
+      timer = window.setTimeout(read, running ? 500 : 0)
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [api, mode.id, mode.revision, data, running, retry])
+  }, [api, mode.id, mode.revision, data, running, runUnknown, error])
   function discard() {
     setDraft(undefined)
     setApproved(undefined)
@@ -134,7 +136,12 @@ function Editor({
       if (action.kind === 'save') discard()
       setData(next)
     } catch (error) {
-      setError(problem(error))
+      if (action.kind === 'run' && !(error instanceof LocalApiError)) {
+        setRunUnknown(true)
+        setError('Run status unknown. Refresh to see whether the run started.')
+      } else {
+        setError(problem(error))
+      }
     } finally {
       setBusy(false)
     }
@@ -142,15 +149,8 @@ function Editor({
   const warning = error && (
     <div role="alert" className="text-danger">
       <p>{error}</p>
-      {(!data || running) && (
-        <Button
-          onClick={() => {
-            setError('')
-            setRetry((n) => n + 1)
-          }}
-        >
-          Retry loading judges
-        </Button>
+      {(!data || running || runUnknown) && (
+        <Button onClick={() => setError('')}>Retry loading judges</Button>
       )}
     </div>
   )
@@ -162,7 +162,7 @@ function Editor({
     )
   )
     return <p role="alert">Development evidence changed. Reload to review the latest traces.</p>
-  const locked = busy || !!running
+  const locked = busy || !!running || runUnknown
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <section className="min-w-0 space-y-4">
