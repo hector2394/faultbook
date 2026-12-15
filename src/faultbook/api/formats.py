@@ -5,7 +5,7 @@ from pathlib import Path
 from faultbook.api.models import ImportFormat
 from faultbook.ingest import records
 from faultbook.ingest.evidence import validate
-from faultbook.ingest.jsonl.diagnostics import MappingIssue
+from faultbook.ingest.jsonl.diagnostics import IdentityKeys, MappingIssue
 from faultbook.ingest.jsonl.reader import (
     JsonlError,
     file_reader,
@@ -33,6 +33,7 @@ class Scan:
     errors: dict[str, int]
     reuse_unavailable: MappingReuseReason | None = None
     issues: tuple[MappingIssue, ...] = ()
+    identities: tuple[IdentityKeys, ...] = ()
 
 
 def scan_upload(path: Path, batch: Batch) -> Scan:
@@ -53,7 +54,7 @@ def scan_jsonl(path: Path, batch: Batch) -> Scan:
         if batch.mapping is not None and not counts and batch.split == "development"
         else None
     )
-    return Scan(batch, "jsonl", report.rows, counts, restriction, issues)
+    return Scan(batch, "jsonl", report.rows, counts, restriction, issues, tuple(report.identities))
 
 
 def check_saved_mapping(path: Path, batch: Batch, saved: SourceMapping) -> SavedMapping:

@@ -2,6 +2,7 @@ import json
 import re
 import sqlite3
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
@@ -9,6 +10,7 @@ from faultbook.ingest.errors import ImportConflict
 from faultbook.ingest.jsonl import ADAPTER
 from faultbook.ingest.jsonl.mapping import FieldMapping, load_mapping
 from faultbook.ingest.records import Batch, Json, canonical
+from faultbook.ingest.ui_reservations import file_allowed, mapping_allowed
 
 type MappingReuseReason = Literal[
     "mapping_too_large", "template_shape_incomplete", "mapping_not_displayable"
@@ -31,21 +33,27 @@ class SourceMapping:
     revision: str
     version: int
     mapping: FieldMapping
+    reservation_state: tuple[int, int]
 
 
 @dataclass(frozen=True)
 class MappingCheck:
     revision: str | None
     reused: bool = False
+    reservation_state: tuple[int, int] | None = None
 
 
 class SavedMappingStale(ImportConflict):
     """The staged file is not paired with the current source mapping."""
 
 
-def lookup(db: sqlite3.Connection, source: str) -> SourceMapping | None:
+def lookup(
+    db: sqlite3.Connection, batch: Batch, path: Path, previous: MappingCheck | None = None
+) -> SourceMapping | None:
+    source = batch.source
     row = db.execute(
-        """SELECT m.revision,m.version,b.mapping,b.mapping_fingerprint FROM ui_source_mappings m
+        """SELECT m.revision,m.version,b.mapping,b.mapping_fingerprint,b.file_fingerprint
+           FROM ui_source_mappings m
            JOIN batches b ON b.id=m.batch_id AND b.source=m.source
            WHERE m.source=? AND b.adapter=? AND b.line_delimited=1 AND b.split='development'
              AND length(CAST(b.mapping AS BLOB))<=?""",
@@ -53,7 +61,9 @@ def lookup(db: sqlite3.Connection, source: str) -> SourceMapping | None:
     ).fetchone()
     if row is None:
         return None
-    revision, version, encoded, stored = row
+    revision, version, encoded, stored, digest = row
+    if not file_allowed(db, digest) or not file_allowed(db, batch.file_fingerprint):
+        return None
     if (
         type(revision) is not str
         or not re.fullmatch(r"[a-f0-9]{32}", revision)
@@ -72,7 +82,15 @@ def lookup(db: sqlite3.Connection, source: str) -> SourceMapping | None:
         return None
     if Batch(source, ADAPTER, mapping.to_dict()).mapping_fingerprint != stored:
         return None
-    return SourceMapping(revision, version, mapping)
+    # Only new imports or stricter reservations can change the staged rows' eligibility.
+    state = db.execute(
+        """SELECT coalesce((SELECT max(id) FROM batches),0),coalesce(max(id),0)
+           FROM group_events WHERE kind IN ('test','audit')"""
+    ).fetchone()
+    checked = previous and previous.revision == revision and previous.reservation_state == state
+    if not checked and not mapping_allowed(db, path, source, mapping):
+        return None
+    return SourceMapping(revision, version, mapping, state)
 
 
 def metadata_restriction(mapping: Json) -> MappingReuseReason | None:
@@ -97,11 +115,11 @@ def revision(db: sqlite3.Connection, source: str) -> str | None:
     return row[0] if row is not None else None
 
 
-def require(db: sqlite3.Connection, batch: Batch, check: MappingCheck) -> None:
+def require(db: sqlite3.Connection, batch: Batch, path: Path, check: MappingCheck) -> None:
     if revision(db, batch.source) != check.revision:
         raise SavedMappingStale
     if check.reused:
-        current = lookup(db, batch.source)
+        current = lookup(db, batch, path, check)
         if current is None or current.mapping.to_dict() != batch.mapping:
             raise SavedMappingStale
 
@@ -114,12 +132,16 @@ def save(db: sqlite3.Connection, batch: Batch, *, replay: bool) -> None:
     ).fetchone()
     if row is None:
         raise ValueError("Missing saved source mapping batch")
+    prior = db.execute(
+        """SELECT b.file_fingerprint,b.mapping_fingerprint FROM ui_source_mappings m
+           JOIN batches b ON b.id=m.batch_id WHERE m.source=?""",
+        (batch.source,),
+    ).fetchone()
+    if prior and file_allowed(db, prior[0]) and (replay or prior[1] == batch.mapping_fingerprint):
+        return
     db.execute(
         """INSERT INTO ui_source_mappings(source,batch_id,revision,version) VALUES (?,?,?,1)
            ON CONFLICT(source) DO UPDATE SET batch_id=excluded.batch_id,revision=excluded.revision,
-             version=ui_source_mappings.version+1
-           WHERE NOT ? AND (
-             SELECT mapping_fingerprint FROM batches WHERE id=ui_source_mappings.batch_id
-           )<>?""",
-        (batch.source, row[0], uuid4().hex, replay, batch.mapping_fingerprint),
+             version=ui_source_mappings.version+1""",
+        (batch.source, row[0], uuid4().hex),
     )
