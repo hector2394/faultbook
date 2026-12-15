@@ -373,3 +373,26 @@ def test_judge_counts_recorded_errors_without_passing_tool_content(tmp_path: Pat
         decide(ui, item)
         run(ui, settings)
         assert reveal(ui, item["id"])["result"]["status"] == "Fail"
+
+
+def test_tool_errors_use_full_spans_and_require_outcome(tmp_path: Path) -> None:
+    from tests.api.test_judges import DEFINE, decide, reveal, run
+
+    settings = {
+        "instructions": "Count errors",
+        "fields": ["tool_errors"],
+        "rule": {"check": "tool_errors", "allowed": 0},
+    }
+    for name in ("long", "unknown"):
+        spans = [_span(i, "execute_tool reading", [], failed=i == 33) for i in range(1, 34)]
+        if name == "unknown":
+            spans = spans[:1]
+            spans[0].pop("status")
+        with client(Project(name, home=tmp_path)) as ui:
+            _import_spans(ui, spans)
+            (item,) = ui.post(URL, json=OPEN).json()["items"]
+            ui.post(URL, json=DEFINE).raise_for_status()
+            decide(ui, item)
+            run(ui, settings)
+            result = reveal(ui, item["id"])["result"]
+            assert result["status"] == ("Fail" if name == "long" else "Missing evidence")

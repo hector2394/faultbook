@@ -24,8 +24,20 @@ def setup(ui: TestClient, *rows: dict[str, Any]) -> list[dict[str, Any]]:
     return ui.post(URL, json=DEFINE).raise_for_status().json()["items"]
 
 
+def approvals(ui: TestClient, settings: dict[str, Any] = SETTINGS) -> list[str]:
+    return [
+        s["token"]
+        for s in ui.post(JUDGES, json=INSPECT).json()["sources"]
+        if s["field"] in settings["fields"]
+    ]
+
+
 def run(ui: TestClient, settings: dict[str, Any] = SETTINGS) -> dict[str, Any]:
-    saved = ui.post(JUDGES, json={**SAVE, "settings": settings}).raise_for_status().json()
+    saved = (
+        ui.post(JUDGES, json={**SAVE, "settings": settings, "approvals": approvals(ui, settings)})
+        .raise_for_status()
+        .json()
+    )
     action = {**MODE, "candidate": 1, "batch": saved["batch"]}
     assert ui.post(JUDGES, json={**action, "kind": "run"}).status_code == 409
     ui.post(JUDGES, json={**action, "kind": "freeze"}).raise_for_status()
@@ -88,11 +100,13 @@ def test_preview_is_exact_literal_and_private(
             "execution": item["id"],
             "revision": 1,
         }
+        preview["approvals"] = approvals(ui)
         response = ui.post(JUDGES, json=preview)
         assert "private note" not in response.text and "Reference" not in response.text
         assert "Question" not in response.text and "Present" not in response.text
         payload = response.json()["preview"]
-        assert payload["instructions"] == "Look for units in " + text
+        assert payload == {"rule": RULE, "evidence": {"answer": text}}
+        assert response.json()["instructions"] == "Look for units in " + text
         assert payload["evidence"] == {"answer": text}
         run(ui)
         assert [p.model_dump() for p in seen] == [payload]
@@ -127,8 +141,13 @@ def test_reruns_require_blind_decisions_and_keep_results(tmp_path: Path) -> None
         )
         decide(ui, two)
         assert {reveal(ui, t["id"])["result"]["status"] for t in (one, two)} == {"Pass", "Fail"}
-        assert ui.post(JUDGES, json=SAVE).status_code == 409
-        edit = {**SAVE, "previous": 1, "settings": {**SETTINGS, "rule": {**RULE, "text": "m"}}}
+        assert ui.post(JUDGES, json={**SAVE, "approvals": approvals(ui)}).status_code == 409
+        edit = {
+            **SAVE,
+            "approvals": approvals(ui),
+            "previous": 1,
+            "settings": {**SETTINGS, "rule": {**RULE, "text": "m"}},
+        }
         ui.post(JUDGES, json=edit).raise_for_status()
     with client(Project("trial", home=tmp_path)) as ui:
         state = ui.post(JUDGES, json=INSPECT).json()
@@ -185,7 +204,7 @@ def test_missing_and_exceptions_are_not_verdicts(
 def test_rename_and_stale_rubric_or_evidence(tmp_path: Path) -> None:
     with client(Project("trial", home=tmp_path)) as ui:
         setup(ui, ROW)
-        state = ui.post(JUDGES, json=SAVE).json()
+        state = ui.post(JUDGES, json={**SAVE, "approvals": approvals(ui)}).json()
         action = {**MODE, "candidate": 1, "batch": state["batch"]}
         ui.post(JUDGES, json={**action, "kind": "freeze"}).raise_for_status()
         ui.post(
@@ -444,3 +463,55 @@ def test_undone_label_before_first_reveal_is_still_blind(tmp_path: Path) -> None
         run(ui)
         reveal(ui, item["id"])
         assert not any(label["informed"] for label in ui.post(URL, json=OPEN).json()["history"])
+
+
+def test_mapping_approval_is_specific_to_source_and_selected_paths(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        (item,) = setup(ui, ROW)
+        preview = {
+            **MODE,
+            "kind": "preview",
+            "settings": SETTINGS,
+            "execution": item["id"],
+            "revision": 1,
+        }
+        for action in (preview, SAVE):
+            assert ui.post(JUDGES, json=action).status_code == 409
+        (answer,) = approvals(ui)
+        assert ui.post(JUDGES, json={**preview, "approvals": [answer]}).json()["preview"]
+        assert (
+            ui.post(
+                JUDGES,
+                json={
+                    **SAVE,
+                    "settings": {**SETTINGS, "fields": ["input", "answer"]},
+                    "approvals": [answer],
+                },
+            ).status_code
+            == 409
+        )
+        state = ui.post(JUDGES, json={**SAVE, "approvals": [answer]}).raise_for_status().json()
+        transition = {**MODE, "candidate": 1, "batch": state["batch"]}
+        ui.post(JUDGES, json={**transition, "kind": "freeze"}).raise_for_status()
+        row = {**ROW, "run": 3, "input": "New", "reading": "3 metres"}
+        job = ui.post(
+            "/api/imports",
+            json={
+                "source": "alternate",
+                "template": row,
+                "mapping": {**MAPPING, "response": "/reading"},
+            },
+        )
+        route = "/api/imports/" + job.json()["id"]
+        assert put(ui, route, row).json()["status"] == "ready"
+        ui.post(route + "/confirm").raise_for_status()
+        current = ui.post(JUDGES, json=INSPECT).json()
+        assert current["candidates"][0]["stale"]
+        assert (
+            ui.post(
+                JUDGES, json={**transition, "kind": "run", "batch": current["batch"]}
+            ).status_code
+            == 409
+        )
+        assert ui.post(JUDGES, json={**preview, "approvals": [answer]}).status_code == 409
+        assert ui.post(JUDGES, json={**preview, "approvals": approvals(ui)}).json()["preview"]

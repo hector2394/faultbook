@@ -535,6 +535,8 @@ export interface components {
             candidates: components["schemas"]["Candidate"][];
             /** Eligible */
             eligible: string[];
+            /** Instructions */
+            instructions: string | null;
             /** Items */
             items: components["schemas"]["ReviewItem"][];
             /** Missing */
@@ -542,6 +544,8 @@ export interface components {
             preview: components["schemas"]["Payload"] | null;
             /** Runs */
             runs: components["schemas"]["Run"][];
+            /** Sources */
+            sources: components["schemas"]["SourceField"][];
         };
         /** Label */
         Label: {
@@ -686,9 +690,8 @@ export interface components {
         /** Payload */
         Payload: {
             evidence: components["schemas"]["Evidence"];
-            /** Instructions */
-            instructions: string;
-            judge: components["schemas"]["Snapshot"];
+            /** Rule */
+            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"];
         };
         /** Prediction */
         Prediction: {
@@ -706,6 +709,8 @@ export interface components {
         };
         /** PreviewJudge */
         PreviewJudge: {
+            /** Approvals */
+            approvals?: string[];
             /** Execution */
             execution: string;
             /**
@@ -920,6 +925,8 @@ export interface components {
         };
         /** SaveJudge */
         SaveJudge: {
+            /** Approvals */
+            approvals?: string[];
             /**
              * Kind
              * @constant
@@ -956,12 +963,28 @@ export interface components {
         };
         /** Snapshot */
         Snapshot: {
+            /** Approvals */
+            approvals?: string[];
             /** Check Version */
             check_version: number;
             criteria: components["schemas"]["Criteria"];
             /** Output */
             output: string;
             settings: components["schemas"]["Settings"];
+        };
+        /** SourceField */
+        SourceField: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "input" | "answer";
+            /** Path */
+            path: string;
+            /** Source */
+            source: string;
+            /** Token */
+            token: string;
         };
         SourceText: string;
         /** @enum {string} */

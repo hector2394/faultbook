@@ -71,6 +71,8 @@ function Editor({
   setDirty,
 }: Props & { mode: Mode }) {
   const [data, setData] = useState<Data>()
+  const [retry, setRetry] = useState(0)
+  const [approved, setApproved] = useState<string[]>()
   const [draft, setDraft] = useState<Settings>()
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
@@ -78,6 +80,11 @@ function Editor({
   const [preview, setPreview] = useState('')
   const latest = data?.candidates.at(-1)
   const settings = draft ?? latest?.snapshot.settings ?? initial
+  const sources = data?.sources.filter((s) => settings.fields.includes(s.field)) ?? []
+  const approvals = sources.map((s) => s.token)
+  const authorized =
+    !sources.length ||
+    JSON.stringify(approved ?? latest?.snapshot.approvals) === JSON.stringify(approvals)
   const items = state.items.filter((t) => data?.eligible.includes(t.id))
   const item = items.find((t) => t.id === selected) ?? items[0]
   const running = data?.runs.some((run) => run.status === 'running')
@@ -102,9 +109,10 @@ function Editor({
       live = false
       clearTimeout(timer)
     }
-  }, [api, mode.id, mode.revision, data, running])
+  }, [api, mode.id, mode.revision, data, running, retry])
   function discard() {
     setDraft(undefined)
+    setApproved(undefined)
     setReason('')
     setDirty(false)
     setError('')
@@ -131,7 +139,22 @@ function Editor({
       setBusy(false)
     }
   }
-  if (!data) return <p role={error ? 'alert' : 'status'}>{error || 'Opening judges…'}</p>
+  const warning = error && (
+    <div role="alert" className="text-danger">
+      <p>{error}</p>
+      {(!data || running) && (
+        <Button
+          onClick={() => {
+            setError('')
+            setRetry((n) => n + 1)
+          }}
+        >
+          Retry loading judges
+        </Button>
+      )}
+    </div>
+  )
+  if (!data) return warning || <p role="status">Opening judges…</p>
   if (
     data.items.length !== state.items.length ||
     data.items.some(
@@ -160,12 +183,35 @@ function Editor({
             <Configuration
               value={settings}
               change={(next) => {
+                if (next.fields !== settings.fields) setApproved([])
                 setDraft(next)
                 setDirty(true)
                 setPreview('')
                 setError('')
               }}
             />
+            {sources.length > 0 && (
+              <div className="space-y-2">
+                <h3>JSONL sources and paths</h3>
+                {sources.map((s) => (
+                  <p key={s.token} className="font-mono text-sm whitespace-pre-wrap">
+                    {s.source} · {s.field} · {s.path} · {s.token.slice(0, 8)}
+                  </p>
+                ))}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={authorized}
+                    onChange={(event) => {
+                      setApproved(event.target.checked ? approvals : [])
+                      setDirty(true)
+                      setPreview('')
+                    }}
+                  />{' '}
+                  Approve selected JSONL fields
+                </label>
+              </div>
+            )}
             <label className="block">
               Reason for this revision
               <input
@@ -183,9 +229,9 @@ function Editor({
             )}
             <div className="flex flex-wrap gap-2">
               <Button
-                disabled={!reason.trim()}
+                disabled={!reason.trim() || !authorized}
                 onClick={() =>
-                  submit({ kind: 'save', reason, settings, previous: latest?.id ?? 0 })
+                  submit({ kind: 'save', approvals, reason, settings, previous: latest?.id ?? 0 })
                 }
               >
                 Save draft
@@ -216,11 +262,7 @@ function Editor({
               )}
             </div>
           </fieldset>
-          {error && (
-            <p role="alert" className="text-danger">
-              {error}
-            </p>
-          )}
+          {warning}
         </div>
         <History
           data={data}
@@ -271,13 +313,25 @@ function Editor({
               </select>
               <Button
                 variant="outline"
-                disabled={locked}
+                disabled={locked || !authorized}
                 onClick={() =>
-                  submit({ kind: 'preview', settings, execution: item.id, revision: item.revision })
+                  submit({
+                    kind: 'preview',
+                    approvals,
+                    settings,
+                    execution: item.id,
+                    revision: item.revision,
+                  })
                 }
               >
                 Preview exact payload
               </Button>
+              {preview && data.instructions && (
+                <div className="whitespace-pre-wrap">
+                  <h3>Rendered instructions · for review only</h3>
+                  <p>{data.instructions}</p>
+                </div>
+              )}
               {preview && (
                 <pre className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap">
                   {preview}

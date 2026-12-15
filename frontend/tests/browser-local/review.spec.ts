@@ -181,17 +181,40 @@ test('freeze a local judge, finish blind review and revisit the original result'
   await expect(page.getByText('Meter reading', { exact: true })).toBeVisible()
   await createMode(page)
   const judges = page.getByRole('button', { name: 'Judges', exact: true })
+  let interrupt = true
+  let starts = 0
+  await page.route('**/api/judges', async (route) => {
+    const { kind } = route.request().postDataJSON()
+    if (kind === 'run') {
+      starts++
+      interrupt = true
+    }
+    if (kind === 'inspect' && interrupt) {
+      interrupt = false
+      return route.abort()
+    }
+    return route.continue()
+  })
   await judges.click()
+  await page.getByRole('button', { name: 'Retry loading judges' }).click()
   await expect(page.getByText('Pass · 8 m')).toBeVisible()
   await page.getByLabel('Required text', { exact: true }).fill('MWh')
   await page.getByRole('textbox', { name: 'Instructions', exact: true }).fill('Inspect {answer}')
+  await expect(page.getByText('Preview exact payload')).toBeDisabled()
+  await expect(page.getByText(/answer · \/result/)).toBeVisible()
+  await page.getByLabel('Approve selected JSONL fields').check()
   await page.getByText('Preview exact payload').click()
-  await expect(page.locator('pre').first()).toContainText('Inspect 8 {input}')
+  await expect(page.getByText('Inspect 8 {input}', { exact: true })).toBeVisible()
+  await expect(page.locator('pre').first()).toContainText('"answer": "8 {input}"')
+  await expect(page.locator('pre').first()).not.toContainText('Inspect')
   await page.getByLabel('Reason for this revision').fill('Require the meter unit')
   await page.getByText('Save draft').click()
   await page.getByText('Freeze revision').click()
   await page.reload()
   await page.getByRole('button', { name: /Run on 1 development/ }).click()
+  await page.getByRole('button', { name: 'Retry loading judges' }).click()
+  await expect(page.getByText('Run 1 · Judge #1 · complete · 1/1')).toBeVisible()
+  expect(starts).toBe(1)
   await expect(page.getByText(/Hidden · 2 blind/)).toBeVisible()
   await expect(page.getByText(/Required text absent/)).toHaveCount(0)
   await page.getByRole('button', { name: 'Outcome', exact: true }).click()
@@ -266,9 +289,11 @@ test('changing metres to meters keeps the first run intact after reload', async 
     }
     await expect(reveal).toHaveCount(0)
   }
+  await page.getByLabel('Approve selected JSONL fields').check()
   await check('metres', 'Require the unit')
   const first = page.getByRole('article').filter({ hasText: 'Run 1 · Judge #1' })
   await expect(first).toContainText('1 passed · 1 failed · 1 missing · 0 errors')
+  await expect(first).toContainText('Unsuccessful checks · 1')
   const original = await first.innerText()
   await check('meters', 'Test American spelling')
   await page.reload()

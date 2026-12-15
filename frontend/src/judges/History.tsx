@@ -16,6 +16,7 @@ export function Changes({
     ...s.criteria,
     ...s.settings,
     check_version: s.check_version,
+    approvals: s.approvals?.map((token) => token.slice(0, 8)),
     decision: s.criteria.rule,
   })
   const a = flatten(before)
@@ -81,6 +82,9 @@ export function History({
             <p className="text-sm text-secondary">
               Revealed · {count('Pass')} passed · {count('Fail')} failed ·{' '}
               {count('Missing evidence')} missing · {count('Check error')} errors
+            </p>
+            <p className="text-sm">
+              Unsuccessful checks · {count('Missing evidence') + count('Check error')}
             </p>
             {run.predictions.length < run.total && <p>Some traces are no longer available.</p>}
             {run.predictions.map((p) => {

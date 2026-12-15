@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from faultbook.api.models import ToolFlag, TraceEvidence, TraceSpan, TraceValue, value_kind
 from faultbook.api.trace_selections import (
@@ -9,7 +9,7 @@ from faultbook.api.trace_selections import (
 )
 from faultbook.ingest.otlp.adapter import summarize_stored
 from faultbook.ingest.otlp.genai import MODEL_FIELDS, TOOL_FIELDS, Operation
-from faultbook.ingest.otlp.summary import SpanEvidence
+from faultbook.ingest.otlp.summary import SpanEvidence, TraceSummary
 from faultbook.ingest.otlp.values import Fields
 from faultbook.ingest.project import Item
 from faultbook.ingest.records import Json, canonical
@@ -84,14 +84,16 @@ class _Projection:
         ]
 
 
-def trace_of(item: Item) -> tuple[TraceEvidence | None, bool | None]:
+def resolved_trace(
+    item: Item,
+) -> tuple[TraceSummary | None, list[tuple[SpanEvidence, Fields]], bool | None]:
     raw: Iterable[tuple[tuple[Json, ...], Json]] = ((fact.field, fact.value) for fact in item.facts)
     try:
         trace = summarize_stored(raw, source=item.source)
     except (ValueError, RecursionError, OverflowError):
-        return None, None
+        return None, [], None
     if not trace.spans and not trace.unlinked_logs:
-        return None, False
+        return None, [], False
     selected = trace_choices(item.resolutions)
     projected: list[tuple[SpanEvidence, Fields]] = [(span, {}) for span in trace.spans]
     if selected:
@@ -100,9 +102,18 @@ def trace_of(item: Item) -> tuple[TraceEvidence | None, bool | None]:
         ]
         if any("startTimeUnixNano" in reviewed for _, reviewed in projected):
             projected.sort(key=lambda pair: pair[0].sort_key())
+    if selected:
+        trace = replace(trace, elapsed_ns=elapsed(span for span, _ in projected))
     withheld = any(withheld_step_decision(fact.field) for fact, _reason in item.resolutions)
-    conflicting = withheld or any(span.conflicts for span, _ in projected)
-    trace_elapsed = elapsed(span for span, _ in projected) if selected else trace.elapsed_ns
+    return trace, projected, withheld or any(span.conflicts for span, _ in projected)
+
+
+def trace_of(item: Item) -> tuple[TraceEvidence | None, bool | None]:
+    trace, projected, conflicting = resolved_trace(item)
+    if trace is None:
+        return None, conflicting
+    withheld = any(withheld_step_decision(fact.field) for fact, _reason in item.resolutions)
+    trace_elapsed = trace.elapsed_ns
     view = _Projection(
         truncated=withheld
         or len(trace.spans) > _MAX_SPANS

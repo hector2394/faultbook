@@ -1,5 +1,7 @@
 from typing import Literal
 
+from pydantic import Field
+
 from faultbook.judges.checks import Payload, Result, Settings, Snapshot, Strict
 from faultbook.review.models import ReviewItem, Text
 
@@ -14,6 +16,7 @@ class Inspect(SelectJudge):
 
 
 class Edit(SelectJudge):
+    approvals: list[str] = Field(default_factory=list)
     settings: Settings
 
 
@@ -71,7 +74,16 @@ class Run(Strict):
     predictions: list[Prediction]
 
 
+class SourceField(Strict):
+    source: str
+    field: Literal["input", "answer"]
+    path: str
+    token: str
+
+
 class JudgeState(Strict):
+    sources: list[SourceField]
+    instructions: str | None
     candidates: list[Candidate]
     runs: list[Run]
     batch: str

@@ -30,10 +30,13 @@ class ToolErrors(Strict):
     allowed: int = Field(ge=0, le=31)
 
 
+Rule = Annotated[Contains | Length | ToolErrors, Field(discriminator="check")]
+
+
 class Settings(Strict):
     instructions: Text
     fields: list[EvidenceField] = Field(min_length=1, max_length=3)
-    rule: Annotated[Contains | Length | ToolErrors, Field(discriminator="check")]
+    rule: Rule
 
     @model_validator(mode="after")
     def validate_fields(self) -> Self:
@@ -67,6 +70,7 @@ class Criteria(Strict):
 
 
 class Snapshot(Strict):
+    approvals: list[str] = Field(default_factory=list)
     criteria: Criteria
     settings: Settings
     check_version: int
@@ -74,9 +78,8 @@ class Snapshot(Strict):
 
 
 class Payload(Strict):
-    judge: Snapshot
+    rule: Rule
     evidence: Evidence
-    instructions: str
 
 
 class Result(Strict):
@@ -84,15 +87,14 @@ class Result(Strict):
     reason: Text
 
 
-def render(snapshot: Snapshot, evidence: Evidence) -> Payload:
-    instructions = _PLACEHOLDER.sub(
-        lambda match: str(evidence[cast(EvidenceField, match[1])]), snapshot.settings.instructions
+def render(settings: Settings, evidence: Evidence) -> str:
+    return _PLACEHOLDER.sub(
+        lambda match: str(evidence[cast(EvidenceField, match[1])]), settings.instructions
     )
-    return Payload(judge=snapshot, evidence=evidence, instructions=instructions)
 
 
 def evaluate(payload: Payload) -> Result:
-    rule = payload.judge.settings.rule
+    rule = payload.rule
     evidence = payload.evidence
     if isinstance(rule, ToolErrors):
         count = int(evidence["tool_errors"])
