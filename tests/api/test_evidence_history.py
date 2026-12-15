@@ -658,3 +658,40 @@ def test_ordered_evidence_history_and_independent_choices(tmp_path: Path) -> Non
         detail = ui.get(path).json()
         assert detail["outcome"]["text"] == "Earlier" and not detail["conflicting"]
         assert [p["value"]["text"] for p in detail["evidence"]] == ["Restart", *parts[1:]]
+
+
+@mark.parametrize("hidden", ["result", "steps", "metadata"])
+def test_a_hidden_field_does_not_block_independent_choices(tmp_path: Path, hidden: str) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        for index in range(2):
+            large = "z" * 4097 if index else "first"
+            answer = large if hidden == "result" else f"answer {index}"
+            step = large if hidden == "steps" else f"step {index}" if hidden == "result" else "same"
+            row = {
+                **ROW,
+                "result": answer,
+                "steps": [step],
+                "private": f"internal {index}" if hidden == "metadata" else "same",
+            }
+            request = {
+                "source": "synthetic",
+                "template": row,
+                "mapping": {**MAPPING, "evidence": "/steps", "metadata": ["/private"]},
+            }
+            draft = "/api/imports/" + ui.post("/api/imports", json=request).json()["id"]
+            assert put(ui, draft, row).json()["status"] == "ready"
+            assert ui.post(draft + "/confirm").json()["status"] == "complete"
+        (item,) = ui.get("/api/items").json()["items"]
+        route = "/api/items/" + item["id"]
+        label, value = (
+            ("Evidence /steps/0", "step 1")
+            if hidden == "result"
+            else ("Actual response", "answer 1")
+        )
+        panel = ui.get(route + "/review").json()
+        assert "internal" not in str(panel)
+        assert panel["truncated"] and panel["snapshot"]
+        assert [c["label"] for c in panel["conflicts"]] == [label]
+        _choose(ui, route, label, value)
+        assert ui.get(route).json()["conflicting"]
+        assert ui.get(route + "/review").json()["snapshot"] is None

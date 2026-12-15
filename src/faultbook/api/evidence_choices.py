@@ -24,6 +24,7 @@ from faultbook.api.evidence_models import (
     ReviewRun,
 )
 from faultbook.api.evidence_projection import label_for, observed_value, safe_text, step_id_for
+from faultbook.api.models import EvidenceValue
 from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.evidence import Fact
 from faultbook.ingest.ui_evidence import EvidenceUnavailable, visible_item, withheld_step_decision
@@ -89,9 +90,8 @@ class ReviewChoices:
         member: ReviewMember,
         fact: Fact,
         group: list[ReviewMember],
+        value: EvidenceValue,
     ) -> EvidenceChoice:
-        value = observed_value(fact.field, fact.value)
-        self.truncated |= value.truncated or len(fact.batches) > _MAX_SOURCE_LINKS
         sources: list[EvidenceSource] = []
         for batch in fact.batches[:_MAX_SOURCE_LINKS]:
             source = source_for_batch(self.db, member.item.id, batch)
@@ -112,7 +112,7 @@ class ReviewChoices:
             key = fact.key
             if key[0] not in fields or key not in self.current.effective:
                 continue
-            if withheld_step_decision(fact.field):
+            if fact.field[0] == "metadata" or withheld_step_decision(fact.field):
                 withheld.add(key[0])
             elif label_for(fact.field):
                 visible.setdefault(key[0], []).append(fact)
@@ -128,9 +128,18 @@ class ReviewChoices:
         for facts in visible.values():
             label = label_for(facts[0].field)
             assert label is not None
-            options = [self._option("field", self.current, fact, [self.current]) for fact in facts]
-            if len({(o.value.text, o.value.kind) for o in options}) != len(options):
-                self.truncated = True
+            values = [observed_value(f.field, f.value) for f in facts]
+            if (
+                any(value.truncated for value in values)
+                or any(len(f.batches) > _MAX_SOURCE_LINKS for f in facts)
+                or len({(value.text, value.kind) for value in values}) != len(values)
+            ):
+                self.withheld = True
+                continue
+            options = [
+                self._option("field", self.current, fact, [self.current], value)
+                for fact, value in zip(facts, values, strict=True)
+            ]
             result.append(
                 FieldConflict(label=label, step_id=step_id_for(facts[0].field), options=options)
             )
@@ -142,7 +151,7 @@ class ReviewChoices:
         for other in peers:
             projected = visible_run(other)
             if not _run_usable(visible_run(self.current)) or not _run_usable(projected):
-                self.truncated = True
+                self.withheld = True
                 continue
             result.append(
                 MatchCandidate(id=self._record("match", [self.current, other]), other=projected)
@@ -164,7 +173,9 @@ class ReviewChoices:
         for member, facts in incoming:
             fact = facts[0]
             if fact.key not in included:
-                options.append(self._option("input", member, fact, group))
+                value = observed_value(fact.field, fact.value)
+                self.truncated |= value.truncated or len(fact.batches) > _MAX_SOURCE_LINKS
+                options.append(self._option("input", member, fact, group, value))
                 included.add(fact.key)
         if len(options) < 2:
             return None
