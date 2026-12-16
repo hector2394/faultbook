@@ -25,14 +25,19 @@ export function Configuration({
           value={rule.check}
           onChange={(event) => {
             const id = event.target.value
+            const nextFields: Settings['fields'] =
+              id === 'tool_errors'
+                ? ['tool_errors']
+                : rule.check === 'tool_errors'
+                  ? ['answer']
+                  : fields
+            const stalePlaceholder = [...value.instructions.matchAll(/\{(input|answer|tool_errors)\}/g)].some(
+              (match) => !nextFields.includes(match[1] as Settings['fields'][number]),
+            )
             change({
               ...value,
-              fields:
-                id === 'tool_errors'
-                  ? ['tool_errors']
-                  : rule.check === 'tool_errors'
-                    ? ['answer']
-                    : fields,
+              fields: nextFields,
+              instructions: stalePlaceholder ? initial.instructions : value.instructions,
               rule:
                 id === 'tool_errors'
                   ? { check: id, allowed: 0 }

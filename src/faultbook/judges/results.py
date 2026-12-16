@@ -28,6 +28,30 @@ def _decisions(review: ReviewState, traces: dict[str, Trace]) -> dict[int, list[
     return groups
 
 
+def _relevant_labels(
+    review: ReviewState, traces: dict[str, Trace], mode: int
+) -> tuple[dict[int, list[int]], dict[int, int]]:
+    revisions = {0: 0, **{m.id: m.revision for m in review.modes}}
+    relevant = {0, mode}
+    label_mode = {label.id: label.mode for label in review.history}
+    active = {
+        (label.execution, label.mode): label
+        for label in review.history
+        if not label.reversed
+        and label.mode in relevant
+        and label.revision == traces[label.execution].revision
+        and revisions.get(label.mode) == label.rubric
+    }
+    groups: dict[int, list[int]] = defaultdict(list)
+    for trace in traces.values():
+        for target in (0, mode):
+            label = active.get((trace.key, target))
+            groups[trace.group].append(
+                label.id if label and label.value not in ("Defer", "Unreviewed") else 0
+            )
+    return groups, label_mode
+
+
 def history(
     db: sqlite3.Connection,
     review: ReviewState,
@@ -37,6 +61,7 @@ def history(
     reveal: Reveal | None,
 ) -> list[Run]:
     decisions = _decisions(review, traces)
+    scoped, label_mode = _relevant_labels(review, traces, mode)
     snapshots = blind_snapshots(db)
     runs: list[Run] = []
     found = False
@@ -76,6 +101,13 @@ def history(
                                WHERE run=? AND item=?""",
                         (blind, run, trace.item),
                     )
+            saved = snapshots.get(trace.group)
+            saved_scoped = (
+                [label_id for label_id in saved.labels if label_mode.get(label_id) in (0, mode)]
+                if saved is not None
+                else None
+            )
+            scoped_labels = scoped[trace.group]
             predictions.append(
                 Prediction(
                     execution=key,
@@ -84,8 +116,15 @@ def history(
                     done=raw is not None,
                     stale=changed
                     or candidate in stale
-                    or (blind is not None and snapshots[trace.group].labels != labels),
-                    result=Result.model_validate_json(raw) if blind and not remaining else None,
+                    or (
+                        blind is not None
+                        and (saved_scoped is None or saved_scoped != scoped_labels)
+                    ),
+                    result=(
+                        Result.model_validate_json(raw)
+                        if blind is not None and raw is not None and not scoped_labels.count(0)
+                        else None
+                    ),
                 )
             )
         runs.append(

@@ -208,7 +208,14 @@ def test_rename_and_stale_rubric_or_evidence(tmp_path: Path) -> None:
         action = {**MODE, "candidate": 1, "batch": state["batch"]}
         ui.post(JUDGES, json={**action, "kind": "freeze"}).raise_for_status()
         ui.post(
-            URL, json={**DEFINE, "mode": 1, "version": 1, "fields": {**FIELDS, "name": "New"}}
+            URL,
+            json={
+                **DEFINE,
+                "mode": 1,
+                "version": 1,
+                "fields": {**FIELDS, "name": "New"},
+                "reason": "Rename for clarity",
+            },
         ).raise_for_status()
         assert ui.post(JUDGES, json=INSPECT).json()["candidates"] == [
             {**state["candidates"][0], "frozen": True}
@@ -217,7 +224,14 @@ def test_rename_and_stale_rubric_or_evidence(tmp_path: Path) -> None:
         assert ui.post(JUDGES, json={**action, "kind": "run"}).status_code == 409
         assert not ui.post(JUDGES, json=INSPECT).json()["eligible"]
         ui.post(
-            URL, json={**DEFINE, "mode": 1, "version": 2, "fields": {**FIELDS, "rule": "Changed"}}
+            URL,
+            json={
+                **DEFINE,
+                "mode": 1,
+                "version": 2,
+                "fields": {**FIELDS, "rule": "Changed"},
+                "reason": "Tighten rule",
+            },
         ).raise_for_status()
         assert ui.post(JUDGES, json=INSPECT).status_code == 409
         assert ui.post(JUDGES, json={**INSPECT, "rubric": 2}).json()["candidates"][0]["stale"]
@@ -457,6 +471,7 @@ def test_undone_label_before_first_reveal_is_still_blind(tmp_path: Path) -> None
                 "version": 3,
                 "value": "Absent",
                 "note": "",
+                "reason": "Reassessed before reveal",
             },
         ).raise_for_status()
         ui.post(URL, json={"kind": "undo", "version": 4, "target": 4}).raise_for_status()
@@ -538,3 +553,91 @@ def test_linked_inputs_use_earliest_review_version_for_same_second_reveals(tmp_p
     with client(Project("trial", home=tmp_path)) as ui:
         history = ui.post(URL, json=OPEN).raise_for_status().json()["history"]
         assert [label["informed"] for label in history] == [False, False, True, True]
+
+
+def test_adding_unrelated_mode_preserves_revealed_prediction(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        (item,) = setup(ui, ROW)
+        decide(ui, item)
+        run(ui)
+        revealed = reveal(ui, item["id"])
+        assert revealed["result"] is not None and not revealed["stale"]
+        review_state = ui.post(URL, json=OPEN).json()
+        added = ui.post(
+            URL,
+            json={
+                **DEFINE,
+                "mode": 0,
+                "version": review_state["version"],
+                "fields": {**FIELDS, "name": "Other mode"},
+            },
+        ).json()
+        other = added["modes"][-1]
+        # Adding an unrelated mode must not re-hide Mode 1's already-revealed verdict.
+        mid = ui.post(JUDGES, json=INSPECT).json()["runs"][0]["predictions"][0]
+        assert mid["result"] == revealed["result"]
+        assert not mid["stale"]
+        # Labeling the unrelated mode must not mark Mode 1's revealed verdict stale.
+        ui.post(
+            URL,
+            json={
+                **FAIL,
+                "execution": item["id"],
+                "revision": item["revision"],
+                "mode": other["id"],
+                "rubric": other["revision"],
+                "version": added["version"],
+                "value": "Absent",
+                "note": "",
+            },
+        ).raise_for_status()
+        after = ui.post(JUDGES, json=INSPECT).json()["runs"][0]["predictions"][0]
+        assert after["result"] == revealed["result"]
+        assert not after["stale"]
+
+
+def test_transient_database_lock_still_marks_judge_run_interrupted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+    from collections.abc import Generator
+    from contextlib import contextmanager
+
+    from faultbook.ingest.database import UiDatabase
+    from faultbook.judges import jobs
+    from faultbook.judges.checks import Snapshot
+    from faultbook.judges.evidence import development
+
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        setup(ui, ROW)
+        state = ui.post(JUDGES, json={**SAVE, "approvals": approvals(ui)}).json()
+        action = {**MODE, "candidate": 1, "batch": state["batch"]}
+        ui.post(JUDGES, json={**action, "kind": "freeze"}).raise_for_status()
+
+    db = project.ui_database
+    with db.transaction() as conn:
+        traces = list(development(conn).values())
+        run_id = jobs.start(conn, 1, traces)
+        snapshot = Snapshot.model_validate_json(
+            conn.execute("SELECT snapshot FROM judge_revisions WHERE id=1").fetchone()[0]
+        )
+
+    original_tx = UiDatabase.transaction
+    attempts = 0
+
+    @contextmanager
+    def flaky_tx(self: UiDatabase, *, timeout: float = 5.0) -> Generator[sqlite3.Connection]:
+        nonlocal attempts
+        attempts += 1
+        # Fail once during trace check and once on first cleanup attempt, then succeed.
+        if attempts <= 2:
+            raise sqlite3.OperationalError("database is locked")
+        with original_tx(self, timeout=timeout) as conn:
+            yield conn
+
+    monkeypatch.setattr(UiDatabase, "transaction", flaky_tx)
+    jobs.execute(db, run_id, snapshot, traces)
+    with original_tx(db) as conn:
+        status = conn.execute("SELECT status FROM judge_runs WHERE id=?", (run_id,)).fetchone()[0]
+    assert status == "interrupted"

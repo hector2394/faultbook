@@ -1,5 +1,6 @@
 import logging
 import sqlite3
+from time import sleep
 
 from faultbook.ingest.database import UiDatabase
 from faultbook.judges import checks
@@ -65,8 +66,26 @@ def execute(database: UiDatabase, run: int, snapshot: Snapshot, traces: list[Tra
         status = "complete"
     except ReviewError:
         _logger.warning("Judge run interrupted by an evidence change")
+    except Exception as error:
+        _logger.error("Judge run interrupted unexpectedly (%s)", type(error).__name__)
     finally:
-        with database.transaction() as db:
-            db.execute(
-                "UPDATE judge_runs SET status=? WHERE id=? AND status='running'", (status, run)
-            )
+        _finish_run(database, run, status)
+
+
+def _finish_run(database: UiDatabase, run: int, status: str) -> None:
+    for attempt in range(3):
+        try:
+            with database.transaction(timeout=15.0) as db:
+                db.execute(
+                    "UPDATE judge_runs SET status=? WHERE id=? AND status='running'",
+                    (status, run),
+                )
+            return
+        except sqlite3.OperationalError as error:
+            if attempt == 2:
+                _logger.error("Could not settle judge run status (%s)", type(error).__name__)
+                return
+            sleep(0.05 * (attempt + 1))
+        except Exception as error:
+            _logger.error("Could not settle judge run status (%s)", type(error).__name__)
+            return
