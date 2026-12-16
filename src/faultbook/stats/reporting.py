@@ -58,7 +58,7 @@ class Requirement:
             return False
         counts = evidence.simulated_coverage
         if counts is None:
-            return True
+            return self.min_returns is None and self.max_standard_error is None
         if self.min_returns is None or self.max_standard_error is None:
             return False
         if counts.total < self.min_returns or not counts.total:

@@ -9,12 +9,12 @@ from pathlib import Path
 from google.adk.models import BaseLlm
 
 from _workspace import WorkspaceError
-from batch.composition import build_gemini
+from batch.composition import MAX_LLM_CALLS, build_gemini
 from batch.composition import run_batch as run_batch
 from batch.questions import QuestionFileError
 from batch.workflow import BatchRequest as BatchRequest
+from batch.workflow import check_live_budget, validate_run_options
 from batch.workflow import utc_now as utc_now
-from batch.workflow import validate_run_options
 from config import Settings, load_settings
 from dataset.source import (
     DATABASE_FILE,
@@ -49,7 +49,11 @@ def run(
         input_origin=args.input_origin,
     )
     try:
-        client = model if model is not None else build_gemini(settings)
+        if model is None:
+            check_live_budget(request, getattr(args, "max_cost", None), MAX_LLM_CALLS)
+            client = build_gemini(settings)
+        else:
+            client = model
         manifest = asyncio.run(run_batch(client, request, clock=clock))
     except QuestionFileError as error:
         raise SystemExit(str(error)) from None
@@ -71,10 +75,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     run_parser.add_argument("--limit", type=int, help="Run only the first N questions.")
     run_parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY)
+    run_parser.add_argument(
+        "--max-cost",
+        type=float,
+        help="Required for live Vertex AI runs: maximum authorized USD budget (up to $30).",
+    )
     args = parser.parse_args(argv)
     if args.command == "run":
         try:
-            validate_run_options(args.concurrency, args.limit)
+            validate_run_options(args.concurrency, args.limit, args.max_cost)
         except ValueError as error:
             run_parser.error(str(error))
     return args

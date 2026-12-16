@@ -48,3 +48,27 @@ def test_conflict_filter_tracks_current_choices_without_picking_a_winner(tmp_pat
         assert not ui.post("/api/items/search", json=query).json()["items"]
         (resolved,) = ui.post("/api/items/search", json={"filter": "response"}).json()["items"]
         assert resolved["id"] == row["id"] and not resolved["conflicting"]
+
+
+def test_project_uses_wal_and_search_scans_without_holding_write_lock(tmp_path: Path) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    project = Project("trial", home=tmp_path)
+    with closing(sqlite3.connect(project.directory / "faultbook.db")) as db:
+        assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+
+    with client(project) as ui:
+        route = start(ui)
+        assert put(ui, route, ROW).json()["status"] == "ready"
+        assert ui.post(route + "/confirm").json()["status"] == "complete"
+
+        # Empty search page scans via read_connection without opening a write transaction.
+        with closing(sqlite3.connect(project.directory / "faultbook.db", autocommit=True)) as lock:
+            lock.execute("BEGIN IMMEDIATE")
+            try:
+                empty = ui.post("/api/items/search", json={"search": "no-such-match"})
+                assert empty.status_code == 200
+                assert empty.json() == {"items": [], "more": False}
+            finally:
+                lock.execute("ROLLBACK")

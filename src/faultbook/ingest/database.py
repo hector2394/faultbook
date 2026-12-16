@@ -2,10 +2,11 @@ import os
 import sqlite3
 import stat
 from collections.abc import Generator
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
+from time import sleep
 
 from faultbook._workspace import NON_OWNER_ACCESS, check_access_list, ensure_workspace
 from faultbook.ingest import input_protection, replays
@@ -80,9 +81,31 @@ def prepare_project(name: str, home: Path) -> Path:
         database.touch(mode=0o600, exist_ok=False)
     except FileExistsError:
         _check_private(database)
+    _check_sidecars(database)
+    _enable_wal(database)
     with transaction(database) as db:
         _migrate(db)
     return directory
+
+
+def _check_sidecars(database: Path) -> None:
+    for suffix in ("-wal", "-shm"):
+        with suppress(FileNotFoundError):
+            _check_private(database.with_name(f"{database.name}{suffix}"))
+
+
+def _enable_wal(database: Path) -> None:
+    for attempt in range(20):
+        try:
+            with closing(sqlite3.connect(database, autocommit=True, timeout=5.0)) as db:
+                if db.execute("PRAGMA journal_mode").fetchone() == ("wal",):
+                    return
+                if db.execute("PRAGMA journal_mode = WAL").fetchone() == ("wal",):
+                    return
+        except sqlite3.OperationalError:
+            if attempt == 19:
+                raise
+            sleep(0.02 * (attempt + 1))
 
 
 def _check_private(path: Path, *, directory: bool = False) -> None:
@@ -102,6 +125,7 @@ def check_project(database: Path) -> None:
     _check_private(database.parent, directory=True)
     _check_private(database.parent / "raw", directory=True)
     _check_private(database)
+    _check_sidecars(database)
 
 
 @contextmanager
@@ -110,6 +134,7 @@ def transaction(database: Path, *, timeout: float = 5.0) -> Generator[sqlite3.Co
     with closing(sqlite3.connect(database, autocommit=True, timeout=timeout)) as db:
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("PRAGMA trusted_schema = OFF")
+        db.execute("PRAGMA synchronous = NORMAL")
         db.execute("BEGIN IMMEDIATE")
         yield db
         db.execute("COMMIT")
@@ -121,6 +146,7 @@ def read_connection(database: Path) -> Generator[sqlite3.Connection]:
     uri = database.absolute().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, autocommit=True)) as db:
         db.execute("PRAGMA trusted_schema = OFF")
+        db.execute("PRAGMA query_only = ON")
         yield db
 
 

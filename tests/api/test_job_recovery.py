@@ -262,3 +262,38 @@ def test_reclaim_skips_expected_directory_when_lease_identity_disagrees(tmp_path
     )
     assert staging.reclaim_owned_stage(root, stamp) is False
     assert witness.read_text(encoding="utf-8") == "synthetic staged bytes"
+
+
+def test_apply_mapping_exception_releases_staging_slot(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    def boom(*_: object) -> object:
+        raise RecursionError("nested mapping failure")
+
+    monkeypatch.setattr(jobs, "validate_mapping", boom)
+    with client(Project("trial", home=tmp_path)) as ui:
+        for _ in range(jobs.MAX_STAGED_IMPORTS + 1):
+            created = ui.post("/api/imports", json={"source": "synthetic"})
+            assert created.status_code == 201
+            job = f"/api/imports/{created.json()['id']}"
+            assert put(ui, job, ROW).json()["status"] == "needs_mapping"
+            response = ui.post(job + "/mapping", json={"template": ROW, "mapping": MAPPING})
+            assert response.status_code == 422
+            assert ui.get(job).json()["status"] == "interrupted"
+
+
+def test_finish_upload_unexpected_exception_releases_staging_slot(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    from pytest import raises
+
+    def boom(*_: object) -> object:
+        raise RuntimeError("unexpected scan error")
+
+    monkeypatch.setattr(jobs.ImportValidation, "upload", boom)
+    with client(Project("trial", home=tmp_path)) as ui:
+        for _ in range(jobs.MAX_STAGED_IMPORTS + 1):
+            job = start(ui)
+            with raises(RuntimeError, match="unexpected scan error"):
+                put(ui, job, ROW)
+            assert ui.get(job).json()["status"] == "interrupted"

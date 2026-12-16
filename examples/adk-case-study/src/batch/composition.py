@@ -1,5 +1,7 @@
 import asyncio
+import logging
 import os
+import re
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
@@ -27,12 +29,19 @@ from workspace import ensure_directory
 MAX_LLM_CALLS = 12
 _REQUEST_TIMEOUT_MS = 60_000
 _RETRY_ATTEMPTS = 4
+_PINNED_MODEL = re.compile(r"-(?:\d{3}|\d{8})$")
+_logger = logging.getLogger(__name__)
 
 
 def build_gemini(settings: Settings) -> Gemini:
     if settings.google_cloud_project is None:
         raise SystemExit(
             "GOOGLE_CLOUD_PROJECT is not set. Copy .env.example to .env and fill it in."
+        )
+    if not _PINNED_MODEL.search(settings.model):
+        _logger.warning(
+            "Using unpinned model alias %s; pin a dated or numeric revision.",
+            settings.model,
         )
     http_options = types.HttpOptions(
         timeout=_REQUEST_TIMEOUT_MS,

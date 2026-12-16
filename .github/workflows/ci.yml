@@ -61,6 +61,7 @@ jobs:
             src/faultbook
             examples/adk-case-study/src
             examples/adk-case-study/tests
+            examples/adk-case-study/prompts
             examples/adk-case-study/questions
       - *uv
       - id: suite
