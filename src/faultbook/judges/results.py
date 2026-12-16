@@ -62,7 +62,8 @@ def history(
 ) -> list[Run]:
     decisions = _decisions(review, traces)
     scoped, label_mode = _relevant_labels(review, traces, mode)
-    snapshots = blind_snapshots(db)
+    group_snapshots = blind_snapshots(db)
+    mode_snapshots = blind_snapshots(db, mode=mode)
     runs: list[Run] = []
     found = False
     for run, candidate, status in db.execute(
@@ -85,29 +86,36 @@ def history(
             if trace is None:
                 continue
             labels = decisions[trace.group]
-            remaining = labels.count(0)
+            scoped_labels = scoped[trace.group]
+            remaining = scoped_labels.count(0) if blind is not None else labels.count(0)
             changed = revision != trace.revision
             if reveal and reveal.run == run and reveal.execution == key:
                 if remaining or changed or raw is None or reveal.review_version != review.version:
                     raise ReviewError("Complete blind review for every run of this input first.")
                 found = True
                 if blind is None:
-                    first = snapshots.setdefault(
-                        trace.group, BlindSnapshot(version=review.version, labels=labels)
+                    earliest = group_snapshots.get(trace.group)
+                    first_version = (
+                        min(earliest.version, review.version)
+                        if earliest is not None
+                        else review.version
                     )
+                    first = mode_snapshots.setdefault(
+                        trace.group, BlindSnapshot(version=first_version, labels=labels)
+                    )
+                    group_snapshots.setdefault(trace.group, first)
                     blind = first.model_dump_json()
                     db.execute(
                         """UPDATE judge_results SET blind_labels=?,revealed=CURRENT_TIMESTAMP
                                WHERE run=? AND item=?""",
                         (blind, run, trace.item),
                     )
-            saved = snapshots.get(trace.group)
+            saved = mode_snapshots.get(trace.group)
             saved_scoped = (
                 [label_id for label_id in saved.labels if label_mode.get(label_id) in (0, mode)]
                 if saved is not None
                 else None
             )
-            scoped_labels = scoped[trace.group]
             predictions.append(
                 Prediction(
                     execution=key,
@@ -122,7 +130,7 @@ def history(
                     ),
                     result=(
                         Result.model_validate_json(raw)
-                        if blind is not None and raw is not None and not scoped_labels.count(0)
+                        if blind is not None and raw is not None and not remaining
                         else None
                     ),
                 )

@@ -576,8 +576,9 @@ def test_adding_unrelated_mode_preserves_revealed_prediction(tmp_path: Path) -> 
         # Adding an unrelated mode must not re-hide Mode 1's already-revealed verdict.
         mid = ui.post(JUDGES, json=INSPECT).json()["runs"][0]["predictions"][0]
         assert mid["result"] == revealed["result"]
+        assert mid["remaining"] == 0
         assert not mid["stale"]
-        # Labeling the unrelated mode must not mark Mode 1's revealed verdict stale.
+        # Labeling and revealing the unrelated mode must keep both modes non-stale.
         ui.post(
             URL,
             json={
@@ -594,6 +595,28 @@ def test_adding_unrelated_mode_preserves_revealed_prediction(tmp_path: Path) -> 
         after = ui.post(JUDGES, json=INSPECT).json()["runs"][0]["predictions"][0]
         assert after["result"] == revealed["result"]
         assert not after["stale"]
+        other_mode = {"mode": other["id"], "rubric": other["revision"]}
+        other_save = ui.post(
+            JUDGES,
+            json={**SAVE, **other_mode, "approvals": approvals(ui)},
+        ).json()
+        other_cand = other_save["candidates"][-1]["id"]
+        other_action = {**other_mode, "candidate": other_cand, "batch": other_save["batch"]}
+        ui.post(JUDGES, json={**other_action, "kind": "freeze"}).raise_for_status()
+        other_run = ui.post(JUDGES, json={**other_action, "kind": "run"}).json()["runs"][0]["id"]
+        review_v = ui.post(URL, json=OPEN).json()["version"]
+        other_rev = ui.post(
+            JUDGES,
+            json={
+                **other_mode,
+                "kind": "reveal",
+                "run": other_run,
+                "execution": item["id"],
+                "review_version": review_v,
+            },
+        ).json()["runs"][0]["predictions"][0]
+        assert other_rev["result"] is not None
+        assert not other_rev["stale"]
 
 
 def test_transient_database_lock_still_marks_judge_run_interrupted(
