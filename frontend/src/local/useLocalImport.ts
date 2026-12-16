@@ -257,6 +257,7 @@ export function useLocalImport(api: LocalApi, project: string) {
   function reset() {
     draftGeneration.current += 1
     rememberImportSession(project)
+    setBusy('')
     setJobId(undefined)
     setJob(undefined)
     setUnknown(false)
