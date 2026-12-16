@@ -78,6 +78,8 @@ def prepare_project(name: str, home: Path) -> Path:
         database.touch(mode=0o600, exist_ok=False)
     except FileExistsError:
         _check_private(database)
+    with closing(sqlite3.connect(database, autocommit=True)) as db:
+        db.execute("PRAGMA journal_mode = WAL")
     with transaction(database) as db:
         _migrate(db)
     return directory
@@ -108,6 +110,7 @@ def transaction(database: Path, *, timeout: float = 5.0) -> Generator[sqlite3.Co
     with closing(sqlite3.connect(database, autocommit=True, timeout=timeout)) as db:
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("PRAGMA trusted_schema = OFF")
+        db.execute("PRAGMA synchronous = NORMAL")
         db.execute("BEGIN IMMEDIATE")
         yield db
         db.execute("COMMIT")
@@ -119,6 +122,7 @@ def read_connection(database: Path) -> Generator[sqlite3.Connection]:
     uri = database.absolute().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, autocommit=True)) as db:
         db.execute("PRAGMA trusted_schema = OFF")
+        db.execute("PRAGMA query_only = ON")
         yield db
 
 
