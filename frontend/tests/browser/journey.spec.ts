@@ -72,6 +72,7 @@ test('navigation between different rubrics keeps the sidebar and return route in
   page,
 }) => {
   await page.goto('/#/review/evidence/dev-043')
+  await expect(page.getByRole('heading', { name: 'Unsupported answer' })).toBeVisible()
   await page.keyboard.press('j')
   await expect(page.getByRole('heading', { name: 'Misleading unit' })).toBeVisible()
   await expect(
