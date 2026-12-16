@@ -333,3 +333,121 @@ def test_review_only_links_a_tool_from_the_checked_trace(tmp_path: Path) -> None
         assert ui.post(URL, json={**decision, "call": model["spanId"]}).status_code == 409
         saved = ui.post(URL, json={**decision, "call": tool["spanId"]}).json()
         assert saved["history"][0]["call"] == tool["spanId"]
+
+
+def test_judge_counts_recorded_errors_without_passing_tool_content(tmp_path: Path) -> None:
+    from tests.api.test_judges import DEFINE, JUDGES, MODE, decide, reveal, run
+
+    settings = {
+        "instructions": "Inspect {tool_errors}",
+        "fields": ["tool_errors"],
+        "rule": {"check": "tool_errors", "allowed": 0},
+    }
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(
+            ui,
+            [
+                _span(
+                    1,
+                    "execute_tool reading",
+                    [{"key": "gen_ai.tool.call.result", "value": {"stringValue": "private"}}],
+                    failed=True,
+                ),
+                _span(2, "execute_tool retry", []),
+            ],
+        )
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        ui.post(URL, json=DEFINE).raise_for_status()
+        preview = ui.post(
+            JUDGES,
+            json={
+                **MODE,
+                "kind": "preview",
+                "settings": settings,
+                "execution": item["id"],
+                "revision": 1,
+            },
+        )
+        assert preview.json()["preview"]["evidence"] == {"tool_errors": 1}
+        assert "private" not in preview.text
+        decide(ui, item)
+        run(ui, settings)
+        assert reveal(ui, item["id"])["result"]["status"] == "Fail"
+
+
+def test_tool_errors_use_full_spans_and_require_outcome(tmp_path: Path) -> None:
+    from tests.api.test_judges import DEFINE, decide, reveal, run
+
+    settings = {
+        "instructions": "Count errors",
+        "fields": ["tool_errors"],
+        "rule": {"check": "tool_errors", "allowed": 0},
+    }
+    for name in ("long", "unknown"):
+        spans = [_span(i, "execute_tool reading", [], failed=i == 33) for i in range(1, 34)]
+        if name == "unknown":
+            spans = spans[:1]
+            spans[0].pop("status")
+        with client(Project(name, home=tmp_path)) as ui:
+            _import_spans(ui, spans)
+            (item,) = ui.post(URL, json=OPEN).json()["items"]
+            ui.post(URL, json=DEFINE).raise_for_status()
+            decide(ui, item)
+            run(ui, settings)
+            result = reveal(ui, item["id"])["result"]
+            assert result["status"] == ("Fail" if name == "long" else "Missing evidence")
+
+
+def test_unavailable_trace_cannot_interrupt_clean_judge_batch(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    from tests.api.test_judges import DEFINE, run
+    from tests.api.test_review import ingest
+
+    monkeypatch.setattr(otlp_summary, "MAX_TRACE_FRAGMENTS", 1)
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, [_span(1, "first", []), _span(2, "second", [])])
+        ingest(ui, ROW)
+        ui.post(URL, json=OPEN).raise_for_status()
+        ui.post(URL, json=DEFINE).raise_for_status()
+        job = run(ui)
+        assert job["status"] == "complete" and job["completed"] == job["total"] == 1
+
+
+def test_rejected_tool_error_is_not_counted(tmp_path: Path) -> None:
+    from tests.api.test_judges import DEFINE, decide, reveal, run
+
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        span = _span(1, "execute_tool reading", [])
+        _import_spans(ui, [span])
+        logs = [
+            {
+                "traceId": span["traceId"],
+                "spanId": span["spanId"],
+                "observedTimeUnixNano": str(i),
+                "attributes": [{"key": "error.type", "value": {"stringValue": value}}],
+            }
+            for i, value in enumerate(("Timeout", ""), 3)
+        ]
+        route = _start(ui)
+        content = json.dumps({"resourceLogs": [{"scopeLogs": [{"logRecords": logs}]}]}).encode()
+        assert _stage(ui, route, content, filename="logs.jsonl")["status"] == "ready"
+        ui.post(route + "/confirm").raise_for_status()
+        (key,) = project.development_ids()
+        item = project.read(key)
+        assert item
+        choice = next(f for f in item.facts if f.field[-1] == "error.type" and f.value == "")
+        project.resolve(key, item.revision, choice, "Confirmed successful tool call")
+        (trace,) = ui.post(URL, json=OPEN).json()["items"]
+        ui.post(URL, json=DEFINE).raise_for_status()
+        decide(ui, trace)
+        run(
+            ui,
+            {
+                "instructions": "Count errors",
+                "fields": ["tool_errors"],
+                "rule": {"check": "tool_errors", "allowed": 0},
+            },
+        )
+        assert reveal(ui, trace["id"])["result"]["status"] == "Pass"

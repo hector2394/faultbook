@@ -83,7 +83,22 @@ Open **Review** in the local workspace. The queue shuffles new inputs and keeps 
 
 If evidence conflicts or Faultbook cannot check it for conflicts, you can defer the execution or leave a mode unreviewed. Choose **Review evidence** to inspect the available choices. Return to **Review** after resolving conflicts to record a verdict.
 
-Decisions stay in the local project. The browser remembers queue positions and filters when local storage is available. If preferences cannot be loaded or saved, Review shows a warning and you can keep labeling. If another tab changes the review, reload before saving again. Opening a project upgrades its database to version 21. Keep a backup before upgrading if you need to reopen it with an older release.
+Decisions stay in the local project. The browser remembers queue positions and filters when local storage is available. If preferences cannot be loaded or saved, Review shows a warning and you can keep labeling. If another tab changes the review, reload before saving again. Opening a project upgrades its database to version 22. Keep a backup before upgrading if you need to reopen it with an older release.
+
+### Run a local judge
+
+Open **Review** and choose **Judges**. If the project has no failure modes, save one in **Group notes** first. For example, a meter reading might require the text `MWh`.
+
+1. Choose a saved mode. Check its current rule and the pass and fail examples you approved when saving the rubric. Keep those examples separate from development traces.
+2. Select **Required text in each field** and enter `MWh`. Keep **Actual answer** selected. For JSONL, check each source and path, then choose **Approve selected JSONL fields**. Changing the selection or mapping requires fresh approval. Choose a development trace and **Preview exact payload** to see the rule and selected evidence. Instructions can use each selected placeholder once, such as `{answer}`. Imported braces stay literal. Rendered instructions are for review only. Only the packaged check determines the verdict.
+3. Give a reason and choose **Save draft**, then **Freeze revision**. Run the frozen check on all eligible development traces. Resolve conflicts in Items first.
+4. Record an outcome and a decision for every mode on every run of the same input. Defer and Unreviewed keep predictions hidden. Choose **Reveal result** and follow the trace link to inspect the evidence.
+
+The text checks accept plain strings. The character limit adds the lengths of all selected fields. The tool check counts recorded errors, including errors followed by a successful retry. Missing text or incomplete tool evidence produces **Missing evidence**. **Check error** means the check raised an exception. Both count toward **Unsuccessful checks** once revealed. Neither counts as a failed verdict. If loading stops or **Run status unknown** appears, choose **Retry loading judges** to refresh progress without starting another run.
+
+Editing a frozen judge starts a new draft. Open **Revision history** to compare versions. A changed rubric or development batch requires a new freeze. Renaming a mode leaves the judge unchanged. The project keeps earlier results and the original decisions across reruns of an input. Review history marks labels recorded after the first reveal as informed by the judge. When inputs are linked, the earliest reveal across them applies. Restarting the server marks unfinished runs interrupted. Start a new run to try again.
+
+The [packaged checks](src/faultbook/judges/checks.py) run offline. They accept no scripts or module paths. Protected JSONL paths, reference fields, review notes, human decisions and reserved traces stay outside the payload. These development results do not establish judge accuracy.
 
 ### Private workspace
 

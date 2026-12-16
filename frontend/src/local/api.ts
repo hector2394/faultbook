@@ -246,7 +246,19 @@ export function createLocalApi(project: string, token: string) {
     return response.json()
   }
 
+  async function updateJudge(
+    action: paths['/api/judges']['post']['requestBody']['content']['application/json'],
+  ): Promise<Schemas['JudgeState']> {
+    const response = await request('/judges', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(action),
+    })
+    return response.json()
+  }
+
   return {
+    updateJudge,
     updateReview,
     searchItems,
     startImport,

@@ -168,3 +168,154 @@ test('conflicting evidence blocks verdicts until the reviewer resolves it', asyn
   await page.getByRole('button', { name: /^Present\b/ }).click()
   await expect(page.getByText('Saved · Present')).toBeVisible()
 })
+
+test('freeze a local judge, finish blind review and revisit the original result', async ({
+  workspace: { page },
+}) => {
+  await uploadEvidence(page, 'reading.jsonl', {
+    input: 'Meter reading',
+    run: 'one',
+    result: '8 {input}',
+  })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await expect(page.getByText('Meter reading', { exact: true })).toBeVisible()
+  await createMode(page)
+  const judges = page.getByRole('button', { name: 'Judges', exact: true })
+  let interrupt = true
+  let starts = 0
+  await page.route('**/api/judges', async (route) => {
+    const { kind } = route.request().postDataJSON()
+    if (kind === 'run') {
+      starts++
+      interrupt = true
+    }
+    if (kind === 'inspect' && interrupt) {
+      interrupt = false
+      return route.abort()
+    }
+    return route.continue()
+  })
+  await judges.click()
+  await page.getByRole('button', { name: 'Retry loading judges' }).click()
+  await expect(page.getByText('Pass · 8 m')).toBeVisible()
+  await page.getByLabel('Required text', { exact: true }).fill('MWh')
+  await page.getByRole('textbox', { name: 'Instructions', exact: true }).fill('Inspect {answer}')
+  await expect(page.getByText('Preview exact payload')).toBeDisabled()
+  await expect(page.getByText(/answer · \/result/)).toBeVisible()
+  await page.getByLabel('Approve selected JSONL fields').check()
+  await page.getByText('Preview exact payload').click()
+  await expect(page.getByText('Inspect 8 {input}', { exact: true })).toBeVisible()
+  await expect(page.locator('pre').first()).toContainText('"answer": "8 {input}"')
+  await expect(page.locator('pre').first()).not.toContainText('Inspect')
+  await page.getByLabel('Reason for this revision').fill('Require the meter unit')
+  await page.getByText('Save draft').click()
+  await page.getByText('Freeze revision').click()
+  await page.reload()
+  await page.getByRole('button', { name: /Run on 1 development/ }).click()
+  await page.getByRole('button', { name: 'Retry loading judges' }).click()
+  await expect(page.getByText('Run 1 · Judge #1 · complete · 1/1')).toBeVisible()
+  expect(starts).toBe(1)
+  await expect(page.getByText(/Hidden · 2 blind/)).toBeVisible()
+  await expect(page.getByText(/Required text absent/)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Outcome', exact: true }).click()
+  await page.getByRole('button', { name: /^Pass\b/ }).click()
+  await expect(page.getByText('Saved · Pass')).toBeVisible()
+  await page.getByRole('button', { name: 'Failure modes' }).click()
+  await page.getByRole('button', { name: /^Present\b/ }).click()
+  await expect(page.getByText('Saved · Present')).toBeVisible()
+  await judges.click()
+  await page.getByRole('button', { name: 'Reveal result' }).click()
+  await expect(page.getByText(/Required text absent from answer/)).toBeVisible()
+  await page.getByLabel('Required text', { exact: true }).fill('Wh')
+  await expect(page.locator('del')).toContainText('MWh')
+  await page.getByLabel('Reason for this revision').fill('Allow watt hours')
+  await page.getByText('Save draft').click()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Judge #2 · Draft' })).toBeVisible()
+  await expect(page.getByText(/Required text absent from answer/)).toBeVisible()
+  await page.getByRole('link', { name: 'Trace #1' }).click()
+  await expect(page.getByText('Meter reading', { exact: true })).toBeVisible()
+})
+
+test('changing metres to meters keeps the first run intact after reload', async ({
+  workspace: { page },
+}) => {
+  const rows = [
+    { input: 'Pier', result: 'Seven metres', missing: false },
+    { input: 'Tower', result: 'Nine', missing: false },
+    { input: 'Quay', missing: true },
+  ]
+  await page.getByRole('link', { name: 'Import', exact: true }).click()
+  await page.getByLabel('Execution file', { exact: true }).setInputFiles({
+    name: 'readings.jsonl',
+    mimeType: 'application/x-ndjson',
+    buffer: Buffer.from(rows.map((row) => JSON.stringify(row)).join('\n') + '\n'),
+  })
+  await page.getByRole('textbox', { name: /^Source/ }).fill('readings')
+  await page.getByText('Check file format', { exact: true }).click()
+  await page
+    .getByRole('textbox', { name: /^Synthetic JSON template/ })
+    .fill(JSON.stringify(rows[0]))
+  await page.getByLabel('Input', { exact: true }).fill('/input')
+  await page.getByLabel('Actual response', { exact: true }).fill('/result')
+  await page.getByLabel('Missing outcome', { exact: true }).fill('/missing')
+  await page.getByLabel('Confirm actual response', { exact: true }).check()
+  await page.getByRole('button', { name: 'Validate full file' }).click()
+  await page.getByRole('button', { name: 'Confirm import' }).click()
+  await expect(page.getByRole('heading', { name: 'Import complete' })).toBeVisible()
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  for (const [queue, choice] of [
+    ['Outcome', /^Pass\b/],
+    ['Failure modes', /^Present\b/],
+  ] as const) {
+    await page.getByRole('button', { name: queue, exact: true }).click()
+    for (let i = 1; i <= 3; i++) {
+      await page.getByRole('button', { name: choice }).click()
+      await expect(page.getByLabel('Review progress')).toHaveAttribute('value', String(i))
+    }
+  }
+  await page.getByRole('button', { name: 'Judges' }).click()
+  let starts = 0
+  await page.route('**/api/judges', async (route) => {
+    if (route.request().postDataJSON().kind === 'run' && ++starts === 1) {
+      const accepted = await route.fetch({ maxRedirects: 0 })
+      expect(accepted.ok()).toBe(true)
+      return route.abort()
+    }
+    return route.continue()
+  })
+  async function check(text: string, reason: string) {
+    await page.getByLabel('Required text', { exact: true }).fill(text)
+    await page.getByLabel('Reason for this revision').fill(reason)
+    await page.getByText('Save draft').click()
+    await page.getByText('Freeze revision').click()
+    const run = page.getByRole('button', { name: 'Run on 3 development traces' })
+    await run.click()
+    if (text === 'metres') {
+      await expect(page.getByRole('alert')).toContainText('Run status unknown')
+      await expect(run).toBeDisabled()
+      await page.getByRole('button', { name: 'Retry loading judges' }).click()
+      await expect(page.getByText('Run 1 · Judge #1 · complete · 3/3')).toBeVisible()
+      expect(starts).toBe(1)
+    }
+    const reveal = page.getByRole('button', { name: 'Reveal result' })
+    for (let remaining = 3; remaining > 0; remaining--) {
+      await expect(reveal).toHaveCount(remaining)
+      await reveal.first().click()
+    }
+    await expect(reveal).toHaveCount(0)
+  }
+  await page.getByLabel('Approve selected JSONL fields').check()
+  await check('metres', 'Require the unit')
+  const first = page.getByRole('article').filter({ hasText: 'Run 1 · Judge #1' })
+  await expect(first).toContainText('1 passed · 1 failed · 1 missing · 0 errors')
+  await expect(first).toContainText('Unsuccessful checks · 1')
+  const original = await first.innerText()
+  await check('meters', 'Test American spelling')
+  await page.reload()
+  const second = page.getByRole('article').filter({ hasText: 'Run 2 · Judge #2' })
+  await expect(second).toContainText('0 passed · 2 failed · 1 missing · 0 errors')
+  await expect(second.getByText(/Required text absent from answer/)).toHaveCount(2)
+  expect(await first.innerText()).toBe(original)
+})

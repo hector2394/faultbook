@@ -282,6 +282,7 @@ export function Decisions({
               <p className="font-medium">
                 {entry.value}
                 {entry.reversed ? ' · Undone' : ''}
+                {entry.informed && ' · Informed by judge'}
               </p>
               <p className="text-xs text-secondary">
                 Evidence v{entry.revision}

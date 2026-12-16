@@ -2,7 +2,7 @@ from collections.abc import Iterable
 from dataclasses import replace
 
 from faultbook.ingest.evidence import Fact
-from faultbook.ingest.otlp.genai import MODEL_FIELDS, TOOL_FIELDS
+from faultbook.ingest.otlp.genai import MODEL_FIELDS, TOOL_FIELDS, tool_flags
 from faultbook.ingest.otlp.summary import SpanEvidence
 from faultbook.ingest.otlp.values import Fields
 from faultbook.ingest.records import Json, canonical
@@ -56,10 +56,14 @@ def selected_span(span: SpanEvidence, selected: Fields) -> tuple[SpanEvidence, F
 
     start, end = reviewed.get("startTimeUnixNano"), reviewed.get("endTimeUnixNano")
     name = reviewed.get("name")
+    flags = span.tool_flags
+    if span.operation == "tool" and fields != span.fields:
+        flags = tool_flags(fields, span.status, "missing" in flags)
     return (
         replace(
             span,
             fields=fields,
+            tool_flags=flags,
             conflicts=conflicts,
             start_ns=start if type(start) is int else span.start_ns,
             end_ns=end if type(end) is int else span.end_ns,
