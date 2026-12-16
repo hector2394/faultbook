@@ -311,3 +311,19 @@ def test_evidence_and_uncertainty_requirements_must_be_consistent() -> None:
         Requirement(0.95, min_returns=0, max_standard_error=0.01)
     with pytest.raises(ValueError):
         Requirement(0.95, min_returns=2500, max_standard_error=float("inf"))
+
+
+def test_simulation_requirements_reject_uncounted_evidence() -> None:
+    rules = {"baseline": Requirement(0.95, min_returns=2500, max_standard_error=0.01)}
+    plan = StudyPlan(rules, calibration_size=80, target_size=100, fixed_failures=40)
+    uncounted = Evidence(0.96, 0.98, simulated_coverage=None, plan=plan)
+    assert not rules["baseline"].met(uncounted)
+    result = report(
+        CALIBRATION,
+        TARGET,
+        current=True,
+        transferable=True,
+        study=Study(rules, {"baseline": uncounted}),
+        plan=plan,
+    )
+    assert result.estimate is None and result.reason == "coverage unsupported"
