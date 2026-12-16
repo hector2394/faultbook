@@ -8,6 +8,13 @@ export const initial: Settings = {
   rule: { check: 'contains', text: '', case_sensitive: false },
 }
 
+function dropStalePlaceholders(instructions: string, nextFields: Settings['fields']) {
+  const stale = [...instructions.matchAll(/\{(input|answer|tool_errors)\}/g)].some(
+    (match) => !nextFields.includes(match[1] as Settings['fields'][number]),
+  )
+  return stale ? initial.instructions : instructions
+}
+
 export function Configuration({
   value,
   change,
@@ -31,13 +38,10 @@ export function Configuration({
                 : rule.check === 'tool_errors'
                   ? ['answer']
                   : fields
-            const stalePlaceholder = [...value.instructions.matchAll(/\{(input|answer|tool_errors)\}/g)].some(
-              (match) => !nextFields.includes(match[1] as Settings['fields'][number]),
-            )
             change({
               ...value,
               fields: nextFields,
-              instructions: stalePlaceholder ? initial.instructions : value.instructions,
+              instructions: dropStalePlaceholders(value.instructions, nextFields),
               rule:
                 id === 'tool_errors'
                   ? { check: id, allowed: 0 }
@@ -116,14 +120,16 @@ export function Configuration({
               <input
                 type="checkbox"
                 checked={fields.includes(field)}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextFields = e.target.checked
+                    ? [...fields, field]
+                    : fields.filter((f) => f !== field)
                   change({
                     ...value,
-                    fields: e.target.checked
-                      ? [...fields, field]
-                      : fields.filter((f) => f !== field),
+                    fields: nextFields,
+                    instructions: dropStalePlaceholders(value.instructions, nextFields),
                   })
-                }
+                }}
               />
               {field === 'answer' ? 'Actual answer' : 'Input'}
             </label>
