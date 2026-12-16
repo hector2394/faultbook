@@ -52,7 +52,9 @@ export function Decisions({
   const [writing, setWriting] = useState(false)
   const [note, setNote] = useState(label?.note ?? '')
   const [call, setCall] = useState(label?.call ?? '')
+  const [reason, setReason] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
+  const reasonInput = useRef<HTMLInputElement>(null)
   function fail() {
     setWriting(true)
     dirty(true)
@@ -67,6 +69,10 @@ export function Decisions({
       input.current?.focus()
       return
     }
+    if (label && !reason.trim()) {
+      reasonInput.current?.focus()
+      return
+    }
     const ok = await save({
       kind: 'decide',
       execution: trace.id,
@@ -76,10 +82,12 @@ export function Decisions({
       value,
       note: value === 'Fail' ? note.trim() : '',
       call: value === 'Fail' && call ? call : null,
+      reason: label ? reason.trim() : '',
     })
     if (ok) {
       dirty(false)
       setWriting(false)
+      setReason('')
       advance()
     }
   }
@@ -154,6 +162,7 @@ export function Decisions({
           <div className="space-y-2 rounded-lg border bg-background p-3">
             <div className="font-medium">Saved · {label.value}</div>
             {label.note && <p className="whitespace-pre-wrap">{label.note}</p>}
+            {label.reason && <p className="text-sm text-secondary">Reason · {label.reason}</p>}
             {label.call && (
               <Button variant="ghost" size="sm" onClick={() => inspect(label.call!)}>
                 Inspect linked call
@@ -162,6 +171,22 @@ export function Decisions({
           </div>
         )}
         <fieldset disabled={busy} className="min-w-0 space-y-3">
+          {label && (
+            <label className="block text-sm font-medium">
+              Reason for revision
+              <input
+                ref={reasonInput}
+                value={reason}
+                maxLength={4000}
+                className="mt-1 block w-full rounded-md border bg-background p-2 font-normal"
+                placeholder="Required before replacing the saved label."
+                onChange={(event) => {
+                  setReason(event.target.value)
+                  dirty(event.target.value.trim().length > 0 || writing)
+                }}
+              />
+            </label>
+          )}
           {!writing ? (
             <div className="grid grid-cols-2 gap-2">
               <Button
@@ -226,7 +251,7 @@ export function Decisions({
                 </select>
               )}
               <div className="flex gap-2">
-                <Button disabled={!note.trim()} onClick={() => decide('Fail')}>
+                <Button disabled={!note.trim() || (!!label && !reason.trim())} onClick={() => decide('Fail')}>
                   Save failure
                 </Button>
                 <Button
@@ -265,6 +290,9 @@ export function Decisions({
                 {entry.selection}
               </p>
               {entry.note && <p className="mt-1 whitespace-pre-wrap">{entry.note}</p>}
+              {entry.reason && (
+                <p className="mt-1 text-sm text-secondary">Reason · {entry.reason}</p>
+              )}
             </div>
           ))}
         </details>

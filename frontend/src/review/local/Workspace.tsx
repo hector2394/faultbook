@@ -118,6 +118,9 @@ export function Workspace({
     } catch (reason) {
       setError(
         accessProblem(reason) ??
+          (reason instanceof LocalApiError && reason.status === 413
+            ? 'Trace evidence exceeds the display budget. Defer or leave it unreviewed.'
+            : undefined) ??
           (reason instanceof LocalApiError && reason.status === 409 ? reason.problem : undefined) ??
           'Save failed. Check the fields and try again.',
       )

@@ -58,15 +58,21 @@ def _review(db: sqlite3.Connection, command: Command) -> ReviewState:
             revision = 1
             if previous:
                 changed = previous.model_dump(
-                    exclude={"id", "revision", "name"}
+                    exclude={"id", "revision", "name", "reason"}
                 ) != action.fields.model_dump(exclude={"name"})
                 revision = previous.revision + int(changed)
             state.modes.append(
-                Mode(id=action.mode or key, revision=revision, **action.fields.model_dump())
+                Mode(
+                    id=action.mode or key,
+                    revision=revision,
+                    reason=action.reason.strip(),
+                    **action.fields.model_dump(),
+                )
             )
         elif isinstance(action, Decide) and action.execution in evidence:
             labels[key] = Label(
-                **action.model_dump(),
+                **action.model_dump(exclude={"reason"}),
+                reason=action.reason.strip(),
                 id=key,
                 reviewer=reviewer,
                 selection=order[action.execution],
@@ -171,6 +177,8 @@ def _validate(
     if isinstance(action, Define):
         if action.mode and action.mode not in modes:
             raise ReviewError("Unknown mode.")
+        if action.mode > 0 and not action.reason.strip():
+            raise ReviewError("Record a short reason for changing the mode.")
         if any(
             m.id != action.mode and m.name.casefold() == action.fields.name.casefold()
             for m in modes.values()
@@ -182,6 +190,16 @@ def _validate(
     if isinstance(action, Decide):
         if revisions.get(action.execution) != action.revision:
             raise ReviewError("Trace unavailable or evidence changed.")
+        revising = any(
+            not label.reversed
+            and label.execution == action.execution
+            and label.mode == action.mode
+            and label.revision == action.revision
+            and (not action.mode or label.rubric == action.rubric)
+            for label in state.history
+        )
+        if revising and not action.reason.strip():
+            raise ReviewError("Record a short reason when revising a label.")
         evidence = keys[action.execution]
         _check_label(action, modes)
         _check_evidence(db, evidence, action)

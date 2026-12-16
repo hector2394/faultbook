@@ -10,6 +10,7 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
   const { state, save, busy, dirty } = props
   const options = modes(state)
   const [editing, setEditing] = useState<number>()
+  const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
@@ -62,7 +63,7 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
             ))}
           </select>
         </div>
-        <fieldset disabled={busy} className="space-y-2 rounded-lg bg-muted p-3">
+        <fieldset disabled={busy || exporting} className="space-y-2 rounded-lg bg-muted p-3">
           <select
             className={control}
             value={target}
@@ -100,7 +101,7 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
           <Button
             size="sm"
             variant="ghost"
-            disabled={!checked.length}
+            disabled={!checked.length || exporting}
             onClick={async () => {
               if (
                 !window.confirm(
@@ -109,14 +110,17 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
               )
                 return
               setExportError('')
+              setExporting(true)
               try {
                 await exportNotes(props.api, checked, state)
               } catch (reason) {
                 setExportError(reason instanceof Error ? reason.message : 'Export failed.')
+              } finally {
+                setExporting(false)
               }
             }}
           >
-            Export selected ({checked.length})
+            {exporting ? 'Exporting…' : `Export selected (${checked.length})`}
           </Button>
           {exportError && (
             <p role="alert" className="text-danger">

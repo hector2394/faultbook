@@ -24,9 +24,11 @@ class Decide(Action):
     value: Literal["Pass", "Fail", "Defer", "Present", "Absent", "Unreviewed"]
     note: str = Field(max_length=4000)
     call: str | None
+    reason: str = Field(default="", max_length=4000)
 
 
 class Rubric(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: Text
     definition: Text
     rule: Text
@@ -40,6 +42,7 @@ class Define(Action):
     kind: Literal["define"]
     mode: int
     fields: Rubric
+    reason: str = Field(default="", max_length=4000)
 
 
 class Group(Action):
@@ -61,6 +64,7 @@ Command = Open | Change
 class Mode(Rubric):
     id: int
     revision: int
+    reason: str = ""
 
 
 class Label(Decide):

@@ -33,8 +33,16 @@ export function Editor({
       predecessors: mode.predecessors,
     })
   const [fields, setFields] = useState(initial)
-  const changed =
-    !!mode && JSON.stringify({ ...fields, name: '' }) !== JSON.stringify({ ...initial, name: '' })
+  const [reason, setReason] = useState('')
+  const normalize = (value: Rubric) => ({
+    ...value,
+    name: '',
+    definition: value.definition.trim(),
+    rule: value.rule.trim(),
+    passed: value.passed.trim(),
+    failed: value.failed.trim(),
+  })
+  const changed = !!mode && JSON.stringify(normalize(fields)) !== JSON.stringify(normalize(initial))
   const affected = mode ? current(state, mode).size : 0
   const history = state.modes.filter((item) => item.id === mode?.id)
   async function submit() {
@@ -45,7 +53,15 @@ export function Editor({
       )
     )
       return
-    if (await save({ kind: 'define', mode: mode?.id ?? 0, fields })) close()
+    if (
+      await save({
+        kind: 'define',
+        mode: mode?.id ?? 0,
+        fields,
+        reason: mode ? reason.trim() : '',
+      })
+    )
+      close()
   }
   return (
     <form
@@ -113,6 +129,20 @@ export function Editor({
             ))}
           </details>
         )}
+        {mode && (
+          <label className="block font-medium">
+            Reason for change
+            <textarea
+              required
+              rows={2}
+              maxLength={4000}
+              className={control}
+              value={reason}
+              placeholder="Explain why this mode or rubric changed."
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </label>
+        )}
         {changed && (
           <p className="text-sm text-warning">New revision · {affected} decisions to reassess</p>
         )}
@@ -135,6 +165,7 @@ export function Editor({
               <p>{item.rule}</p>
               <p>Pass · {item.passed}</p>
               <p>Fail · {item.failed}</p>
+              {item.reason && <p className="text-sm text-secondary">Reason · {item.reason}</p>}
             </div>
           ))}
         </details>

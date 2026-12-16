@@ -117,6 +117,7 @@ def test_grouping_rubric_revisions_and_undo(tmp_path: Path) -> None:
             "mode": mode["id"],
             "version": state["version"],
             "fields": {**FIELDS, "rule": "Require SI units"},
+            "reason": "Require SI units",
         }
         updated = ui.post(URL, json=edit).json()
         assert updated["modes"][-1]["revision"] == 2
@@ -168,3 +169,57 @@ def test_conflict_blocks_both_verdicts_until_resolved(tmp_path: Path) -> None:
         saved = ui.post(URL, json={**current, "revision": resolved["revision"]}).json()
         assert project.exposures(number) == views
         assert [row["value"] for row in saved["history"]] == ["Defer", "Fail"]
+
+
+def test_p1_requires_reason_on_rubric_edits_and_label_revisions(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        ingest(ui, ROW)
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        first = {
+            **FAIL,
+            "execution": item["id"],
+            "revision": item["revision"],
+            "value": "Pass",
+            "note": "",
+        }
+        saved = ui.post(URL, json=first).json()
+        assert saved["history"][0]["value"] == "Pass"
+        # Revising an active label requires a non-blank reason.
+        revise = {**first, "value": "Defer", "version": saved["version"]}
+        assert ui.post(URL, json=revise).status_code == 409
+        assert ui.post(URL, json={**revise, "reason": "   "}).status_code == 409
+        revised = ui.post(URL, json={**revise, "reason": "Ambiguous unit"}).json()
+        assert revised["history"][-1]["value"] == "Defer"
+        assert revised["history"][-1]["reason"] == "Ambiguous unit"
+        # Creating a mode needs no change reason; editing an existing mode does.
+        created = ui.post(
+            URL,
+            json={"kind": "define", "mode": 0, "fields": FIELDS, "version": revised["version"]},
+        ).json()
+        (mode,) = created["modes"]
+        edit = {
+            "kind": "define",
+            "mode": mode["id"],
+            "fields": {**FIELDS, "rule": "Require SI units"},
+            "version": created["version"],
+        }
+        assert ui.post(URL, json=edit).status_code == 409
+        assert ui.post(URL, json={**edit, "reason": "  "}).status_code == 409
+        edited = ui.post(URL, json={**edit, "reason": "Clarify SI requirement"}).json()
+        assert edited["modes"][-1]["revision"] == 2
+        assert edited["modes"][-1]["reason"] == "Clarify SI requirement"
+
+
+def test_rubric_rejects_unknown_fields(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        ingest(ui, ROW)
+        response = ui.post(
+            URL,
+            json={
+                "kind": "define",
+                "mode": 0,
+                "fields": {**FIELDS, "unexpected": "reject-me"},
+                "version": 0,
+            },
+        )
+        assert response.status_code == 422
