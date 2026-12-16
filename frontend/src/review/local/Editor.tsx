@@ -46,6 +46,7 @@ export function Editor({
   const affected = mode ? current(state, mode).size : 0
   const history = state.modes.filter((item) => item.id === mode?.id)
   async function submit() {
+    if (mode && !reason.trim()) return
     if (
       changed &&
       !window.confirm(
@@ -147,7 +148,9 @@ export function Editor({
           <p className="text-sm text-warning">New revision · {affected} decisions to reassess</p>
         )}
         <div className="flex gap-2">
-          <Button type="submit">Save mode</Button>
+          <Button type="submit" disabled={!!mode && !reason.trim()}>
+            Save mode
+          </Button>
           <Button type="button" variant="ghost" onClick={close}>
             Discard
           </Button>
