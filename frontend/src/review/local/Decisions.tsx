@@ -258,7 +258,7 @@ export function Decisions({
                   variant="ghost"
                   onClick={() => {
                     setWriting(false)
-                    dirty(false)
+                    dirty(reason.trim().length > 0)
                     setNote(label?.note ?? '')
                     setCall(label?.call ?? '')
                   }}
