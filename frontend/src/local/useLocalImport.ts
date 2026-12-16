@@ -111,24 +111,29 @@ export function useLocalImport(api: LocalApi, project: string) {
     }
   }, [api, busy, job, unknown])
 
-  async function run(label: string, operation: () => Promise<void>) {
+  async function run(label: string, operation: (isCurrent: () => boolean) => Promise<void>) {
+    const generation = draftGeneration.current
+    const isCurrent = () => draftGeneration.current === generation
     setBusy(label)
     setError('')
     try {
-      await operation()
+      await operation(isCurrent)
     } finally {
-      setBusy('')
+      if (isCurrent()) setBusy('')
     }
   }
 
-  async function reconcile(id: string, fallback: string) {
+  async function reconcile(id: string, fallback: string, isCurrent?: () => boolean) {
+    const active = isCurrent ?? (() => true)
     try {
       const receipt = await api.getImport(id)
+      if (!active()) return
       setJob(receipt)
       setUnknown(false)
       setMissingReceipt(false)
       if (receipt.status === 'expired' || receipt.status === 'interrupted') setError('')
     } catch (failure) {
+      if (!active()) return
       setUnknown(true)
       setMissingReceipt(isMissing(failure))
       setError(problem(failure, isMissing(failure) ? statusUnavailable : fallback))
@@ -154,7 +159,11 @@ export function useLocalImport(api: LocalApi, project: string) {
       if (!isCurrent()) return
       setError(problem(failure, 'Could not check the file. Check the file and try again.'))
       if (id)
-        await reconcile(id, 'The upload status is unknown. Check import status before retrying.')
+        await reconcile(
+          id,
+          'The upload status is unknown. Check import status before retrying.',
+          isCurrent,
+        )
     } finally {
       if (isCurrent()) setBusy('')
     }
@@ -171,12 +180,14 @@ export function useLocalImport(api: LocalApi, project: string) {
   async function map(id: string, payload: MappingSubmission) {
     if (mustRestage) return
     setMappedJob(undefined)
-    await run('Checking the full file…', async () => {
+    await run('Checking the full file…', async (isCurrent) => {
       try {
         const receipt = await api.validateMapping(id, payload)
+        if (!isCurrent()) return
         if (receipt.status === 'ready' && receipt.id === id) setMappedJob(id)
         setJob(receipt)
       } catch (failure) {
+        if (!isCurrent()) return
         if (isStaleMapping(failure)) {
           requireFreshUpload()
           return
@@ -190,6 +201,7 @@ export function useLocalImport(api: LocalApi, project: string) {
         await reconcile(
           id,
           'Validation could not be confirmed. Check import status before retrying.',
+          isCurrent,
         )
       }
     })
@@ -197,29 +209,40 @@ export function useLocalImport(api: LocalApi, project: string) {
 
   async function confirm(id: string) {
     if (!canConfirm || checking || busy || job?.id !== id) return
-    await run('Saving the import…', async () => {
+    await run('Saving the import…', async (isCurrent) => {
       try {
-        setJob(await api.confirmImport(id))
+        const receipt = await api.confirmImport(id)
+        if (!isCurrent()) return
+        setJob(receipt)
       } catch (failure) {
+        if (!isCurrent()) return
         if (isStaleMapping(failure)) {
           requireFreshUpload()
           return
         }
-        await reconcile(id, 'Saving could not be confirmed. Check import status before retrying.')
+        await reconcile(
+          id,
+          'Saving could not be confirmed. Check import status before retrying.',
+          isCurrent,
+        )
       }
     })
   }
 
   async function checkStatus(id: string) {
-    await run('Checking import status…', () => reconcile(id, statusUnavailable))
+    await run('Checking import status…', (isCurrent) =>
+      reconcile(id, statusUnavailable, isCurrent),
+    )
   }
 
   async function cancel(id: string) {
-    await run('Cancelling the import…', async () => {
+    await run('Cancelling the import…', async (isCurrent) => {
       try {
         await api.cancelImport(id)
+        if (!isCurrent()) return
         reset()
       } catch (failure) {
+        if (!isCurrent()) return
         setError(
           problem(
             failure,

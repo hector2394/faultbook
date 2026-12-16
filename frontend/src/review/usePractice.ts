@@ -16,7 +16,7 @@ export function usePractice(queue: Example[]) {
   }
 
   function record(item: Example, decision: Decision) {
-    setState(save(state, item, decision))
+    setState((current) => save(current, item, decision))
     draft(item.trace.id, undefined)
     setMessage(
       `${item.trace.id} · ${decision.outcome === 'Defer' ? 'Deferred' : decision.outcome + ' saved'}`,
@@ -48,7 +48,7 @@ export function usePractice(queue: Example[]) {
     reset,
     canUndo: !!reversed,
     remaining: (id: string) => remaining(queue, id, state),
-    reveal: (id: string) => setState(reveal(state, queue, id)),
+    reveal: (id: string) => setState((current) => reveal(current, queue, id)),
   }
 }
 
