@@ -742,6 +742,8 @@ def test_live_run_requires_and_enforces_max_cost_budget(
     with pytest.raises(SystemExit) as bad_cap:
         main.parse_args(["run", "input.jsonl", "--max-cost", "35"])
     assert bad_cap.value.code == 2
+    with pytest.raises(ValueError, match="--max-cost"):
+        main.validate_run_options(1, None, True)
     assert not called
 
 

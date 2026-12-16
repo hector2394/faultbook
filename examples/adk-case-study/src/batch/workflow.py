@@ -42,7 +42,9 @@ def validate_run_options(
     if limit is not None and limit < 0:
         raise ValueError("--limit must be at least 0")
     if max_cost is not None and (
-        not math.isfinite(max_cost) or not 0 < max_cost <= MONTHLY_BUDGET_USD
+        isinstance(max_cost, bool)
+        or not math.isfinite(max_cost)
+        or not 0 < max_cost <= MONTHLY_BUDGET_USD
     ):
         raise ValueError(f"--max-cost must be between 0 and {MONTHLY_BUDGET_USD:.0f} USD")
 

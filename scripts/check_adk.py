@@ -14,7 +14,10 @@ WORKSPACE = ROOT / "src/faultbook/_workspace.py"
 def prepare_copy(source: Path, destination: Path, *, verify_public: bool = False) -> None:
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copyfile(source / name, destination / name)
-    prompt = source / "prompts" / "instruction.md"
+    prompts_dir = source / "prompts"
+    if prompts_dir.is_symlink():
+        raise ValueError("Unexpected prompt link")
+    prompt = prompts_dir / "instruction.md"
     if prompt.is_symlink():
         raise ValueError("Unexpected prompt link")
     if prompt.is_file():
