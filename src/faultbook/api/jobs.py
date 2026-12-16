@@ -149,6 +149,10 @@ class Jobs:
         except JobStateUnavailable:
             with self._lock:
                 return self._reconcile_worker(job)
+        except Exception:
+            with self._lock:
+                self._abort_worker(job)
+            raise
         return self._record_scan(updated)
 
     def apply_mapping(self, key: str, request: MapImport) -> Receipt:
@@ -158,7 +162,13 @@ class Jobs:
             check = self._validation.manual_check(batch)
             validating = replace(job.receipt, status="validating_mapping", issues=())
             self._advance(job, replace(job, receipt=validating))
-        return self._record_scan(validate_mapping(job, batch, check))
+        try:
+            updated = validate_mapping(job, batch, check)
+        except Exception:
+            with self._lock:
+                self._abort_worker(job)
+            raise
+        return self._record_scan(updated)
 
     def reuse_mapping(self, key: str, request: ReuseMapping) -> Receipt:
         with self._lock:
@@ -168,7 +178,22 @@ class Jobs:
     def _record_scan(self, updated: Job) -> Receipt:
         with self._lock:
             job = self._get(updated.receipt.id)
-            return self._finish_worker(job, updated)
+            try:
+                return self._finish_worker(job, updated)
+            except JobStateUnavailable:
+                raise
+            except Exception:
+                self._abort_worker(job)
+                raise
+
+    def _abort_worker(self, job: Job) -> None:
+        try:
+            self._reconcile_worker(job)
+        except JobStateUnavailable:
+            # Keep the job registered in _ended_workers so the next status/start reconciles it.
+            pass
+        except (ProjectChanged, StaleJob, sqlite3.Error, OSError):
+            self._drop(job)
 
     def reject_upload(self, key: str, errors: dict[str, int]) -> Receipt:
         with self._lock:

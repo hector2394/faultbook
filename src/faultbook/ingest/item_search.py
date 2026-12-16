@@ -94,9 +94,21 @@ def _matches(
 
 def search_items(database: UiDatabase, search: str, selection: ItemFilter, page: int) -> ItemPage:
     start = page * _PAGE_SIZE
-    with database.transaction() as db:
+    with database.read_connection() as db:
         rows = list(islice(_matches(db, search, selection), start, start + _PAGE_SIZE + 1))
-        visible = rows[:_PAGE_SIZE]
-        for _, group, item, revision in visible:
-            policy.expose(db, group, item, revision, context_incomplete=True)
+    visible = rows[:_PAGE_SIZE]
+    if visible:
+        with database.transaction() as db:
+            placeholders = ",".join("?" for _ in visible)
+            still_dev = {
+                item_id
+                for (item_id,) in db.execute(
+                    f"""SELECT i.id FROM items i JOIN input_groups g ON g.id = i.group_id
+                        WHERE i.id IN ({placeholders}) AND g.split = 'development'""",
+                    tuple(row[2] for row in visible),
+                )
+            }
+            visible = [row for row in visible if row[2] in still_dev]
+            for _, group, item, revision in visible:
+                policy.expose(db, group, item, revision, context_incomplete=True)
     return ItemPage([row[0] for row in visible], more=len(rows) > _PAGE_SIZE)

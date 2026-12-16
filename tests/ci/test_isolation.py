@@ -39,6 +39,20 @@ def test_adk_copy_rejects_unexpected_python_links(tmp_path: Path) -> None:
     assert not (copy / "src" / "_workspace.py").exists()
 
 
+def test_adk_copy_rejects_symlinked_prompts_dir(tmp_path: Path) -> None:
+    source, copy, outside = tmp_path / "source", tmp_path / "copy", tmp_path / "outside"
+    (source / "src").mkdir(parents=True)
+    outside.mkdir()
+    (outside / "instruction.md").write_text("outside")
+    for name in ("pyproject.toml", "uv.lock"):
+        (source / name).write_text("fixture")
+    (source / "prompts").symlink_to(outside, target_is_directory=True)
+    copy.mkdir()
+    with pytest.raises(ValueError, match="prompt link"):
+        prepare_copy(source, copy)
+    assert not (copy / "prompts").exists()
+
+
 @pytest.mark.parametrize("path", ["questions/private.jsonl", "other/file.py", ".env", "src/x.log"])
 def test_distributions_reject_unexpected_members(path: str) -> None:
     with pytest.raises(ValueError):

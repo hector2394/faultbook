@@ -1,4 +1,5 @@
 import asyncio
+import math
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
@@ -18,6 +19,8 @@ from dataset.source import (
 )
 
 TELEMETRY_SCHEMA = "otel_semconv_1_44"
+MONTHLY_BUDGET_USD = 30.0
+MAX_CALL_COST_USD = 0.02
 
 
 @dataclass(frozen=True)
@@ -31,11 +34,32 @@ class BatchRequest:
     input_origin: Literal["synthetic", "organic"] | None = None
 
 
-def validate_run_options(concurrency: int, limit: int | None) -> None:
+def validate_run_options(
+    concurrency: int, limit: int | None, max_cost: float | None = None
+) -> None:
     if concurrency < 1:
         raise ValueError("--concurrency must be at least 1")
     if limit is not None and limit < 0:
         raise ValueError("--limit must be at least 0")
+    if max_cost is not None and (
+        isinstance(max_cost, bool)
+        or not math.isfinite(max_cost)
+        or not 0 < max_cost <= MONTHLY_BUDGET_USD
+    ):
+        raise ValueError(f"--max-cost must be between 0 and {MONTHLY_BUDGET_USD:.0f} USD")
+
+
+def check_live_budget(request: BatchRequest, max_cost: float | None, max_llm_calls: int) -> None:
+    validate_run_options(request.concurrency, request.limit, max_cost)
+    if max_cost is None:
+        raise SystemExit("Live Vertex AI runs require --max-cost (USD) to reserve a budget.")
+    count = len(_load(request)[: request.limit])
+    reserved = count * max_llm_calls * MAX_CALL_COST_USD
+    if reserved > max_cost:
+        raise SystemExit(
+            f"Worst-case batch budget (${reserved:.2f} for {count} questions) "
+            f"exceeds --max-cost (${max_cost:.2f}). Lower --limit or raise --max-cost."
+        )
 
 
 def utc_now() -> datetime:

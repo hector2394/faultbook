@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { ToolCall, ToolResult } from '@/model'
@@ -62,11 +62,13 @@ export function CodeBlock({ title, text }: { title: string; text: string }) {
   )
 }
 
-export function ToolDetails({ call }: { call: ToolCall }) {
+export const ToolDetails = memo(function ToolDetails({ call }: { call: ToolCall }) {
+  const argsText = useMemo(() => JSON.stringify(call.arguments, null, 2), [call.arguments])
+  const resultText = useMemo(() => describeResult(call.result).text(), [call.result])
   return (
     <div className="space-y-2 border-t px-4 pb-4 pt-2">
-      <CodeBlock title="Arguments" text={JSON.stringify(call.arguments, null, 2)} />
-      <CodeBlock title="Tool result" text={describeResult(call.result).text()} />
+      <CodeBlock title="Arguments" text={argsText} />
+      <CodeBlock title="Tool result" text={resultText} />
     </div>
   )
-}
+})

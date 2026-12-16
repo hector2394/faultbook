@@ -87,6 +87,16 @@ def test_existing_database_must_stay_private(project: Project, source: Path, pro
         project.import_file(BATCH, source, lambda _: [ROW])
 
 
+def test_database_wal_sidecar_must_stay_private(project: Project, source: Path) -> None:
+    wal = project.directory / "faultbook.db-wal"
+    wal.touch(mode=0o600)
+    wal.chmod(0o644)
+    with pytest.raises(ValueError, match="private"):
+        Project("sample", home=source.parent)
+    with pytest.raises(ValueError):
+        project.import_file(BATCH, source, lambda _: [ROW])
+
+
 @pytest.mark.parametrize("kind", ["file", "parent", "shared ancestor"])
 def test_redirectable_source_is_rejected_before_copy(
     project: Project, source: Path, kind: str
