@@ -228,6 +228,11 @@ export interface components {
             mode: number;
             /** Note */
             note: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
             /** Revision */
             revision: number;
             /** Rubric */
@@ -250,6 +255,11 @@ export interface components {
             kind: "define";
             /** Mode */
             mode: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
             /** Version */
             version: number;
         };
@@ -471,6 +481,11 @@ export interface components {
             mode: number;
             /** Note */
             note: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
             /** Reversed */
             reversed: boolean;
             /** Reviewer */
@@ -555,6 +570,11 @@ export interface components {
             passed: string;
             /** Predecessors */
             predecessors: number[];
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
             /** Revision */
             revision: number;
             /** Rule */
