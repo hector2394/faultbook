@@ -699,3 +699,81 @@ def test_cli_keeps_input_name_and_paths_private(
     assert str(batch.runs_dir) not in captured.out
     [folder] = batch.runs_dir.iterdir()
     assert "private" not in folder.name and folder.name in captured.out
+
+
+def test_live_run_requires_and_enforces_max_cost_budget(
+    batch: BatchRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prompt = batch.db_path.parent / "prompt.md"
+    prompt.write_text(batch.instruction, encoding="utf-8")
+    settings = Settings(
+        google_cloud_project="demo-project",
+        google_cloud_location="global",
+        model="gemini-2.5-flash-001",
+        data_dir=batch.db_path.parent,
+        runs_dir=batch.runs_dir,
+        prompt_path=prompt,
+    )
+    called = False
+
+    def fail_if_built(_: Settings) -> ScriptedLlm:
+        nonlocal called
+        called = True
+        raise AssertionError("Should block before creating live Vertex AI client")
+
+    monkeypatch.setattr(main, "build_gemini", fail_if_built)
+    with pytest.raises(SystemExit, match="--max-cost"):
+        main.main(
+            ["run", str(batch.questions_path), "--input-origin", "synthetic"],
+            settings=settings,
+        )
+    with pytest.raises(SystemExit, match="budget"):
+        main.main(
+            [
+                "run",
+                str(batch.questions_path),
+                "--input-origin",
+                "synthetic",
+                "--max-cost",
+                "0.0001",
+            ],
+            settings=settings,
+        )
+    with pytest.raises(SystemExit) as bad_cap:
+        main.parse_args(["run", "input.jsonl", "--max-cost", "35"])
+    assert bad_cap.value.code == 2
+    assert not called
+
+
+def test_unpinned_model_alias_logs_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from batch import composition
+
+    def fake_client(**_: object) -> object:
+        return object()
+
+    def fake_gemini(**kwargs: object) -> dict[str, object]:
+        return dict(kwargs)
+
+    monkeypatch.setattr(composition, "Client", fake_client)
+    monkeypatch.setattr(composition, "Gemini", fake_gemini)
+    settings = Settings(
+        google_cloud_project="demo-project",
+        google_cloud_location="global",
+        model="gemini-3.5-flash-lite",
+        data_dir=tmp_path,
+        runs_dir=tmp_path,
+        prompt_path=tmp_path / "instruction.md",
+    )
+    with caplog.at_level("WARNING"):
+        composition.build_gemini(settings)
+    assert "unpinned model alias" in caplog.text.lower()
+
+
+def test_packaged_prompt_loads_cleanly() -> None:
+    from config import load_settings
+
+    settings = load_settings()
+    text = settings.prompt_path.read_text(encoding="utf-8")
+    assert text.strip()

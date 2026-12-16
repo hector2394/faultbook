@@ -14,6 +14,12 @@ WORKSPACE = ROOT / "src/faultbook/_workspace.py"
 def prepare_copy(source: Path, destination: Path, *, verify_public: bool = False) -> None:
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copyfile(source / name, destination / name)
+    prompt = source / "prompts" / "instruction.md"
+    if prompt.is_symlink():
+        raise ValueError("Unexpected prompt link")
+    if prompt.is_file():
+        (destination / "prompts").mkdir()
+        shutil.copyfile(prompt, destination / "prompts" / "instruction.md")
     for folder in ("src", "tests"):
         for path in (source / folder).rglob("*.py"):
             target = destination / path.relative_to(source)
