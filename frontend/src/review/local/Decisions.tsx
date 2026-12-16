@@ -1,0 +1,301 @@
+import { useEffect, useRef, useState } from 'react'
+import { Check, Clock3, Undo2, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { canUseShortcut } from '@/layout/keys'
+import { reviewHref } from '@/local/itemRoutes'
+import type { Execution } from '@/local/api'
+import { ExecutionDetail } from '@/local/ItemsPage'
+import type { Label, Mode, Save } from './session'
+
+type Props = {
+  project: string
+  trace: Execution
+  revision: number
+  mode?: Mode
+  label?: Label
+  history: Label[]
+  save: Save
+  move: (delta: number) => void
+  advance: () => void
+  undo: () => void
+  canUndo: boolean
+  dirty: (value: boolean) => void
+  busy: boolean
+}
+
+export function Decisions({
+  project,
+  trace,
+  revision,
+  mode,
+  label,
+  history,
+  save,
+  move,
+  advance,
+  undo,
+  canUndo,
+  dirty,
+  busy,
+}: Props) {
+  const blocked = trace.conflicting !== false
+  const evidence = useRef<HTMLDivElement>(null)
+  const calls = trace.trace?.spans.filter((span) => span.operation === 'tool' && span.id) ?? []
+  function inspect(id: string) {
+    const details = evidence.current?.querySelectorAll<HTMLDetailsElement>('details[data-span]')
+    const linked = Array.from(details ?? []).find((d) => d.dataset.span === id)
+    if (linked) {
+      linked.open = true
+      linked.scrollIntoView({ block: 'center' })
+    }
+  }
+  const [writing, setWriting] = useState(false)
+  const [note, setNote] = useState(label?.note ?? '')
+  const [call, setCall] = useState(label?.call ?? '')
+  const [reason, setReason] = useState('')
+  const input = useRef<HTMLTextAreaElement>(null)
+  const reasonInput = useRef<HTMLInputElement>(null)
+  function fail() {
+    setWriting(true)
+    dirty(true)
+  }
+  useEffect(() => {
+    if (writing) input.current?.focus()
+  }, [writing])
+  async function decide(value: Label['value']) {
+    if (busy) return
+    if (value === 'Fail' && !note.trim()) {
+      fail()
+      input.current?.focus()
+      return
+    }
+    if (label && !reason.trim()) {
+      reasonInput.current?.focus()
+      return
+    }
+    const ok = await save({
+      kind: 'decide',
+      execution: trace.id,
+      revision,
+      mode: mode?.id ?? 0,
+      rubric: mode?.revision ?? 0,
+      value,
+      note: value === 'Fail' ? note.trim() : '',
+      call: value === 'Fail' && call ? call : null,
+      reason: label ? reason.trim() : '',
+    })
+    if (ok) {
+      dirty(false)
+      setWriting(false)
+      setReason('')
+      advance()
+    }
+  }
+  useEffect(() => {
+    function key(event: KeyboardEvent) {
+      if (!canUseShortcut(event) || event.metaKey || event.ctrlKey || busy) return
+      const k = event.key.toLowerCase()
+      if (k === 'e') {
+        const spans = Array.from(evidence.current?.querySelectorAll('details') ?? [])
+        const open = spans.some((span) => !span.open)
+        spans.forEach((span) => {
+          span.open = open
+        })
+      } else if (k === 'j' || k === 'arrowright') move(1)
+      else if (k === 'k' || k === 'arrowleft') move(-1)
+      else if (k === 'u' && canUndo && !writing) undo()
+      else if (writing || (blocked && (k === 'p' || k === 'f'))) return
+      else if (k === 'p') void decide(mode ? 'Present' : 'Pass')
+      else if (k === 'f') {
+        if (mode) void decide('Absent')
+        else fail()
+      } else if (k === 'd') void decide(mode ? 'Unreviewed' : 'Defer')
+      else return
+      event.preventDefault()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  return (
+    <div className="review-grid">
+      <div
+        ref={evidence}
+        className="min-w-0 space-y-4 overflow-y-auto p-5 sm:p-8 lg:px-12"
+        tabIndex={0}
+        role="region"
+        aria-label="Trace evidence"
+      >
+        <ExecutionDetail item={trace} />
+      </div>
+      <aside
+        aria-label="Review decision"
+        className="min-w-0 space-y-5 overflow-y-auto border-t bg-muted p-5 [overflow-wrap:anywhere] lg:border-l lg:border-t-0"
+      >
+        <div className="space-y-2">
+          <div className="text-xs font-medium text-secondary">
+            {mode ? 'Failure mode · Revision ' + mode.revision : 'Outcome · First pass'}
+          </div>
+          <h2>{mode?.name ?? 'Did the user get a usable answer?'}</h2>
+          {mode && (
+            <>
+              <p>{mode.definition}</p>
+              <p className="font-medium">{mode.rule}</p>
+              <details>
+                <summary className="cursor-pointer text-link">See examples</summary>
+                <p className="mt-2">Pass · {mode.passed}</p>
+                <p>Fail · {mode.failed}</p>
+              </details>
+            </>
+          )}
+        </div>
+        {blocked && (
+          <p role="status" className="text-warning">
+            {trace.conflicting
+              ? 'Resolve the conflicting evidence before recording a verdict.'
+              : 'The evidence could not be checked for conflicts.'}{' '}
+            <a className="text-link underline" href={reviewHref(project, trace.id)}>
+              Review evidence
+            </a>
+          </p>
+        )}
+        {label && (
+          <div className="space-y-2 rounded-lg border bg-background p-3">
+            <div className="font-medium">Saved · {label.value}</div>
+            {label.note && <p className="whitespace-pre-wrap">{label.note}</p>}
+            {label.reason && <p className="text-sm text-secondary">Reason · {label.reason}</p>}
+            {label.call && (
+              <Button variant="ghost" size="sm" onClick={() => inspect(label.call!)}>
+                Inspect linked call
+              </Button>
+            )}
+          </div>
+        )}
+        <fieldset disabled={busy} className="min-w-0 space-y-3">
+          {label && (
+            <label className="block text-sm font-medium">
+              Reason for revision
+              <input
+                ref={reasonInput}
+                value={reason}
+                maxLength={4000}
+                className="mt-1 block w-full rounded-md border bg-background p-2 font-normal"
+                placeholder="Required before replacing the saved label."
+                onChange={(event) => {
+                  setReason(event.target.value)
+                  dirty(event.target.value.trim().length > 0 || writing)
+                }}
+              />
+            </label>
+          )}
+          {!writing ? (
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                disabled={blocked}
+                variant="outline"
+                onClick={() => decide(mode ? 'Present' : 'Pass')}
+              >
+                <Check />
+                {mode ? 'Present' : 'Pass'} <kbd>P</kbd>
+              </Button>
+              <Button
+                disabled={blocked}
+                variant="outline"
+                onClick={() => (mode ? decide('Absent') : fail())}
+              >
+                <X />
+                {mode ? 'Absent' : 'Fail'} <kbd>F</kbd>
+              </Button>
+              <Button
+                className="col-span-2"
+                variant="ghost"
+                onClick={() => decide(mode ? 'Unreviewed' : 'Defer')}
+              >
+                <Clock3 />
+                {mode ? 'Unreviewed' : 'Defer'} <kbd>D</kbd>
+              </Button>
+            </div>
+          ) : (
+            <>
+              <label className="block font-medium">
+                First problem
+                <textarea
+                  ref={input}
+                  value={note}
+                  maxLength={4000}
+                  rows={4}
+                  className="mt-2 block w-full rounded-md border bg-background p-3 font-normal"
+                  placeholder="Explain what went wrong."
+                  onChange={(event) => setNote(event.target.value)}
+                  onKeyDown={(event) => {
+                    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                      event.preventDefault()
+                      void decide('Fail')
+                    }
+                    if (event.key === 'Escape') event.currentTarget.blur()
+                  }}
+                />
+              </label>
+              {calls.length > 0 && (
+                <select
+                  aria-label="Link a tool call"
+                  className="w-full rounded-md border bg-background p-2"
+                  value={call}
+                  onChange={(event) => setCall(event.target.value)}
+                >
+                  <option value="">No linked call</option>
+                  {calls.map((c, i) => (
+                    <option key={c.id} value={c.id ?? ''}>
+                      {i + 1} · {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <div className="flex gap-2">
+                <Button disabled={!note.trim() || (!!label && !reason.trim())} onClick={() => decide('Fail')}>
+                  Save failure
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setWriting(false)
+                    dirty(reason.trim().length > 0)
+                    setNote(label?.note ?? '')
+                    setCall(label?.call ?? '')
+                  }}
+                >
+                  Discard
+                </Button>
+              </div>
+            </>
+          )}
+          <Button variant="ghost" size="sm" disabled={!canUndo || writing} onClick={undo}>
+            <Undo2 />
+            Undo last label <kbd>U</kbd>
+          </Button>
+        </fieldset>
+        <details className="border-t pt-4">
+          <summary className="cursor-pointer font-medium">
+            Review history ({history.length})
+          </summary>
+          {[...history].reverse().map((entry) => (
+            <div key={entry.id} className="mt-3 border-l-2 pl-3">
+              <p className="font-medium">
+                {entry.value}
+                {entry.reversed ? ' · Undone' : ''}
+              </p>
+              <p className="text-xs text-secondary">
+                Evidence v{entry.revision}
+                {entry.mode ? ' · Rubric v' + entry.rubric : ''} · {entry.reviewer} ·{' '}
+                {entry.selection}
+              </p>
+              {entry.note && <p className="mt-1 whitespace-pre-wrap">{entry.note}</p>}
+              {entry.reason && (
+                <p className="mt-1 text-sm text-secondary">Reason · {entry.reason}</p>
+              )}
+            </div>
+          ))}
+        </details>
+      </aside>
+    </div>
+  )
+}

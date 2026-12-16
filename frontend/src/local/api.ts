@@ -235,7 +235,19 @@ export function createLocalApi(project: string, token: string) {
     })
   }
 
+  async function updateReview(
+    action: paths['/api/review']['post']['requestBody']['content']['application/json'],
+  ): Promise<Schemas['ReviewState']> {
+    const response = await request('/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(action),
+    })
+    return response.json()
+  }
+
   return {
+    updateReview,
     searchItems,
     startImport,
     uploadFile,

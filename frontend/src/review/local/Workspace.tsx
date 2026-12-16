@@ -1,0 +1,238 @@
+import { useEffect, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { ThemeMenu } from '@/layout/ThemeMenu'
+import { canUseShortcut } from '@/layout/keys'
+import { LocalApiError, accessProblem, type LocalApi } from '@/local/api'
+import { modes, type State, type Save } from './session'
+import { readPreferences, savePreferences } from './preferences'
+import { Queue } from './Queue'
+import { Modes } from './Modes'
+
+export function Workspace({
+  api,
+  project,
+  locked,
+}: {
+  api: LocalApi
+  project: string
+  locked: React.RefObject<boolean>
+}) {
+  const [state, setState] = useState<State>()
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [page, setPage] = useState('Outcome')
+  const [active, setActive] = useState(0)
+  const [positions, setPositions] = useState<Record<number, string>>({})
+  const [filters, setFilters] = useState<Record<number, string>>({})
+  const options = state ? modes(state) : []
+  const mode =
+    page === 'Failure modes'
+      ? (options.find((item) => item.id === active) ?? options[0])
+      : undefined
+  const key = mode?.id ?? 0
+  useEffect(() => {
+    let live = true
+    api
+      .updateReview({ kind: 'open' })
+      .then((data) => {
+        if (!live) return
+        const view = readPreferences(project)
+        if (view === null) setNotice('Queue preferences could not be loaded. Using defaults.')
+        if (view) {
+          setPage(view.page)
+          setActive(view.active)
+          setPositions(view.positions)
+          setFilters(view.filters)
+        }
+        setState(data)
+      })
+      .catch(() => {
+        if (live) setError('Could not open review. Check the import server.')
+      })
+    return () => {
+      live = false
+    }
+  }, [api, project])
+  useEffect(() => {
+    if (state && !savePreferences(project, { page, active, positions, filters })) {
+      setNotice(
+        'Queue preferences could not be saved in this browser. Decisions stay in the project.',
+      )
+    }
+  }, [project, state, page, active, positions, filters])
+  function allow() {
+    if (busy || dirty) return false
+    setError('')
+    return true
+  }
+  useEffect(() => {
+    locked.current = busy || dirty
+    function leave(event: BeforeUnloadEvent) {
+      if (dirty || busy) event.preventDefault()
+    }
+    function keydown(event: KeyboardEvent) {
+      if (!canUseShortcut(event) || event.metaKey || event.ctrlKey || !mode) return
+      const next = options[Number(event.key) - 1]
+      if (next && allow()) {
+        event.preventDefault()
+        setActive(next.id)
+      }
+    }
+    window.addEventListener('beforeunload', leave)
+    window.addEventListener('keydown', keydown)
+    return () => {
+      locked.current = false
+      window.removeEventListener('beforeunload', leave)
+      window.removeEventListener('keydown', keydown)
+    }
+  })
+  if (!state)
+    return error ? (
+      <p role="alert">
+        {error} <a href="#/items">Back to Items</a>
+      </p>
+    ) : (
+      <p className="page">Opening review…</p>
+    )
+  const save: Save = async (change) => {
+    if (busy) return false
+    setBusy(true)
+    setError('')
+    try {
+      const next = await api.updateReview({ ...change, version: state.version })
+      if (
+        change.kind === 'define' &&
+        change.mode &&
+        modes(next).find((m) => m.id === change.mode)?.revision !==
+          options.find((m) => m.id === change.mode)?.revision
+      ) {
+        setPositions((prev) => ({ ...prev, [change.mode]: '' }))
+        setFilters((prev) => ({ ...prev, [change.mode]: 'All' }))
+      }
+      setState(next)
+      return true
+    } catch (reason) {
+      setError(
+        accessProblem(reason) ??
+          (reason instanceof LocalApiError && reason.status === 413
+            ? 'Trace evidence exceeds the display budget. Defer or leave it unreviewed.'
+            : undefined) ??
+          (reason instanceof LocalApiError && reason.status === 409 ? reason.problem : undefined) ??
+          'Save failed. Check the fields and try again.',
+      )
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <header className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-5">
+        <Button asChild size="sm" variant="ghost">
+          <a
+            href="#/items"
+            onClick={(event) => {
+              if (!allow()) event.preventDefault()
+            }}
+          >
+            <ArrowLeft />
+            Items
+          </a>
+        </Button>
+        <nav aria-label="Review queues" className="flex flex-wrap gap-1">
+          {['Outcome', 'Failure modes', 'Group notes'].map((name) => (
+            <Button
+              size="sm"
+              key={name}
+              variant={page === name ? 'soft' : 'ghost'}
+              aria-pressed={page === name}
+              disabled={dirty || busy}
+              onClick={() => {
+                if (allow()) setPage(name)
+              }}
+            >
+              {name}
+            </Button>
+          ))}
+        </nav>
+        <ThemeMenu />
+      </header>
+      <div className="review-frame">
+        {notice && (
+          <p role="status" className="bg-muted px-5 py-2 text-sm">
+            {notice}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="bg-muted px-5 py-2 text-danger">
+            {error}
+          </p>
+        )}
+        {dirty && (
+          <p role="status" className="bg-muted px-5 py-2 text-sm text-secondary">
+            Save or discard your draft before leaving.
+          </p>
+        )}
+        {page === 'Group notes' ? (
+          <Modes
+            api={api}
+            project={project}
+            state={state}
+            save={save}
+            busy={busy}
+            dirty={setDirty}
+          />
+        ) : page === 'Failure modes' && !mode ? (
+          <main className="page space-y-4">
+            <h1>No failure modes yet</h1>
+            <p>Group failure notes and write a decision rule to start this pass.</p>
+            <Button onClick={() => setPage('Group notes')}>Create a mode</Button>
+          </main>
+        ) : (
+          <>
+            {mode && (
+              <div
+                role="region"
+                aria-label="Rubric selection"
+                className="flex items-center gap-3 border-b px-5 py-2 text-sm"
+              >
+                <label htmlFor="active-mode">Active rubric</label>
+                <select
+                  className="min-w-0 rounded-md border bg-background p-1.5"
+                  id="active-mode"
+                  disabled={busy}
+                  value={mode.id}
+                  onChange={(event) => setActive(Number(event.target.value))}
+                >
+                  {options.map((m, i) => (
+                    <option key={m.id} value={m.id}>
+                      {i + 1}. {m.name} · v{m.revision}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <Queue
+              project={project}
+              api={api}
+              key={key}
+              state={state}
+              mode={mode}
+              save={save}
+              busy={busy}
+              dirty={setDirty}
+              allow={allow}
+              position={positions[key]}
+              select={(id) => setPositions((prev) => ({ ...prev, [key]: id }))}
+              filter={filters[key] ?? 'All'}
+              setFilter={(value) => setFilters((prev) => ({ ...prev, [key]: value }))}
+            />
+          </>
+        )}
+      </div>
+    </>
+  )
+}

@@ -12,6 +12,7 @@ from faultbook.ingest.otlp import summary as otlp_summary
 from faultbook.ingest.project import Project
 from faultbook.ingest.records import Batch, Json
 from tests.api.test_ingest import MAPPING, ROW, client, put
+from tests.api.test_review import FAIL, OPEN, URL
 
 _FIXTURES = Path(__file__).parent.parent / "ingest" / "otlp" / "fixtures"
 _SYNTHETIC_SOURCE = "synthetic-otel"
@@ -89,6 +90,9 @@ def test_otlp_conflicts_preserve_both_normalized_values(tmp_path: Path, logs_fir
         span = detail["trace"]["spans"][1]
         assert detail["conflicting"] is True
         assert _TOKENS not in span["fields"]
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        decision = {**FAIL, "execution": item["id"], "revision": item["revision"]}
+        assert ui.post(URL, json=decision).status_code == 409
         assert span["conflict_values"][_TOKENS] == [
             {"text": "8", "kind": "integer"},
             {"text": "9", "kind": "integer"},
@@ -314,3 +318,18 @@ def test_uncomputable_trace_is_unavailable_not_clean(
         assert detail["trace_unavailable"] is True
         assert detail["unresolved"] is True
         assert detail["conflicting"] is None
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        decision = {**FAIL, "execution": item["id"], "revision": item["revision"]}
+        assert ui.post(URL, json=decision).status_code == 409
+
+
+def test_review_only_links_a_tool_from_the_checked_trace(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        tool = _span(1, "execute_tool reading", [])
+        model = _span(2, "generate_content reading", [])
+        _import_spans(ui, [tool, model])
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        decision = {**FAIL, "execution": item["id"], "revision": item["revision"]}
+        assert ui.post(URL, json={**decision, "call": model["spanId"]}).status_code == 409
+        saved = ui.post(URL, json={**decision, "call": tool["spanId"]}).json()
+        assert saved["history"][0]["call"] == tool["spanId"]

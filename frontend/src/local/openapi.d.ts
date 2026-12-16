@@ -190,12 +190,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Update Review */
+        post: operations["update_review_api_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @constant */
         ConfirmedResponse: true;
+        /** Decide */
+        Decide: {
+            /** Call */
+            call: string | null;
+            /** Execution */
+            execution: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "decide";
+            /** Mode */
+            mode: number;
+            /** Note */
+            note: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Revision */
+            revision: number;
+            /** Rubric */
+            rubric: number;
+            /**
+             * Value
+             * @enum {string}
+             */
+            value: "Pass" | "Fail" | "Defer" | "Present" | "Absent" | "Unreviewed";
+            /** Version */
+            version: number;
+        };
+        /** Define */
+        Define: {
+            fields: components["schemas"]["Rubric"];
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "define";
+            /** Mode */
+            mode: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Version */
+            version: number;
+        };
         /** DevelopmentItem */
         DevelopmentItem: {
             /** Conflicting */
@@ -307,6 +374,25 @@ export interface components {
             /** Step Id */
             step_id?: string | null;
         };
+        /** Group */
+        Group: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "group";
+            /** Mode */
+            mode: number;
+            /** Notes */
+            notes: number[];
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "add" | "move" | "remove";
+            /** Version */
+            version: number;
+        };
         /** HistoricalEvidence */
         HistoricalEvidence: {
             entry: components["schemas"]["EvidenceSource"];
@@ -378,6 +464,46 @@ export interface components {
         /** @enum {string} */
         JobStatus: "awaiting_file" | "receiving" | "needs_mapping" | "validating_mapping" | "ready" | "committing" | "interrupted" | "expired" | "rejected" | "complete" | "unconfirmed";
         JsonValue: unknown;
+        /** Label */
+        Label: {
+            /** Call */
+            call: string | null;
+            /** Execution */
+            execution: string;
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "decide";
+            /** Mode */
+            mode: number;
+            /** Note */
+            note: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Reversed */
+            reversed: boolean;
+            /** Reviewer */
+            reviewer: string;
+            /** Revision */
+            revision: number;
+            /** Rubric */
+            rubric: number;
+            /** Selection */
+            selection: string;
+            /**
+             * Value
+             * @enum {string}
+             */
+            value: "Pass" | "Fail" | "Defer" | "Present" | "Absent" | "Unreviewed";
+            /** Version */
+            version: number;
+        };
         /** MapImport */
         MapImport: {
             mapping: components["schemas"]["MappingChoices"];
@@ -424,6 +550,43 @@ export interface components {
             /** Id */
             id: string;
             other: components["schemas"]["ReviewRun"];
+        };
+        /** Mode */
+        Mode: {
+            /** Definition */
+            definition: string;
+            /** Failed */
+            failed: string;
+            /**
+             * Fix
+             * @enum {string}
+             */
+            fix: "None" | "Prompt" | "Tool";
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Passed */
+            passed: string;
+            /** Predecessors */
+            predecessors: number[];
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Revision */
+            revision: number;
+            /** Rule */
+            rule: string;
+        };
+        /** Open */
+        Open: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "open";
         };
         /** @enum {string} */
         Operation: "model" | "tool" | "wrapper" | "span" | "log";
@@ -505,6 +668,13 @@ export interface components {
             step_id?: string | null;
             value: components["schemas"]["EvidenceValue"] | null;
         };
+        /** ReviewItem */
+        ReviewItem: {
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: number;
+        };
         /** ReviewRun */
         ReviewRun: {
             /** Execution Id */
@@ -515,6 +685,43 @@ export interface components {
             outcome: components["schemas"]["EvidenceValue"] | null;
             /** Source */
             source: string;
+        };
+        /** ReviewState */
+        ReviewState: {
+            /** Groups */
+            groups: {
+                [key: string]: number[];
+            };
+            /** History */
+            history: components["schemas"]["Label"][];
+            /** Items */
+            items: components["schemas"]["ReviewItem"][];
+            /** Last Group */
+            last_group: number | null;
+            /** Modes */
+            modes: components["schemas"]["Mode"][];
+            /** Version */
+            version: number;
+        };
+        /** Rubric */
+        Rubric: {
+            /** Definition */
+            definition: string;
+            /** Failed */
+            failed: string;
+            /**
+             * Fix
+             * @enum {string}
+             */
+            fix: "None" | "Prompt" | "Tool";
+            /** Name */
+            name: string;
+            /** Passed */
+            passed: string;
+            /** Predecessors */
+            predecessors: number[];
+            /** Rule */
+            rule: string;
         };
         /** SamplingSelection */
         SamplingSelection: {
@@ -629,6 +836,18 @@ export interface components {
             kind: components["schemas"]["ValueKind"];
             /** Text */
             text: string;
+        };
+        /** Undo */
+        Undo: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "undo";
+            /** Target */
+            target: number;
+            /** Version */
+            version: number;
         };
         /** @enum {string} */
         ValueKind: "null" | "boolean" | "integer" | "number" | "string" | "object" | "array";
@@ -1798,6 +2017,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    update_review_api_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Open"] | components["schemas"]["Decide"] | components["schemas"]["Define"] | components["schemas"]["Group"] | components["schemas"]["Undo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewState"];
                 };
             };
             /** @description Unauthorized */

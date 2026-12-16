@@ -39,6 +39,8 @@ from faultbook.ingest.project import Project
 from faultbook.ingest.ui_evidence import EvidenceUnavailable
 from faultbook.ingest.ui_jobs import SamplingSelectionConflict, StaleJob
 from faultbook.ingest.ui_mappings import SavedMappingStale
+from faultbook.review.models import Command, ReviewState
+from faultbook.review.session import ReviewError, review
 
 _MAX_SETTINGS_BYTES = 64 * 1024
 _API_ERRORS: dict[int | str, dict[str, type[ProblemResponse]]] = {
@@ -108,6 +110,15 @@ def _routes(project: Project, scope: str) -> APIRouter:
     )
 
     evidence = LocalEvidenceReview(project.ui_database)
+
+    @router.post("/review", max_body_size=_MAX_SETTINGS_BYTES)
+    def update_review(action: Command) -> ReviewState:
+        try:
+            return review(project.ui_database, action)
+        except ReviewError as error:
+            raise HTTPException(409, str(error)) from None
+        except DetailUnavailable:
+            raise HTTPException(413, "item_evidence_unavailable") from None
 
     @router.get("/items")
     def items() -> Items:
