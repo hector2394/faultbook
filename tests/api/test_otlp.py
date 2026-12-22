@@ -18,6 +18,7 @@ from tests.api.test_review import FAIL, OPEN, URL
 _FIXTURES = Path(__file__).parent.parent / "ingest" / "otlp" / "fixtures"
 _SYNTHETIC_SOURCE = "synthetic-otel"
 _TOKENS = "gen_ai.usage.input_tokens"
+_INPUT = "gen_ai.input.messages"
 _OUTPUT = "gen_ai.output.messages"
 
 
@@ -269,16 +270,24 @@ def test_reviewer_sees_every_call_and_its_full_result(tmp_path: Path) -> None:
         assert ui.post(URL, json={**last, "call": trace["spans"][-1]["id"]}).status_code == 200
 
 
-def test_oversized_trace_says_that_evidence_is_missing(
+def test_oversized_trace_shortens_long_history_before_other_evidence(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(trace_view, "_MAX_TEXT", 100)
+    monkeypatch.setattr(trace_view, "_MAX_TEXT", 2000)
+    history: list[Json] = [
+        {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+        {"key": _INPUT, "value": {"stringValue": "h" * 1500}},
+    ]
+    result = "no unit recorded, " * 20
     with client(Project("trial", home=tmp_path)) as ui:
-        _import_spans(ui, [_tool_span(1, "a" * 60), _tool_span(2, "b" * 60)])
+        _import_spans(ui, [*(_span(key, "chat", history) for key in (1, 2)), _tool_span(3, result)])
         (item,) = ui.get("/api/items").json()["items"]
         trace = ui.get(f"/api/items/{item['id']}").json()["trace"]
-        first, second = (span["fields"]["gen_ai.tool.call.result"] for span in trace["spans"])
-        assert first == "a" * 60 and second.endswith("…") and len(second) < 60
+        *chats, tool = trace["spans"]
+        assert tool["name"] == "execute_tool lookup"
+        assert tool["fields"]["gen_ai.tool.call.result"] == result
+        shown = [chat["fields"][_INPUT] for chat in chats]
+        assert shown[0] == shown[1] and shown[0].endswith("h…") and len(shown[0]) > 700
         assert trace["truncated"] is True
 
 
