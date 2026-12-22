@@ -12,7 +12,7 @@ from faultbook.ingest.config import resolve_default_home
 from faultbook.ingest.database import UiDatabase, prepare_project, transaction
 from faultbook.ingest.detail_budget import enforce_detail_budget
 from faultbook.ingest.evidence import Fact, read_facts
-from faultbook.ingest.records import Batch, Identity
+from faultbook.ingest.records import Batch, Identity, Split
 from faultbook.ingest.ui_jobs import ImportLedger, StageStamp
 
 _VIEW_MAX_ROWS = 50_000
@@ -162,10 +162,18 @@ class Project:
 
 def read_development_item(db: sqlite3.Connection, item: int, *, bounded: bool) -> Item | None:
     """Read the evidence within the caller's project transaction."""
+    return _read_split(db, item, "development", bounded=bounded)
+
+
+def read_test_item(db: sqlite3.Connection, item: int) -> Item | None:
+    """Read reserved evidence for a blind test, which records who has seen it."""
+    return _read_split(db, item, "test", bounded=True)
+
+
+def _read_split(db: sqlite3.Connection, item: int, split: Split, *, bounded: bool) -> Item | None:
     if bounded:
         group = db.execute(
-            "SELECT group_id FROM item_state WHERE id = ? AND split = 'development'",
-            (item,),
+            "SELECT group_id FROM item_state WHERE id = ? AND split = ?", (item, split)
         ).fetchone()
         if group is None:
             return None
@@ -176,8 +184,8 @@ def read_development_item(db: sqlite3.Connection, item: int, *, bounded: bool) -
     row = db.execute(
         """SELECT group_id, source, execution_id, revision, provisional, needs_confirmation,
                   conflicting, retired FROM reviewed_items
-           WHERE id = ? AND split = 'development'""",
-        (item,),
+           WHERE id = ? AND split = ?""",
+        (item, split),
     ).fetchone()
     if row is None:
         return None

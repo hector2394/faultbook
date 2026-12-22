@@ -187,7 +187,7 @@ def test_invalid_ordinary_rows_stop_before_the_mapper(tmp_path: Path) -> None:
         assert ui.post(key + "/confirm").status_code == 409
 
 
-def _span_export(rows: list[dict[str, Json]]) -> bytes:
+def span_export(rows: list[dict[str, Json]]) -> bytes:
     return json.dumps({"resourceSpans": [{"scopeSpans": [{"spans": rows}]}]}).encode()
 
 
@@ -205,7 +205,7 @@ def _span(key: int, name: str, attributes: list[Json], *, failed: bool = False) 
 
 def _import_spans(ui: TestClient, rows: list[dict[str, Json]]) -> None:
     route = _start(ui)
-    assert _stage(ui, route, _span_export(rows), filename="spans.jsonl")["status"] == "ready"
+    assert _stage(ui, route, span_export(rows), filename="spans.jsonl")["status"] == "ready"
     assert ui.post(route + "/confirm").json()["status"] == "complete"
 
 
@@ -246,7 +246,7 @@ def test_unlisted_conflict_remains_authoritative_without_revealing_data(
         assert key not in response.text and "Synthetic second value" not in response.text
 
 
-def _tool_span(key: int, result: str) -> dict[str, Json]:
+def tool_span(key: int, result: str) -> dict[str, Json]:
     values = {
         "gen_ai.operation.name": "execute_tool",
         "gen_ai.tool.name": "lookup",
@@ -262,7 +262,7 @@ def _tool_span(key: int, result: str) -> dict[str, Json]:
 def test_reviewer_sees_every_call_and_its_full_result(tmp_path: Path) -> None:
     results = [f"{key}: " + "synthetic row, " * 1500 for key in range(1, 41)]
     with client(Project("trial", home=tmp_path)) as ui:
-        _import_spans(ui, [_tool_span(key, text) for key, text in enumerate(results, 1)])
+        _import_spans(ui, [tool_span(key, text) for key, text in enumerate(results, 1)])
         (item,) = ui.post(URL, json=OPEN).json()["items"]
         trace = ui.get(f"/api/items/{item['id']}").json()["trace"]
         assert [span["fields"]["gen_ai.tool.call.result"] for span in trace["spans"]] == results
@@ -281,7 +281,7 @@ def test_oversized_trace_shortens_long_history_before_other_evidence(
     ]
     result = "no unit recorded, " * 20
     with client(Project("trial", home=tmp_path)) as ui:
-        _import_spans(ui, [*(_span(key, "chat", history) for key in (1, 2)), _tool_span(3, result)])
+        _import_spans(ui, [*(_span(key, "chat", history) for key in (1, 2)), tool_span(3, result)])
         (item,) = ui.get("/api/items").json()["items"]
         trace = ui.get(f"/api/items/{item['id']}").json()["trace"]
         *chats, tool = trace["spans"]

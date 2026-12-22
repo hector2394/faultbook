@@ -96,9 +96,10 @@ def expose(
     *,
     choices_shown: bool = True,
     context_incomplete: bool = False,
+    purpose: str = "development",
 ) -> None:
     db.execute("UPDATE input_groups SET exposed = 1 WHERE policy_id = ?", (_policy_id(db, group),))
-    record_event(db, group, "exposure", "development", revision, item)
+    record_event(db, group, "exposure", purpose, revision, item)
     event = db.execute("SELECT last_insert_rowid()").fetchone()[0]
     if not choices_shown or context_incomplete:
         db.execute(

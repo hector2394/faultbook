@@ -43,7 +43,7 @@ def read_item(project: Project, scope: str, key: str) -> DevelopmentItem | None:
             opaque = item_key(db, number)
         except EvidenceUnavailable:
             return None
-    return _present_item(item, opaque)
+    return present_item(item, opaque)
 
 
 def _legacy_number(scope: str, key: str) -> int | None:
@@ -61,7 +61,7 @@ def _legacy_number(scope: str, key: str) -> int | None:
     return number
 
 
-def _present_item(item: Item, key: str) -> DevelopmentItem:
+def present_item(item: Item, key: str) -> DevelopmentItem:
     input_text, input_kind = _text(item, "input")
     reference, reference_kind = _text(item, "reference")
     trace, trace_conflicting = trace_of(item)
