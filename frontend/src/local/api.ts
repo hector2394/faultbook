@@ -274,7 +274,19 @@ export function createLocalApi(project: string, token: string) {
     return response.json()
   }
 
+  async function updateBudget(
+    action: paths['/api/budget']['post']['requestBody']['content']['application/json'],
+  ): Promise<Schemas['BudgetState']> {
+    const response = await request('/budget', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(action),
+    })
+    return response.json()
+  }
+
   return {
+    updateBudget,
     updateBlindTest,
     updateJudge,
     updateReview,

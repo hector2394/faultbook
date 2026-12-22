@@ -7,6 +7,7 @@ import { modes, type State, type Mode } from '@/review/local/session'
 import { ModeHeader } from './ModeHeader'
 import { Configuration, initial, type Settings } from './Settings'
 import { History, Changes } from './History'
+import { CostApproval } from './paid/CostApproval'
 
 type Props = {
   api: LocalApi
@@ -30,7 +31,7 @@ export function Judges(props: Props) {
     <main className="page w-full space-y-6 overflow-y-auto [overflow-wrap:anywhere]">
       <ModeHeader
         title="Judges"
-        about="Local Python · Development only · No network or fees"
+        about="Development only · Packaged checks run on this computer · Model judges send evidence to OpenAI and cost money"
         options={options}
         mode={mode}
         select={props.select}
@@ -77,6 +78,7 @@ function Editor({
   const items = state.items.filter((t) => data?.eligible.includes(t.id))
   const item = items.find((t) => t.id === selected) ?? items[0]
   const running = data?.runs.some((run) => run.status === 'running')
+  const paid = latest?.snapshot.settings.rule.check === 'model'
   useEffect(() => {
     let live = true
     let timer: number
@@ -120,7 +122,10 @@ function Editor({
           setError('Another tab changed this judge. Reload the page.')
           return
         }
-        setPreview(next.missing ?? JSON.stringify(next.preview, null, 2))
+        setPreview(
+          next.missing ??
+            JSON.stringify(next.request ? JSON.parse(next.request) : next.preview, null, 2),
+        )
       }
       if (action.kind === 'save') discard()
       setData(next)
@@ -174,6 +179,7 @@ function Editor({
               change={(next) => {
                 if (next.fields !== settings.fields) setApproved([])
                 setDraft(next)
+                setData({ ...data, quote: null })
                 setDirty(true)
                 setPreview('')
                 setError('')
@@ -235,14 +241,14 @@ function Editor({
                   disabled={!items.length}
                   onClick={() =>
                     submit({
-                      kind: latest.frozen ? 'run' : 'freeze',
+                      kind: !latest.frozen ? 'freeze' : paid ? 'quote' : 'run',
                       candidate: latest.id,
                       batch: data.batch,
                     })
                   }
                 >
                   {latest.frozen
-                    ? 'Run on ' +
+                    ? (paid ? 'See the cost for ' : 'Run on ') +
                       items.length +
                       ' development ' +
                       (items.length === 1 ? 'trace' : 'traces')
@@ -253,6 +259,23 @@ function Editor({
           </fieldset>
           {warning}
         </div>
+        {latest && data.quote && (
+          <CostApproval
+            key={data.quote.token}
+            api={api}
+            quote={data.quote}
+            busy={busy}
+            approve={() =>
+              submit({
+                kind: 'run',
+                candidate: latest.id,
+                batch: data.batch,
+                approval: data.quote?.token,
+              })
+            }
+            cancel={() => setData({ ...data, quote: null })}
+          />
+        )}
         <History
           data={data}
           project={project}
@@ -313,7 +336,9 @@ function Editor({
                   })
                 }
               >
-                Preview exact payload
+                {settings.rule.check === 'model'
+                  ? 'Preview exact request'
+                  : 'Preview exact payload'}
               </Button>
               {preview && data.instructions && (
                 <div className="whitespace-pre-wrap">

@@ -1,5 +1,6 @@
 import type { components } from '@/local/openapi'
 import { control } from '@/review/local/fields'
+import { models, type Model } from './paid/money'
 
 export type Settings = components['schemas']['Settings']
 export const initial: Settings = {
@@ -8,9 +9,15 @@ export const initial: Settings = {
   rule: { check: 'contains', text: '', case_sensitive: false },
 }
 
-function dropStalePlaceholders(instructions: string, nextFields: Settings['fields']) {
+const fieldNames = {
+  input: 'Input',
+  answer: 'Actual answer',
+  tool_results: 'Tool calls and results',
+}
+
+function dropStalePlaceholders(instructions: string, usable: Settings['fields']) {
   const stale = [...instructions.matchAll(/\{(input|answer|tool_errors)\}/g)].some(
-    (match) => !nextFields.includes(match[1] as Settings['fields'][number]),
+    (match) => !usable.includes(match[1] as Settings['fields'][number]),
   )
   return stale ? initial.instructions : instructions
 }
@@ -23,10 +30,14 @@ export function Configuration({
   change: (next: Settings) => void
 }) {
   const { fields, rule } = value
+  const paid = rule.check === 'model'
+  const readable = paid
+    ? (['input', 'answer', 'tool_results'] as const)
+    : (['input', 'answer'] as const)
   return (
     <>
       <label className="block font-medium">
-        Packaged check
+        Check
         <select
           className={control}
           value={rule.check}
@@ -35,25 +46,31 @@ export function Configuration({
             const nextFields: Settings['fields'] =
               id === 'tool_errors'
                 ? ['tool_errors']
-                : rule.check === 'tool_errors'
+                : rule.check === 'tool_errors' || fields.includes('tool_results')
                   ? ['answer']
                   : fields
             change({
               ...value,
               fields: nextFields,
-              instructions: dropStalePlaceholders(value.instructions, nextFields),
+              instructions: dropStalePlaceholders(
+                value.instructions,
+                id === 'model' ? [] : nextFields,
+              ),
               rule:
-                id === 'tool_errors'
-                  ? { check: id, allowed: 0 }
-                  : id === 'length'
-                    ? { check: id, maximum: 280 }
-                    : initial.rule,
+                id === 'model'
+                  ? { check: id, model: 'gpt-5.4-mini-2026-03-17' }
+                  : id === 'tool_errors'
+                    ? { check: id, allowed: 0 }
+                    : id === 'length'
+                      ? { check: id, maximum: 280 }
+                      : initial.rule,
             })
           }}
         >
           <option value="contains">Required text in each field</option>
           <option value="length">Total character limit</option>
           <option value="tool_errors">Recorded tool errors</option>
+          <option value="model">OpenAI model (paid)</option>
         </select>
       </label>
       {rule.check === 'contains' ? (
@@ -94,6 +111,23 @@ export function Configuration({
             }
           />
         </label>
+      ) : rule.check === 'model' ? (
+        <label className="block">
+          Model
+          <select
+            className={control}
+            value={rule.model}
+            onChange={(e) =>
+              change({ ...value, rule: { ...rule, model: e.target.value as Model } })
+            }
+          >
+            {Object.entries(models).map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
       ) : (
         <label className="block">
           Allowed errors
@@ -115,7 +149,7 @@ export function Configuration({
         {rule.check === 'tool_errors' ? (
           <p>Tool error count only. A successful retry still counts the earlier error.</p>
         ) : (
-          (['input', 'answer'] as const).map((field) => (
+          readable.map((field) => (
             <label key={field} className="flex items-center gap-2">
               <input
                 type="checkbox"
@@ -127,11 +161,11 @@ export function Configuration({
                   change({
                     ...value,
                     fields: nextFields,
-                    instructions: dropStalePlaceholders(value.instructions, nextFields),
+                    instructions: dropStalePlaceholders(value.instructions, paid ? [] : nextFields),
                   })
                 }}
               />
-              {field === 'answer' ? 'Actual answer' : 'Input'}
+              {fieldNames[field]}
             </label>
           ))
         )}
@@ -148,8 +182,14 @@ export function Configuration({
         />
       </label>
       <p className="text-sm text-secondary">
-        Only the packaged rule decides the verdict. Use each selected placeholder at most once{' '}
-        {fields.map((f) => '{' + f + '}').join(' ') || 'require a field.'}
+        {paid ? (
+          'The model also gets the failure mode, its decision rule and both approved examples. Evidence is sent separately, so leave out placeholders such as {answer}.'
+        ) : (
+          <>
+            Only the packaged rule decides the verdict. Use each selected placeholder at most once{' '}
+            {fields.map((f) => '{' + f + '}').join(' ') || 'require a field.'}
+          </>
+        )}
       </p>
     </>
   )

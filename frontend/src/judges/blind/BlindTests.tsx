@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { accessProblem, LocalApiError, type LocalApi } from '@/local/api'
 import { modes, type State } from '@/review/local/session'
 import { ModeHeader } from '../ModeHeader'
+import { CostApproval } from '../paid/CostApproval'
 import { BlindReport } from './BlindReport'
 import { LabelInput } from './LabelInput'
 import { describeLeftOut } from './leftOut'
@@ -10,6 +11,7 @@ import { StartForm, type BlindCommand } from './StartForm'
 
 type Data = Awaited<ReturnType<LocalApi['updateBlindTest']>>
 type WithoutMode<T> = T extends BlindCommand ? Omit<T, 'mode'> : never
+type Reading = Extract<WithoutMode<BlindCommand>, { kind: 'start' | 'resume' }>
 type Props = {
   api: LocalApi
   state: State
@@ -54,6 +56,7 @@ export function BlindTests(props: Props) {
 function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number }) {
   const [data, setData] = useState<Data>()
   const [error, setError] = useState('')
+  const [waiting, setWaiting] = useState<Reading>()
   const [stopped, setStopped] = useState(false)
   const open = data?.tests.find((test) => !test.report && !test.stale)
   const reading = open?.status === 'reading'
@@ -82,7 +85,11 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
     setError('')
     setStopped(false)
     try {
-      for (const action of actions) setData(await api.updateBlindTest({ ...action, mode }))
+      for (const action of actions) {
+        const next = await api.updateBlindTest({ ...action, mode })
+        // A quote changes nothing else, so keep the form and what was typed in it.
+        setData((now) => (now && action.kind === 'quote' ? { ...now, quote: next.quote } : next))
+      }
     } catch (reason) {
       setError(problem(reason))
       if (isOutdated(reason)) await refresh()
@@ -96,6 +103,15 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
     } catch (reason) {
       setError(problem(reason))
     }
+  }
+  function read(action: Reading, judge: { snapshot: { settings: { rule: { check: string } } } }) {
+    if (judge.snapshot.settings.rule.check !== 'model') return run(action)
+    setWaiting(action)
+    return run(
+      action.kind === 'resume'
+        ? { kind: 'quote', test: action.test }
+        : { kind: 'quote', digest: action.digest },
+    )
   }
   const warning = error && (
     <div role="alert" className="text-danger">
@@ -115,6 +131,16 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
   if (!data) return warning || <p role="status">Opening blind tests…</p>
   const { judge, locked, tests, input } = data
   const past = tests.filter((test) => test !== open)
+  const cost = data.quote && waiting && (
+    <CostApproval
+      key={data.quote.token}
+      api={api}
+      quote={data.quote}
+      busy={busy}
+      approve={() => run({ ...waiting, approval: data.quote?.token })}
+      cancel={() => setData({ ...data, quote: null })}
+    />
+  )
   return (
     <div className="space-y-6">
       {warning}
@@ -142,7 +168,11 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
           ) : (
             <>
               <p>The judge stopped early. The results so far are saved and stay hidden.</p>
-              <Button disabled={busy} onClick={() => run({ kind: 'resume', test: open.id })}>
+              {open.problem && <p className="text-warning">{open.problem}</p>}
+              <Button
+                disabled={busy || !!cost}
+                onClick={() => read({ kind: 'resume', test: open.id }, open.judge)}
+              >
                 Continue reading
               </Button>
             </>
@@ -171,7 +201,12 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
           <Button onClick={openJudges}>Open Judges</Button>
         </section>
       ) : locked.available ? (
-        <StartForm judge={judge} locked={locked} busy={busy} start={(action) => run(action)} />
+        <StartForm
+          judge={judge}
+          locked={locked}
+          busy={busy || !!cost}
+          start={(action) => read(action, judge)}
+        />
       ) : (
         <section className="space-y-3 rounded-lg border p-5">
           <h2>No unseen reserved inputs</h2>
@@ -185,6 +220,7 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
           </a>
         </section>
       )}
+      {cost}
       {past.map((test) => (
         <section
           key={test.id}

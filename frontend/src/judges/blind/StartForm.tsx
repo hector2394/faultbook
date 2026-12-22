@@ -30,7 +30,7 @@ export function StartForm({
     : locked.left_out.unusable
       ? 'Some reserved inputs cannot be tested, so the report covers these inputs only.'
       : ''
-  const { fields } = judge.snapshot.settings
+  const { fields, rule } = judge.snapshot.settings
   const sources = locked.sources.filter((source) => fields.includes(source.field))
   // A promise about these inputs does not carry over when the list changes.
   const shown = [judge.id, locked.digest, ...sources.map((source) => source.token)].join()
@@ -127,7 +127,9 @@ export function StartForm({
           <input type="checkbox" required /> I will label every input. Labels are final and these
           inputs cannot be tested again
         </label>
-        <Button type="submit">Start blind test</Button>
+        <Button type="submit">
+          {rule.check === 'model' ? 'See the cost' : 'Start blind test'}
+        </Button>
       </fieldset>
     </form>
   )
