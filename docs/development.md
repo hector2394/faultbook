@@ -1,0 +1,52 @@
+# Development
+
+How to check a change and build the package.
+
+## Run the checks
+
+Use Python 3.12 or newer, uv and Node for Pyright. The setup command selects Python 3.13 for the experiment. Run from the repository root. The first sync needs the locked packages in the uv cache or access to the package index.
+
+```sh
+uv sync --locked --python 3.13
+uv run --offline --locked ruff format --check src tests experiments scripts
+uv run --offline --locked ruff check src tests experiments scripts
+PYRIGHT_PYTHON_IGNORE_WARNINGS=1 uv run --offline --locked pyright
+uv run --offline --locked python -m scripts.check_tests
+```
+
+The test runner requires every collected case to pass once. For a single local test file, use `uv run --offline --locked pytest tests/stats/test_intervals.py`.
+
+Run the [frontend checks](../frontend/README.md#tests) first. Use the same `frontend/dist` produced by those checks to build the distributions:
+
+```sh
+uv run --offline --locked python -m scripts.check_package --out-dir dist/package
+```
+
+The build checks every archive member, including the frontend assets, migrations and licenses. It installs the direct wheel and the wheel rebuilt from the source archive in separate offline environments outside the checkout. Each installation launches both app modes, checks the responses and runs the ingest suite. The command keeps verified archives under `dist/package`. From a Python environment, install the wheel with `python -m pip install dist/package/dist/faultbook-*.whl`. On a disconnected machine, install the runtime dependencies from a local wheel cache first.
+
+[CI](../.github/workflows/ci.yml) runs Python 3.12 and 3.15, the separate ADK suite, and both package installs. The frontend job checks generated API types and builds the app once. Chromium runs the static demo and the local import workflow against that build, with only loopback available. See the [frontend test commands](../frontend/README.md#tests) to run the checks locally.
+
+The `required` job needs first-attempt results from every suite. Missing, skipped, empty or retried runs cannot clear the gate. Use `actionlint .github/workflows/ci.yml` to check workflow syntax locally. The Python suite checks coverage separately for a random sample and a fixed batch with ten failures.
+
+## ADK example
+
+The example uses its own environment. Its [workspace helper](../examples/adk-case-study/src/_workspace.py) links to the same standard-library file as the importer. Keep that link intact when checking out the repository. The isolated test runner copies the helper into its temporary project and rejects unexpected Python source links.
+
+Run `python3 scripts/check_adk.py` from the root. It copies only Python sources, tests and dependency files into a temporary directory, creates synthetic question sets, and syncs the example's own lockfile with Python 3.13. GitHub Actions also compares the shipped fixtures with those generated examples and fails if either file is missing or changed. Local checks leave existing question files untouched. The runner then runs Ruff, strict Pyright and pytest. With dependencies cached, run `UV_OFFLINE=1 PYRIGHT_PYTHON_IGNORE_WARNINGS=1 python3 scripts/check_adk.py` to keep setup offline too.
+
+## Run the app from a checkout
+
+[Build the frontend](../frontend/README.md#run-locally), then start the service from the repository root:
+
+```sh
+uv run --locked python -m faultbook.api --home "$HOME/faultbook" --project preview --frontend frontend/dist
+```
+
+Open the link printed in the terminal. It works until the service stops. If the project database is replaced while the service runs, restart it and open the new link.
+
+To test the import flow in a browser with a temporary project, run this from `frontend/`:
+
+```sh
+npm run build
+PLAYWRIGHT_BROWSERS_PATH=0 npm run test:browser:local
+```
