@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from faultbook.api.models import ToolFlag, TraceEvidence, TraceSpan, TraceValue, value_kind
 from faultbook.api.trace_selections import (
@@ -24,9 +24,9 @@ _CONFLICT_FIELDS = _ALLOWED_FIELDS | {
     "parentSpanId",
     "outcome.state",
 }
-_MAX_SPANS = 32
-_MAX_LOGS = 16
-_MAX_TEXT = 1024
+_MAX_SPANS = 512
+_MAX_LOGS = 256
+_MAX_TEXT = 2 * 1024**2
 _MAX_VARIANTS = 4
 _TOOL_FLAGS: tuple[ToolFlag, ...] = ("failed", "missing", "empty", "truncated")
 
@@ -34,12 +34,16 @@ _TOOL_FLAGS: tuple[ToolFlag, ...] = ("failed", "missing", "empty", "truncated")
 @dataclass
 class _Projection:
     truncated: bool = False
+    # Shared by the whole trace, so one long result can be read in full.
+    remaining: int = field(default_factory=lambda: _MAX_TEXT)
 
     def _value(self, value: Json) -> str:
         text = value if isinstance(value, str) else canonical(value)
-        if len(text) > _MAX_TEXT:
+        shown = text[: self.remaining]
+        self.remaining -= len(shown)
+        if len(shown) < len(text):
             self.truncated = True
-            text = text[:_MAX_TEXT] + "…"
+            text = shown + "…"
         return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
     def span(

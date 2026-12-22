@@ -19,6 +19,8 @@ from faultbook.ingest.ui_evidence import (
     visible_item,
 )
 
+_MAX_ENTRY_TEXT = 1024**2
+
 
 def list_items(project: Project) -> Items:
     with project.ui_database.read_connection() as db:
@@ -104,7 +106,10 @@ def _ordered_evidence(item: Item) -> list[EvidenceFact]:
     # Array indices are decimal, so sort by digit count before comparing text.
     ordered = sorted(parts, key=lambda p: (p.rpartition("/")[0], len(p), p))
     return [
-        EvidenceFact(label=f"Evidence {path}", value=observed_value(part.field, part.value))
+        EvidenceFact(
+            label=f"Evidence {path}",
+            value=observed_value(part.field, part.value, limit=_MAX_ENTRY_TEXT),
+        )
         for path in ordered
         if (part := parts[path]) is not None
     ]

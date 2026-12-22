@@ -64,3 +64,9 @@ it('does not infer failure or missing result from an empty projected span', () =
   expect(missing).toContain('Missing tool result')
   expect(missing).not.toContain('Tool failure')
 })
+
+it('lets keyboard users scroll through a long value', () => {
+  const html = renderSpan({ fields: { short: 'ok', long: 'x'.repeat(5000) } })
+  expect(html).toContain('x'.repeat(5000))
+  expect(html.match(/tabindex="0"/g)).toHaveLength(1)
+})

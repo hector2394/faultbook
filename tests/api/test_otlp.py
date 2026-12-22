@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from pytest import MonkeyPatch, mark
 
+from faultbook.api import trace as trace_view
 from faultbook.ingest import project as ingest_project
 from faultbook.ingest.jsonl import ADAPTER
 from faultbook.ingest.jsonl.mapping import confirm_mapping
@@ -208,8 +209,9 @@ def _import_spans(ui: TestClient, rows: list[dict[str, Json]]) -> None:
 
 @mark.parametrize("offset", [1, 35])
 def test_unlisted_conflict_remains_authoritative_without_revealing_data(
-    tmp_path: Path, offset: int
+    tmp_path: Path, monkeypatch: MonkeyPatch, offset: int
 ) -> None:
+    monkeypatch.setattr(trace_view, "_MAX_SPANS", 32)
     key = "synthetic-omitted-field"
     with client(Project("trial", home=tmp_path)) as ui:
         rows = [_span(i, "synthetic span", []) for i in range(1, offset)]
@@ -240,6 +242,44 @@ def test_unlisted_conflict_remains_authoritative_without_revealing_data(
         assert detail["conflicting"] is True and detail["unresolved"] is True
         assert detail["trace"]["truncated"] is True
         assert key not in response.text and "Synthetic second value" not in response.text
+
+
+def _tool_span(key: int, result: str) -> dict[str, Json]:
+    values = {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.name": "lookup",
+        "gen_ai.tool.call.result": result,
+    }
+    return _span(
+        key,
+        "execute_tool lookup",
+        [{"key": name, "value": {"stringValue": value}} for name, value in values.items()],
+    )
+
+
+def test_reviewer_sees_every_call_and_its_full_result(tmp_path: Path) -> None:
+    results = [f"{key}: " + "synthetic row, " * 1500 for key in range(1, 41)]
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, [_tool_span(key, text) for key, text in enumerate(results, 1)])
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        trace = ui.get(f"/api/items/{item['id']}").json()["trace"]
+        assert [span["fields"]["gen_ai.tool.call.result"] for span in trace["spans"]] == results
+        assert trace["truncated"] is False
+        last = {**FAIL, "execution": item["id"], "revision": item["revision"]}
+        assert ui.post(URL, json={**last, "call": trace["spans"][-1]["id"]}).status_code == 200
+
+
+def test_oversized_trace_says_that_evidence_is_missing(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    monkeypatch.setattr(trace_view, "_MAX_TEXT", 100)
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, [_tool_span(1, "a" * 60), _tool_span(2, "b" * 60)])
+        (item,) = ui.get("/api/items").json()["items"]
+        trace = ui.get(f"/api/items/{item['id']}").json()["trace"]
+        first, second = (span["fields"]["gen_ai.tool.call.result"] for span in trace["spans"])
+        assert first == "a" * 60 and second.endswith("…") and len(second) < 60
+        assert trace["truncated"] is True
 
 
 @mark.parametrize("batches", [1, 2])
