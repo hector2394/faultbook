@@ -9,8 +9,11 @@ from faultbook.ingest import policy
 from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.jsonl.mapping import ADAPTER, load_mapping
 from faultbook.ingest.jsonl.pointers import Problem
-from faultbook.ingest.otlp.values import RESULT
+from faultbook.ingest.otlp.genai import message_text
+from faultbook.ingest.otlp.summary import SpanEvidence
+from faultbook.ingest.otlp.values import OUTPUT, RESULT
 from faultbook.ingest.project import Item, read_development_item
+from faultbook.ingest.records import Json
 from faultbook.judges.checks import Evidence, Payload, Result, Snapshot
 from faultbook.judges.models import SourceField
 from faultbook.review.session import ReviewError
@@ -89,20 +92,28 @@ def source_fields(db: sqlite3.Connection) -> list[SourceField]:
 
 
 def _text(
-    db: sqlite3.Connection, item: Item, field: Literal["input", "answer"], approvals: list[str]
+    db: sqlite3.Connection,
+    item: Item,
+    spans: list[SpanEvidence],
+    field: Literal["input", "answer"],
+    approvals: list[str],
 ) -> str | None:
     name = "outcome" if field == "answer" else "input"
     facts = [fact for fact, _ in item.resolutions if fact.field == (name,)]
     if not facts:
         facts = [fact for fact in item.facts if fact.field == (name,)]
+    if not facts and field == "answer":
+        return _printable(_final_text(spans))
     if len(facts) != 1:
         return None
     fact = facts[0]
+    mapped = False
     for batch in fact.batches:
         adapter, source, raw = db.execute(
             "SELECT adapter,source,mapping FROM batches WHERE id=?", (batch,)
         ).fetchone()
         if adapter == ADAPTER:
+            mapped = True
             entry = _source_field(source, raw, field)
             if not entry:
                 return None
@@ -117,7 +128,21 @@ def _text(
         ):
             return None
         value = value.get("value")
+    if name == "input" and isinstance(value, list) and not mapped:
+        value = message_text(value, "user")
     # Never stringify mapped containers: later keys can include labels or references.
+    return _printable(value)
+
+
+def _final_text(spans: list[SpanEvidence]) -> str | None:
+    """Return what the last model call wrote. A run that ends in a tool call has no answer."""
+    calls = [span for span in spans if span.operation == "model"]
+    if not calls or any(call.start_ns is None for call in calls):
+        return None
+    return message_text(calls[-1].fields.get(OUTPUT))
+
+
+def _printable(value: Json) -> str | None:
     if not isinstance(value, str):
         return None
     return value.encode("utf-8", "backslashreplace").decode("utf-8")
@@ -151,7 +176,7 @@ def prepare(db: sqlite3.Connection, trace: Trace, snapshot: Snapshot) -> Payload
                 return Result(status="Missing evidence", reason="Complete tool spans required.")
             evidence[field] = sum("failed" in span.tool_flags for span in tools)
         else:
-            text = _text(db, item, field, snapshot.approvals)
+            text = _text(db, item, [span for span, _ in spans], field, snapshot.approvals)
             if text is None:
                 return Result(status="Missing evidence", reason=f"Missing plain text for {field}.")
             evidence[field] = text

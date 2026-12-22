@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 from fastapi.testclient import TestClient
 from pytest import MonkeyPatch, mark
@@ -500,3 +501,73 @@ def test_rejected_tool_error_is_not_counted(tmp_path: Path) -> None:
             },
         )
         assert reveal(ui, trace["id"])["result"]["status"] == "Pass"
+
+
+def test_text_checks_read_the_question_and_the_final_answer(tmp_path: Path) -> None:
+    from tests.api.test_judges import DEFINE, JUDGES, MODE
+
+    def preview(item: dict[str, Any]) -> dict[str, Any]:
+        settings = {
+            "instructions": "Require the unit",
+            "fields": ["input", "answer"],
+            "rule": {"check": "contains", "text": "MWh", "case_sensitive": True},
+        }
+        shown = {"kind": "preview", "execution": item["id"], "revision": item["revision"]}
+        return ui.post(JUDGES, json={**MODE, **shown, "settings": settings}).json()
+
+    question = "How much electricity did the Delta meter record in June?"
+    quickstart = Path(__file__).parents[2] / "examples/quickstart/spans.jsonl"
+    with client(Project("trial", home=tmp_path)) as ui:
+        route = _start(ui)
+        ready = _stage(ui, route, quickstart.read_bytes(), filename="spans.jsonl")
+        assert ready["status"] == "ready"
+        ui.post(route + "/confirm").raise_for_status()
+        items = ui.post(URL, json=OPEN).json()["items"]
+        ui.post(URL, json=DEFINE).raise_for_status()
+        assert len(items) == 2
+        for item in items:
+            evidence = preview(item)["preview"]["evidence"]
+            assert evidence["input"] == question
+            assert "42 MWh" in evidence["answer"]
+
+
+@mark.parametrize(
+    "parts",
+    [
+        [{"type": "tool_call", "id": "1", "name": "lookup", "arguments": {}}],
+        [{"type": "text", "content": "42 MWh"}, {"type": "blob", "content": "aW1hZ2U="}],
+    ],
+)
+def test_a_run_without_a_final_text_answer_is_missing_evidence(
+    tmp_path: Path, parts: list[Json]
+) -> None:
+    from tests.api.test_judges import DEFINE, JUDGES, MODE
+
+    def model_call(key: int, output: list[Json]) -> dict[str, Json]:
+        messages: list[Json] = [{"role": "assistant", "parts": output}]
+        value: Json = {"stringValue": json.dumps(messages)}
+        return _span(key, "chat demo", [{"key": "gen_ai.output.messages", "value": value}])
+
+    earlier: list[Json] = [
+        {"type": "reasoning", "content": "Look it up"},
+        {"type": "text", "content": "Earlier text"},
+    ]
+    settings = {
+        "instructions": "Require the unit",
+        "fields": ["answer"],
+        "rule": {"check": "contains", "text": "MWh", "case_sensitive": True},
+    }
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, [model_call(1, earlier)])
+        ui.post(URL, json=OPEN).raise_for_status()
+        ui.post(URL, json=DEFINE).raise_for_status()
+        shown = {"kind": "preview", "settings": settings}
+
+        def preview() -> dict[str, Any]:
+            (item,) = ui.post(URL, json=OPEN).json()["items"]
+            trace = {"execution": item["id"], "revision": item["revision"]}
+            return ui.post(JUDGES, json={**MODE, **shown, **trace}).raise_for_status().json()
+
+        assert preview()["preview"]["evidence"] == {"answer": "Earlier text"}
+        _import_spans(ui, [model_call(2, parts)])
+        assert preview()["missing"] == "Missing plain text for answer."
