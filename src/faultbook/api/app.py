@@ -1,4 +1,5 @@
 import hmac
+import sqlite3
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -86,6 +87,7 @@ def create_app(
         return secure_headers(await call_next(request))
 
     app.add_exception_handler(ProjectChanged, _project_changed)
+    app.add_exception_handler(sqlite3.OperationalError, _database_error)
     app.add_exception_handler(JobBusy, _job_busy)
     app.add_exception_handler(JobStateUnavailable, _job_state_unavailable)
     app.add_exception_handler(StaleJob, _job_busy)
@@ -241,6 +243,15 @@ def _error(status: int, code: str) -> JSONResponse:
 
 async def _project_changed(_: Request, error: Exception) -> Response:
     return _error(409, "project_changed")
+
+
+async def _database_error(_: Request, error: Exception) -> Response:
+    if (
+        isinstance(error, sqlite3.OperationalError)
+        and error.sqlite_errorcode == sqlite3.SQLITE_BUSY
+    ):
+        return _error(503, "project_busy")
+    raise error
 
 
 async def _job_busy(_: Request, error: Exception) -> Response:

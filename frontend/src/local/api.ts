@@ -81,6 +81,7 @@ const readTimeout = 15_000
 const importTimeout = 600_000
 
 const projectChangedNotice = 'This local project changed. Reload the page before continuing.'
+const projectBusyNotice = 'Another save is still running. Wait a moment, then try again.'
 export const accessNotice = 'Open the private access link printed when Faultbook starts.'
 
 export class LocalApiError extends Error {
@@ -104,6 +105,7 @@ export function accessProblem(failure: unknown) {
   if (!(failure instanceof LocalApiError)) return
   if (failure.status === 401) return accessNotice
   if (failure.problem === 'project_changed') return projectChangedNotice
+  if (failure.problem === 'project_busy') return projectBusyNotice
 }
 
 type LocalRequest = (path: string, init?: RequestInit) => Promise<Response>
@@ -117,7 +119,7 @@ async function requestApi(path: string, init?: RequestInit): Promise<Response> {
   })
   if (!response.ok) {
     const problem: Schemas['ProblemResponse'] | undefined =
-      (response.status === 409 || response.status === 413) &&
+      [409, 413, 503].includes(response.status) &&
       response.headers.get('Content-Type')?.startsWith('application/json')
         ? await response.json()
         : undefined
