@@ -2,20 +2,20 @@
 
 Can you trust the judge that grades your AI agent? faultbook is a local web app for finding out. You import your agent's runs, label what went wrong, group the failures into named failure modes, then compare an automated check with your own labels before you rely on it.
 
-It runs on your computer, needs no account and makes no model calls.
+It runs on your computer and needs no account. It calls a model only if you add an OpenAI key and approve the cost of each run.
 
 ![A failed run in Review. The second lookup returned no rows, yet the agent still answered 42 MWh.](assets/review.png)
 
 ## Architecture
 
-![Trace files pass through the importer into a private local project, and the browser app reads evidence and saves labels there.](assets/architecture.svg)
+![Trace files pass through the importer into a private local project, and the browser app reads evidence and saves labels there. Judges and blind tests can send approved requests to OpenAI.](assets/architecture.svg)
 
 - **Importer**: reads OpenTelemetry spans and logs or ordinary JSONL, and recognizes runs it has already seen.
 - **Split guard**: keeps test and audit runs out of view, including reruns of the same question.
 - **Local project**: a SQLite database plus the original files, stored in a folder only you can read.
 - **Review**: shows one run at a time and saves your pass or fail, your note and your failure modes.
-- **Local checks**: test every development run for required text, answer length or tool errors. Results stay hidden until you have labeled every run of the same question.
-- **Blind tests**: compare a frozen check with your labels on inputs nobody has seen, and report how often it was wrong.
+- **Judges**: test every development run for required text, answer length or tool errors, or ask an OpenAI model. Results stay hidden until you have labeled every run of the same question.
+- **Blind tests**: compare a frozen judge with your labels on inputs nobody has seen, and report how often it was wrong.
 
 ## Run locally
 
@@ -35,7 +35,7 @@ Open the private link printed in the terminal, then find out which of two fictio
 4. Pass the run with a reading. Fail the other one with a note about the missing evidence.
 5. Import the file again. The receipt shows two unchanged runs and no new ones.
 
-The guides cover [importing your own runs](docs/import.md), [reviewing them](docs/review.md), [running local checks](docs/judges.md), [testing a judge blind](docs/blind-tests.md), [importing from Python](docs/python-import.md) and [the statistics](docs/statistics.md).
+The guides cover [importing your own runs](docs/import.md), [reviewing them](docs/review.md), [running local checks](docs/judges.md), [using a paid model as the judge](docs/paid-judge.md), [testing a judge blind](docs/blind-tests.md), [importing from Python](docs/python-import.md) and [the statistics](docs/statistics.md).
 
 ## Configuration
 
@@ -44,6 +44,7 @@ The guides cover [importing your own runs](docs/import.md), [reviewing them](doc
 | `--project` | No | Opens or creates a project by name. The default is `default`. |
 | `--home` | No | Stores projects in another private folder. |
 | `FAULTBOOK_HOME` | No | Same as `--home`, and also used by Python imports. The default is `~/faultbook`. |
+| `OPENAI_API_KEY` | No | Lets a judge ask an OpenAI model. faultbook reads it at startup and never saves it. |
 | `--port` | No | Uses another local port when the default is busy. |
 | `--read-only` | No | Shows a fictional run and judge report, and never opens your projects. |
 
@@ -53,7 +54,7 @@ The guides cover [importing your own runs](docs/import.md), [reviewing them](doc
 src/faultbook/       # Python package
   ingest/            # readers, replay detection, splits and storage
   review/            # labels and failure modes
-  judges/            # local checks and blind tests
+  judges/            # local checks, paid model judges and blind tests
   stats/             # error rates and intervals
   api/               # local web service
 frontend/            # React app and a static demo with fictional data

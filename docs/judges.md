@@ -1,6 +1,6 @@
 # Run local checks
 
-A judge here is a packaged Python check that runs on your computer. It makes no model calls.
+A judge decides whether a run shows one failure mode. The checks in this guide are packaged Python code that runs on your computer and makes no model calls. To ask an OpenAI model instead, see [Use a paid model as the judge](paid-judge.md).
 
 ## From draft to result
 
@@ -13,6 +13,6 @@ Open **Review** and choose **Judges**. If the project has no failure modes, save
 
 The text checks accept plain strings. For OpenTelemetry runs, **Input** is what the user wrote before the first model call and **Actual answer** is the text of the last one. A run has no answer if it ends in a tool call, or if its last reply failed, was cut off or holds anything besides text. Each model call must also continue the messages of the one before. If a run mixes in other calls, such as one that writes a chat title, faultbook reports missing text instead of guessing. The question is also missing when a run answers a follow-up in a longer chat. The character limit adds the lengths of all selected fields. The tool check counts recorded errors, including errors followed by a successful retry. Missing text or incomplete tool evidence produces **Missing evidence**. **Check error** means the check raised an exception. Both count toward **Unsuccessful checks** once revealed. Neither counts as a failed verdict. If loading stops or **Run status unknown** appears, choose **Retry loading judges** to refresh progress without starting another run.
 
-Editing a frozen judge starts a new draft. Open **Revision history** to compare versions. A changed rubric or development batch requires a new freeze. Renaming a mode leaves the judge unchanged. The project keeps earlier results and the original decisions across reruns of an input. Review history marks labels recorded after the first reveal as informed by the judge. When inputs are linked, the earliest reveal across them applies. Restarting the server marks unfinished runs interrupted. Start a new run to try again.
+Editing a frozen judge starts a new draft. Open **Revision history** to compare versions. A changed rubric or development batch requires a new freeze. Renaming a mode leaves the judge unchanged. The project keeps earlier results and the original decisions across reruns of an input. Review history marks labels recorded after the first reveal as informed by the judge. When inputs are linked, the earliest reveal across them applies. Restarting the server marks unfinished runs interrupted. Start a new run to try again. A paid judge continues with the runs it has not read.
 
 The [packaged checks](../src/faultbook/judges/checks.py) run offline. They accept no scripts or module paths. Protected JSONL paths, reference fields, review notes, human decisions and reserved traces stay outside the payload. These development results do not establish judge accuracy. To measure it, [test the frozen judge blind](blind-tests.md).
