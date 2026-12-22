@@ -1,0 +1,93 @@
+import { expect, type Page } from '@playwright/test'
+import { checkLayout } from '../browser/checks'
+import { createMode, test, uploadEvidence } from './evidence-fixtures'
+
+async function openBlindTests(page: Page) {
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await page.getByRole('button', { name: 'Blind tests', exact: true }).click()
+}
+
+async function freezeJudge(page: Page) {
+  await page.getByLabel('Required text', { exact: true }).fill('metres')
+  await page.getByLabel('Approve selected JSONL fields').check()
+  await page.getByLabel('Reason for this revision').fill('Require the unit')
+  await page.getByText('Save draft').click()
+  await page.getByText('Freeze revision').click()
+  await expect(page.getByRole('heading', { name: 'Judge #1 · Frozen' })).toBeVisible()
+}
+
+async function label(page: Page, position: number) {
+  const input = page.getByRole('article', { name: `Input ${position} of 3` })
+  const answer = await input.getByRole('region', { name: 'Actual response' }).innerText()
+  await expect(page.getByText('Required text absent')).toHaveCount(0)
+  const save = page.getByRole('button', { name: 'Save final label' })
+  await expect(save).toBeDisabled()
+  await page
+    .getByRole('radio', { name: /metres|\b9\b/.test(answer) ? 'Absent' : 'Present' })
+    .check()
+  await save.click()
+}
+
+test('a frozen judge is scored on reserved inputs only after the last label', async ({
+  workspace: { page },
+}) => {
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Blind tests', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Freeze a judge first' })).toBeVisible()
+  await page.getByRole('button', { name: 'Open Judges' }).click()
+  await freezeJudge(page)
+  await page.getByRole('button', { name: 'Blind tests', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'No unseen reserved inputs' })).toBeVisible()
+  await page.getByRole('link', { name: 'Import inputs' }).click()
+  await uploadEvidence(
+    page,
+    'reserved.jsonl',
+    ['8 metres', '8', '9'].map((result, i) => ({
+      input: `Reserved question ${i}`,
+      run: `reserved-${i}`,
+      result,
+    })),
+    'Reserved test',
+  )
+
+  await openBlindTests(page)
+  await expect(
+    page.getByRole('heading', { name: 'Test judge #1 on 3 reserved inputs' }),
+  ).toBeVisible()
+  await expect(page.getByText('Reserved question')).toHaveCount(0)
+  await checkLayout(page)
+  await page.getByLabel('Which inputs should the result describe?').fill('Synthetic readings')
+  await page.getByLabel('How were these inputs chosen?').fill('Drawn from a synthetic list')
+  await page.getByLabel('They are a random draw from that population').check()
+  await page.getByLabel('Highest acceptable miss rate (%)').fill('20')
+  await page.getByLabel('Highest acceptable false alarm rate (%)').fill('10')
+  await page.getByLabel('The judge may read these JSONL fields').check()
+  await page.getByLabel('I will label every input').check()
+  await page.getByRole('button', { name: 'Start blind test' }).click()
+
+  await page.getByRole('button', { name: 'Open input 1' }).click()
+  await expect(page.getByRole('article', { name: 'Input 1 of 3' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Reference' })).toHaveCount(0)
+  await checkLayout(page)
+  await label(page, 1)
+  await expect(page.getByRole('article', { name: 'Input 2 of 3' })).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: 'Open input 2' }).click()
+  await label(page, 2)
+  await label(page, 3)
+
+  const report = page.getByRole('region', { name: 'Blind test 1' })
+  const rates = report.getByRole('table', { name: 'Error rates on locked test' })
+  await expect(rates.getByRole('row', { name: /^Misses/ })).toContainText('0 / 1')
+  await expect(rates.getByRole('row', { name: /^False alarms/ })).toContainText('1 / 2')
+  await expect(report).toContainText('Even zero errors in this many examples')
+  await expect(report).toContainText('1 / 3 · 95% interval')
+  await expect(page.getByText('Reserved question')).toHaveCount(0)
+  await checkLayout(page)
+  const saved = await rates.innerText()
+  await page.reload()
+  await expect(rates).toBeVisible()
+  expect(await rates.innerText()).toBe(saved)
+})

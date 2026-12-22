@@ -259,7 +259,19 @@ export function createLocalApi(project: string, token: string) {
     return response.json()
   }
 
+  async function updateBlindTest(
+    action: paths['/api/blind-tests']['post']['requestBody']['content']['application/json'],
+  ): Promise<Schemas['BlindTests']> {
+    const response = await request('/blind-tests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(action),
+    })
+    return response.json()
+  }
+
   return {
+    updateBlindTest,
     updateJudge,
     updateReview,
     searchItems,
