@@ -41,6 +41,7 @@ export function readLocalRoute(
   project: string,
   mode: 'local' | 'read-only' = 'local',
 ) {
+  if (mode === 'read-only' && hash === '#/report') return { kind: 'report' } as const
   const route = readRoute(hash, project)
   if (mode === 'read-only' && route.kind !== 'items' && route.kind !== 'execution') {
     return unavailable

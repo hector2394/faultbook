@@ -33,6 +33,10 @@ def test_read_only_server_has_exact_synthetic_data_without_writes(tmp_path: Path
             assert ui.get(f"/api/items/{DEMO_ITEM}").json()["outcome"]["text"] == (
                 "Three lanterns are ready."
             )
+            shown = ui.get("/api/report").json()["report"]
+            assert shown["misses"]["rate"] == {"count": 1, "total": 40}
+            assert shown["misses"]["decision"] == "meets"
+            assert shown["false_alarms"]["decision"] == "inconclusive"
             unavailable = ui.get("/api/items/unknown")
             assert unavailable.status_code == 404
             assert ui.get("/api/items/" + "2" * 32).json() == unavailable.json()

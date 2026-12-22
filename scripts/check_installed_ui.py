@@ -104,6 +104,8 @@ def _check_demo(work: Path) -> None:
         assert status == 200 and json.loads(evidence)["outcome"]["text"] == (
             "Three lanterns are ready."
         )
+        status, report = request(origin + "/api/report")
+        assert status == 200 and json.loads(report)["report"]["misses"]["decision"] == "meets"
         assert request(origin + "/api/items/excluded")[0] == 404
         assert request(origin + "/api/export")[0] == 404
         assert request(origin + "/demo-v1.sqlite3")[0] == 404

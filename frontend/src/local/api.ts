@@ -140,8 +140,12 @@ function itemReads(request: LocalRequest) {
   return { listItems, getItem }
 }
 
-export function createReadOnlyApi(): ItemReadApi {
-  return itemReads((path) => requestApi(path, { credentials: 'omit' }))
+export function createReadOnlyApi() {
+  const request: LocalRequest = (path) => requestApi(path, { credentials: 'omit' })
+  async function getReport(): Promise<Schemas['BlindTest']> {
+    return (await request('/report')).json()
+  }
+  return { ...itemReads(request), getReport }
 }
 
 export function createLocalApi(project: string, token: string) {
@@ -292,6 +296,7 @@ export function createLocalApi(project: string, token: string) {
 export type LocalApi = ReturnType<typeof createLocalApi>
 
 export type ItemReadApi = ReturnType<typeof itemReads>
+export type DemoApi = ReturnType<typeof createReadOnlyApi>
 export type WorkspaceConnection =
   | { mode: 'local'; api: LocalApi; project: string }
-  | { mode: 'read-only'; api: ItemReadApi; project: string }
+  | { mode: 'read-only'; api: DemoApi; project: string }
