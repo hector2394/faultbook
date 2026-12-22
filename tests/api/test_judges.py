@@ -370,10 +370,14 @@ def test_reservation_between_dispatch_and_execution_stops_job(
     execute = jobs.execute
 
     def reserve_first(
-        db: UiDatabase, job: int, snapshot: checks.Snapshot, traces: list[Trace]
+        db: UiDatabase,
+        job: int,
+        snapshot: checks.Snapshot,
+        traces: list[Trace],
+        decide: jobs.Decide,
     ) -> None:
         project.reserve(traces[0].item, "test", "Independent comparison")
-        execute(db, job, snapshot, traces)
+        execute(db, job, snapshot, traces, decide)
 
     monkeypatch.setattr(jobs, "execute", reserve_first)
     with client(project) as ui:
@@ -660,7 +664,7 @@ def test_transient_database_lock_still_marks_judge_run_interrupted(
             yield conn
 
     monkeypatch.setattr(UiDatabase, "transaction", flaky_tx)
-    jobs.execute(db, run_id, snapshot, traces)
+    jobs.execute(db, run_id, snapshot, traces, jobs.run_check)
     with original_tx(db) as conn:
         status = conn.execute("SELECT status FROM judge_runs WHERE id=?", (run_id,)).fetchone()[0]
     assert status == "interrupted"

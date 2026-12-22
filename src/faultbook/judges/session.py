@@ -4,12 +4,15 @@ from fastapi import BackgroundTasks
 
 from faultbook.ingest.database import UiDatabase
 from faultbook.judges import jobs
-from faultbook.judges.checks import Criteria, Result, Settings, Snapshot, render
+from faultbook.judges.checks import AskModel, Result, Snapshot, render
+from faultbook.judges.criteria import current_snapshot
 from faultbook.judges.evidence import (
+    Trace,
     batch_digest,
     development,
     eligible_traces,
     prepare,
+    read_payload,
     source_fields,
 )
 from faultbook.judges.models import (
@@ -24,27 +27,12 @@ from faultbook.judges.models import (
     SourceField,
     Transition,
 )
+from faultbook.judges.paid.judge import PaidJudge, PaidRun
+from faultbook.judges.paid.request import render_request
 from faultbook.judges.results import history
 from faultbook.review.models import Mode
 from faultbook.review.queue import enqueue_new
 from faultbook.review.session import ReviewError, open_queue, read_queue
-
-
-def current_snapshot(mode: Mode, settings: Settings, sources: list[SourceField]) -> Snapshot:
-    return Snapshot(
-        approvals=[s.token for s in sources if s.field in settings.fields],
-        criteria=Criteria(
-            mode=mode.id,
-            rubric=mode.revision,
-            definition=mode.definition,
-            rule=mode.rule,
-            passed=mode.passed,
-            failed=mode.failed,
-        ),
-        settings=settings,
-        check_version=2 if settings.rule.check == "tool_errors" else 1,
-        output="Pass or Fail with a short reason",
-    )
 
 
 def _candidates(
@@ -68,10 +56,60 @@ def _candidates(
     return candidates
 
 
-def judge(database: UiDatabase, action: JudgeCommand, tasks: BackgroundTasks) -> JudgeState:
-    reading = isinstance(action, Inspect)
+def _unread(db: sqlite3.Connection, candidate: int, eligible: list[Trace]) -> list[Trace]:
+    unfinished = jobs.find_unfinished(db, candidate, eligible)
+    return unfinished[1] if unfinished else eligible
+
+
+def _approve(database: UiDatabase, action: Transition, paid: PaidJudge) -> PaidRun | None:
+    """Check the approved cost before the write lock, because reading every trace is slow.
+
+    Each request is compared with the approved ones again just before it is sent.
+    """
+    with database.read_connection() as db:
+        row = db.execute(
+            "SELECT snapshot FROM judge_revisions WHERE id=?", (action.candidate,)
+        ).fetchone()
+        snapshot = Snapshot.model_validate_json(row[0]) if row else None
+        if snapshot is None or not isinstance(snapshot.settings.rule, AskModel):
+            return None
+        unread = _unread(db, action.candidate, eligible_traces(db, development(db)))
+        payloads = (read_payload(db, trace, snapshot) for trace in unread)
+        return paid.approve(snapshot, payloads, action.approval)
+
+
+def _run(
+    db: sqlite3.Connection,
+    database: UiDatabase,
+    judge: Candidate,
+    eligible: list[Trace],
+    paid_run: PaidRun | None,
+    tasks: BackgroundTasks,
+) -> None:
+    if paid_run is None:
+        run = jobs.start(db, judge.id, eligible)
+        tasks.add_task(jobs.execute, database, run, judge.snapshot, eligible, jobs.run_check)
+        return
+    unfinished = jobs.find_unfinished(db, judge.id, eligible)
+    if unfinished:
+        run, unread = unfinished
+        jobs.resume(db, run)
+    else:
+        run, unread = jobs.start(db, judge.id, eligible), eligible
+    tasks.add_task(jobs.execute, database, run, judge.snapshot, unread, paid_run)
+    tasks.add_task(paid_run.close)
+
+
+def judge(
+    database: UiDatabase, action: JudgeCommand, tasks: BackgroundTasks, paid: PaidJudge
+) -> JudgeState:
+    pricing = isinstance(action, Transition) and action.kind == "quote"
+    reading = isinstance(action, Inspect) or pricing
     if reading:
         enqueue_new(database)
+    paid_run = None
+    if isinstance(action, Transition) and action.kind == "run":
+        paid_run = _approve(database, action, paid)
     with database.read_connection() if reading else database.transaction() as db:
         review = read_queue(db) if reading else open_queue(db)
         mode = next((m for m in reversed(review.modes) if m.id == action.mode), None)
@@ -90,17 +128,23 @@ def judge(database: UiDatabase, action: JudgeCommand, tasks: BackgroundTasks) ->
             raise ReviewError("Approve selected JSONL fields for the current mappings.")
         instructions = None
         preview = None
+        request = None
         missing = None
+        quote = None
         if isinstance(action, PreviewJudge):
             trace = traces.get(action.execution)
             if trace is None or trace.revision != action.revision or trace not in eligible:
                 raise ReviewError("Development evidence unavailable. Reload the queue.")
-            payload = prepare(db, trace, current_snapshot(mode, action.settings, sources))
+            snapshot = current_snapshot(mode, action.settings, sources)
+            payload = prepare(db, trace, snapshot)
             if isinstance(payload, Result):
                 missing = payload.reason
             else:
                 preview = payload
-                instructions = render(action.settings, payload.evidence)
+                if isinstance(action.settings.rule, AskModel):
+                    request = render_request(snapshot, payload)
+                else:
+                    instructions = render(action.settings, payload.evidence)
         elif isinstance(action, SaveJudge):
             if action.previous != (latest.id if latest else 0):
                 raise ReviewError("Draft changed in another tab. Reload before saving.")
@@ -115,8 +159,11 @@ def judge(database: UiDatabase, action: JudgeCommand, tasks: BackgroundTasks) ->
             if action.kind == "freeze" and not latest.frozen:
                 db.execute("UPDATE judge_revisions SET frozen=? WHERE id=?", (batch, latest.id))
             elif action.kind == "run" and latest.frozen and eligible:
-                run = jobs.start(db, latest.id, eligible)
-                tasks.add_task(jobs.execute, database, run, latest.snapshot, eligible)
+                _run(db, database, latest, eligible, paid_run, tasks)
+            elif action.kind == "quote" and latest.frozen and eligible:
+                unread = _unread(db, latest.id, eligible)
+                payloads = (read_payload(db, trace, latest.snapshot) for trace in unread)
+                quote = paid.quote(latest.snapshot, payloads)
             else:
                 raise ReviewError("Freeze a fresh draft and check the development queue.")
         candidates = _candidates(db, mode, batch, sources)
@@ -137,5 +184,7 @@ def judge(database: UiDatabase, action: JudgeCommand, tasks: BackgroundTasks) ->
             items=review.items,
             eligible=[t.key for t in eligible],
             preview=preview,
+            request=request,
             missing=missing,
+            quote=quote,
         )

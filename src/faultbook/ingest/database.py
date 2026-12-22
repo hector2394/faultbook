@@ -37,6 +37,7 @@ MIGRATIONS = (
     "022_judges.sql",
     "023_item_reads.sql",
     "024_blind_tests.sql",
+    "025_judge_problems.sql",
 )
 
 

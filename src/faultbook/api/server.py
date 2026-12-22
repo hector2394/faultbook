@@ -9,7 +9,9 @@ from fastapi import FastAPI
 from uvicorn.config import STARTUP_FAILURE
 
 from faultbook.api.app import create_app
+from faultbook.ingest.config import read_openai_key
 from faultbook.ingest.project import Project
+from faultbook.judges.paid.openai import OpenAI
 
 _logger = logging.getLogger(__name__)
 HOST = "127.0.0.1"
@@ -23,7 +25,14 @@ def origin(port: int) -> str:
 def serve_local(*, home: Path | None, project: str, frontend: Path | None, port: int) -> None:
     workspace = Project(project, home=home)
     access = token_urlsafe(32)
-    app = create_app(workspace, origin=origin(port), access_token=access, frontend=frontend)
+    key = read_openai_key()
+    app = create_app(
+        workspace,
+        origin=origin(port),
+        access_token=access,
+        frontend=frontend,
+        openai=OpenAI(key) if key else None,
+    )
     serve(app, port=port, label="local", fragment=f"#access={access}")
 
 

@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import Field
 
 from faultbook.judges.checks import Payload, Result, Settings, Snapshot, Strict
+from faultbook.judges.paid.models import Quote
 from faultbook.review.models import ReviewItem, Text
 
 
@@ -33,9 +34,10 @@ class SaveJudge(Edit):
 
 
 class Transition(SelectJudge):
-    kind: Literal["freeze", "run"]
+    kind: Literal["freeze", "quote", "run"]
     candidate: int
     batch: str
+    approval: str | None = None
 
 
 class Reveal(SelectJudge):
@@ -69,6 +71,7 @@ class Run(Strict):
     id: int
     candidate: int
     status: Literal["running", "complete", "interrupted"]
+    problem: str | None
     total: int
     completed: int
     predictions: list[Prediction]
@@ -90,4 +93,6 @@ class JudgeState(Strict):
     items: list[ReviewItem]
     eligible: list[str]
     preview: Payload | None
+    request: str | None
     missing: str | None
+    quote: Quote | None

@@ -11,14 +11,16 @@ from faultbook.ingest import policy
 from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.jsonl.mapping import ADAPTER, load_mapping
 from faultbook.ingest.jsonl.pointers import Problem
-from faultbook.ingest.otlp.genai import message_text, reply_text
+from faultbook.ingest.otlp.genai import count_tool_calls, message_text, reply_text
 from faultbook.ingest.otlp.summary import SpanEvidence
-from faultbook.ingest.otlp.values import INPUT, RESULT, Fields
+from faultbook.ingest.otlp.values import ARGUMENTS, INPUT, RESULT, Fields
 from faultbook.ingest.project import Item, read_development_item
 from faultbook.ingest.records import Json
-from faultbook.judges.checks import Evidence, Payload, Result, Snapshot
+from faultbook.judges.checks import Evidence, Payload, Result, Snapshot, ToolResult
 from faultbook.judges.models import SourceField
 from faultbook.review.session import ReviewError
+
+_TOO_LARGE = Result(status="Missing evidence", reason="Evidence exceeds the review limit.")
 
 
 @dataclass(frozen=True)
@@ -176,23 +178,77 @@ def _continues(earlier: SpanEvidence, later: SpanEvidence) -> bool:
 
 
 def _printable(value: Json) -> str | None:
-    if not isinstance(value, str):
-        return None
-    return value.encode("utf-8", "backslashreplace").decode("utf-8")
+    return _escape(value) if isinstance(value, str) else None
+
+
+def _escape(text: str) -> str:
+    """Spell out unpaired surrogates, which no response or request can carry."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def _clean(value: Json) -> Json:
+    if isinstance(value, str):
+        return _escape(value)
+    if isinstance(value, list):
+        return [_clean(entry) for entry in value]
+    if isinstance(value, dict):
+        return {_escape(key): _clean(entry) for key, entry in value.items()}
+    return value
 
 
 def prepare(db: sqlite3.Connection, trace: Trace, snapshot: Snapshot) -> Payload | Result:
+    """Read what the judge will see, and record that the trace was used."""
+    evidence = _read_evidence(db, trace)
+    if evidence is None:
+        return _TOO_LARGE
+    item, spans = evidence
+    policy.expose(db, item.group_id, item.id, item.revision, context_incomplete=True)
+    return build_payload(db, item, spans, snapshot)
+
+
+def read_payload(db: sqlite3.Connection, trace: Trace, snapshot: Snapshot) -> Payload | Result:
+    evidence = _read_evidence(db, trace)
+    return build_payload(db, *evidence, snapshot) if evidence else _TOO_LARGE
+
+
+def _read_evidence(
+    db: sqlite3.Connection, trace: Trace
+) -> tuple[Item, list[tuple[SpanEvidence, Fields]]] | None:
     try:
         item = read_development_item(db, trace.item, bounded=True)
     except DetailUnavailable:
-        return Result(status="Missing evidence", reason="Evidence exceeds the review limit.")
+        return None
     if not item or item.retired:
         raise ReviewError("Trace unavailable.")
     _, spans, conflict = resolved_trace(item)
     if item.ambiguous or item.conflicting or conflict is not False:
         raise ReviewError("Resolve evidence and input conflicts before judging.")
-    policy.expose(db, item.group_id, item.id, item.revision, context_incomplete=True)
-    return build_payload(db, item, spans, snapshot)
+    return item, spans
+
+
+def _tool_results(spans: list[SpanEvidence]) -> list[ToolResult] | None:
+    tools = [span for span in spans if span.operation == "tool"]
+    asked = [count_tool_calls(span.fields) for span in spans if span.operation == "model"]
+    if sum(count or 0 for count in asked) > len(tools):
+        return None
+    # Without any tool call on record, only complete replies show that there were none.
+    if not tools and (not asked or None in asked):
+        return None
+    if any(
+        "truncated" in span.tool_flags
+        or (RESULT not in span.fields and "failed" not in span.tool_flags)
+        for span in tools
+    ):
+        return None
+    return [
+        ToolResult(
+            tool=_printable(span.fields.get("gen_ai.tool.name")),
+            arguments=_clean(span.fields.get(ARGUMENTS)),
+            result=_clean(span.fields.get(RESULT)),
+            failed="failed" in span.tool_flags,
+        )
+        for span in tools
+    ]
 
 
 def build_payload(
@@ -217,6 +273,11 @@ def build_payload(
             ):
                 return Result(status="Missing evidence", reason="Complete tool spans required.")
             evidence[field] = sum("failed" in span.tool_flags for span in tools)
+        elif field == "tool_results":
+            results = _tool_results([span for span, _ in spans])
+            if results is None:
+                return Result(status="Missing evidence", reason="Complete tool results required.")
+            evidence[field] = results
         else:
             text = _text(db, item, [span for span, _ in spans], field, snapshot.approvals)
             if text is None:
