@@ -1,6 +1,6 @@
 # Statistics
 
-The `faultbook.stats` package compares a judge with human labels offline. The app does not use it yet.
+The `faultbook.stats` package compares a judge with human labels offline. [Blind tests](blind-tests.md) use its error rates and intervals. The corrected failure rate described below is not in the app.
 
 ## Read the results
 
