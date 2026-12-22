@@ -134,3 +134,35 @@ test('uses the saved OTLP choice in the current trace without changing either ar
     await expect(observed).not.toContainText(excluded)
   }
 })
+
+test('keeps a decision on screen while another save holds the project', async ({
+  workspace: { page },
+}) => {
+  await upload(page, 'spans.jsonl', spans)
+  await upload(page, 'first-log.jsonl', logs(chosenAnswer), true)
+  await upload(page, 'second-log.jsonl', logs(otherAnswer), true)
+  const [detail] = await itemLinks(page, 1)
+  await page.goto('/' + detail)
+  await openReview(page)
+  const form = page.getByRole('form', { name: /^gen_ai\.output\.messages conflict/ })
+  const choice = form.getByRole('listitem').filter({ hasText: chosenAnswer }).getByRole('radio')
+  await choice.check()
+  const reason = form.getByLabel('Reason', { exact: true })
+  await reason.fill('The first log was recorded during the measured run.')
+
+  const saves = /\/api\/items\/[^/]+\/review$/
+  await page.route(saves, (route) =>
+    route.fulfill({ status: 503, json: { detail: 'project_busy' } }),
+  )
+  const save = form.getByRole('button', { name: 'Save decision', exact: true })
+  await save.click()
+  await expect(page.getByRole('alert')).toHaveText(
+    'Another save is still running. Wait a moment, then try again.',
+  )
+  await expect(choice).toBeChecked()
+  await expect(reason).toHaveValue('The first log was recorded during the measured run.')
+
+  await page.unroute(saves)
+  await save.click()
+  await expect(page.getByText('Decision saved.', { exact: true })).toBeVisible()
+})

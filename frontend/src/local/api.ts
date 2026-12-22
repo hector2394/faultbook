@@ -81,7 +81,7 @@ const readTimeout = 15_000
 const importTimeout = 600_000
 
 const projectChangedNotice = 'This local project changed. Reload the page before continuing.'
-const projectBusyNotice = 'Another save is still running. Wait a moment, then try again.'
+export const projectBusyNotice = 'Another save is still running. Wait a moment, then try again.'
 export const accessNotice = 'Open the private access link printed when Faultbook starts.'
 
 export class LocalApiError extends Error {

@@ -1,6 +1,12 @@
 import { useCallback, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { LocalApiError, accessProblem, type EvidenceReview, type LocalApi } from '../api'
+import {
+  LocalApiError,
+  accessProblem,
+  projectBusyNotice,
+  type EvidenceReview,
+  type LocalApi,
+} from '../api'
 import { itemHref } from '../itemRoutes'
 import { useLocalRead } from '../useLocalRead'
 import { EvidenceText } from './EvidenceText'
@@ -71,9 +77,11 @@ function ReviewRead({
   )
 }
 
-type SaveState = 'idle' | 'saving' | 'stale' | 'unconfirmed' | 'missing' | { access: string }
+type SaveState =
+  'idle' | 'saving' | 'busy' | 'stale' | 'unconfirmed' | 'missing' | { access: string }
 
 function reviewFailure(error: unknown): SaveState {
+  if (error instanceof LocalApiError && error.problem === 'project_busy') return 'busy'
   const access = accessProblem(error)
   if (access) return { access }
   if (error instanceof LocalApiError) {
@@ -109,7 +117,10 @@ function ReviewView({
       await api.saveEvidenceReview(data.run.item, { ...choice, snapshot: data.snapshot })
       reload(true)
     } catch (error) {
-      setState(reviewFailure(error))
+      const failure = reviewFailure(error)
+      // A busy project saved nothing, so the same decision can be sent again.
+      locked.current = failure !== 'busy'
+      setState(failure)
     }
   }
 
@@ -138,6 +149,11 @@ function ReviewView({
         <>
           {saved && state === 'idle' && <p role="status">Decision saved.</p>}
           {state === 'saving' && <p role="status">Saving decision…</p>}
+          {state === 'busy' && (
+            <p className="text-warning" role="alert">
+              {projectBusyNotice}
+            </p>
+          )}
           <p className="text-secondary">
             Decisions keep the original evidence. They do not establish eligibility for independent
             validation.
