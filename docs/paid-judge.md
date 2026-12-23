@@ -54,6 +54,7 @@ Finished results are kept. Choose **See the cost** again to continue with the ru
 
 ## Limits
 
+- This has not been tried with a real OpenAI key yet. The tests use a stand-in, so start with a small run and compare the cost with your OpenAI usage page.
 - The budget is a local record. It cannot see or stop spending outside faultbook, so set a limit in your OpenAI account too.
 - faultbook asks OpenAI not to store requests. OpenAI may still keep [abuse monitoring logs](https://developers.openai.com/api/docs/guides/your-data) for up to 30 days. Leave out evidence you may not share.
 - A model can follow instructions hidden in the evidence. The request tells it not to, but only a [blind test](blind-tests.md) shows how often the judge is wrong.

@@ -1,6 +1,6 @@
 [project]
 name = "faultbook"
-version = "0.1.0"
+version = "0.2.0"
 description = "Review AI agent runs, name what goes wrong and compare automated checks with your own labels"
 requires-python = ">=3.12"
 license = "Apache-2.0"
