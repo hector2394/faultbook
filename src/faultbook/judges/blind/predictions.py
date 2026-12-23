@@ -10,7 +10,13 @@ from faultbook.ingest.project import read_test_item
 from faultbook.judges.blind.cohort import is_current
 from faultbook.judges.checks import Payload, Result, Snapshot
 from faultbook.judges.evidence import build_payload
-from faultbook.judges.jobs import Decide, check_rubric, save_result, save_status
+from faultbook.judges.jobs import (
+    UNEXPECTED_STOP,
+    Decide,
+    check_rubric,
+    save_result,
+    save_status,
+)
 from faultbook.review.session import ReviewError
 
 _logger = logging.getLogger(__name__)
@@ -39,6 +45,7 @@ def read_inputs(database: UiDatabase, test: int, decide: Decide) -> None:
         _logger.warning("Blind test interrupted (%s)", type(error).__name__)
     except Exception as error:
         # Keep the results saved so far and avoid logging imported text.
+        problem = UNEXPECTED_STOP
         _logger.error("Blind test interrupted unexpectedly (%s)", type(error).__name__)
     finally:
         save_status(

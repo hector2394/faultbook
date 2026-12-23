@@ -50,7 +50,11 @@ class PaidRun:
     """Send only approved requests, one at a time, and record what each one cost."""
 
     def __init__(
-        self, client: OpenAI, budget: Budget, snapshot: Snapshot, approved: list[_Request]
+        self,
+        client: OpenAI | None,
+        budget: Budget,
+        snapshot: Snapshot,
+        approved: list[_Request],
     ) -> None:
         self._client = client
         self._budget = budget
@@ -72,7 +76,8 @@ class PaidRun:
         self._hold_approved()
         body = render_request(self._snapshot, prepared)
         calls = self._calls[_digest(body)]
-        if not calls:
+        # Without a client only a run that sends nothing can be approved.
+        if not calls or self._client is None:
             raise ReviewError("The evidence changed after you approved the cost.")
         self._budget.mark_sent(calls[-1])
         call = calls.pop()
@@ -141,13 +146,14 @@ class PaidJudge:
     def approve(
         self, snapshot: Snapshot, prepared: Iterable[Prepared], token: str | None
     ) -> PaidRun:
-        if self._client is None:
-            raise ReviewError("Set OPENAI_API_KEY and restart faultbook to use a paid judge.")
         requests = [one for item in prepared if (one := _describe(snapshot, item))]
+        if requests and self._client is None:
+            raise ReviewError("Set OPENAI_API_KEY and restart faultbook to use a paid judge.")
         balance = self._budget.read()
         if token != _token(snapshot, balance, requests):
             raise ReviewError("Approve the current cost before sending anything.")
-        balance.require(sum(one.maximum for one in requests))
+        if requests:
+            balance.require(sum(one.maximum for one in requests))
         return PaidRun(self._client, self._budget, snapshot, requests)
 
     def release_unsent(self) -> None:

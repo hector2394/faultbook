@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from faultbook.ingest.database import retry_write
 from faultbook.review.session import ReviewError
 
 _SCHEMA = """
@@ -98,11 +99,15 @@ class Budget:
                 raise ReviewError("This approval has expired. Get the cost again.")
 
     def settle(self, call: int, actual: int) -> None:
-        with self._transaction() as db:
-            db.execute(
-                "UPDATE calls SET state='settled',actual=? WHERE id=? AND state='sent'",
-                (actual, call),
-            )
+        def write() -> None:
+            with self._transaction() as db:
+                db.execute(
+                    "UPDATE calls SET state='settled',actual=? WHERE id=? AND state='sent'",
+                    (actual, call),
+                )
+
+        # The answer is already paid for, and an error here would lose it.
+        retry_write(write)
 
     def release(self, calls: Sequence[int]) -> None:
         with self._transaction() as db:

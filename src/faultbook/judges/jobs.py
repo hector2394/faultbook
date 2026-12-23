@@ -1,9 +1,8 @@
 import logging
 import sqlite3
 from collections.abc import Callable
-from time import sleep
 
-from faultbook.ingest.database import UiDatabase
+from faultbook.ingest.database import UiDatabase, retry_write
 from faultbook.judges import checks
 from faultbook.judges.checks import Payload, Result, Snapshot
 from faultbook.judges.criteria import follows
@@ -13,7 +12,7 @@ from faultbook.review.session import ReviewError, read_modes
 type Decide = Callable[[Payload | Result], Result]
 
 _logger = logging.getLogger(__name__)
-_ATTEMPTS = 3
+UNEXPECTED_STOP = "Something unexpected stopped the judge. The terminal shows the kind of error."
 
 
 def interrupt_pending(database: UiDatabase) -> None:
@@ -93,6 +92,7 @@ def execute(
         problem = str(error)
         _logger.warning("Judge run interrupted (%s)", type(error).__name__)
     except Exception as error:
+        problem = UNEXPECTED_STOP
         _logger.error("Judge run interrupted unexpectedly (%s)", type(error).__name__)
     finally:
         save_status(
@@ -141,12 +141,8 @@ def save_status(database: UiDatabase, statement: str, values: tuple[str, str | N
 
 
 def _write(database: UiDatabase, statement: str, values: tuple[str | int | None, ...]) -> None:
-    for attempt in range(_ATTEMPTS):
-        try:
-            with database.transaction(timeout=15.0) as db:
-                db.execute(statement, values)
-            return
-        except sqlite3.OperationalError:
-            if attempt == _ATTEMPTS - 1:
-                raise
-            sleep(0.05 * (attempt + 1))
+    def write() -> None:
+        with database.transaction(timeout=15.0) as db:
+            db.execute(statement, values)
+
+    retry_write(write)

@@ -11,6 +11,7 @@ from faultbook.api.app import create_app
 from faultbook.ingest.database import UiDatabase
 from faultbook.ingest.project import Project
 from faultbook.ingest.records import Json
+from faultbook.judges.paid.openai import OpenAI
 from tests.api.test_blind_tests import BLIND, PLAN, label, lock, meter, refuse, send, start
 from tests.api.test_ingest import ACCESS, GUARD, ORIGIN, ROW, client
 from tests.api.test_judges import (
@@ -514,3 +515,69 @@ def test_pricing_does_not_wait_for_another_save(tmp_path: Path, stub: Stub) -> N
             other.execute("BEGIN IMMEDIATE")
             assert quote(ui, action)["requests"] == 1
             assert quote_test(ui)["requests"] == 1
+
+
+def test_a_busy_budget_does_not_lose_a_paid_answer(
+    tmp_path: Path, stub: Stub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    locked = 0
+
+    def answer(request: dict[str, Any]) -> Answer:
+        nonlocal locked
+        locked = 2
+        return judge_units(request)
+
+    def refuse(path: Path, **options: Any) -> Connection:
+        nonlocal locked
+        if locked and path.name == "budget.sqlite3":
+            locked -= 1
+            raise OperationalError("database is locked")
+        return connect(path, **options)
+
+    stub.answer = answer
+    monkeypatch.setattr("faultbook.judges.paid.budget.sqlite3.connect", refuse)
+    with paid_client(Project("trial", home=tmp_path), stub) as ui:
+        setup(ui, ROW)
+        action = freeze(ui)
+        set_budget(ui)
+        approval = quote(ui, action)["token"]
+        ui.post(JUDGES, json={**action, "kind": "run", "approval": approval}).raise_for_status()
+        (run,) = ui.post(JUDGES, json=INSPECT).json()["runs"]
+        assert (run["status"], run["completed"]) == ("complete", 1)
+        assert len(stub.requests) == 1 and read_budget(ui)["spent"] == 1200
+
+
+def test_an_unexpected_stop_says_where_to_look(
+    tmp_path: Path, stub: Stub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_: object) -> None:
+        raise RuntimeError("Private detail")
+
+    monkeypatch.setattr(OpenAI, "send", fail)
+    with paid_client(Project("trial", home=tmp_path), stub) as ui:
+        setup(ui, ROW)
+        action = freeze(ui)
+        lock(ui, meter(1))
+        set_budget(ui)
+        approval = quote(ui, action)["token"]
+        ui.post(JUDGES, json={**action, "kind": "run", "approval": approval}).raise_for_status()
+        send(ui, **start(ui), approval=quote_test(ui)["token"])
+        (run,) = ui.post(JUDGES, json=INSPECT).json()["runs"]
+        (test,) = send(ui, kind="list")["tests"]
+        for stopped in (run, test):
+            assert stopped["status"] == "interrupted"
+            assert "terminal" in stopped["problem"] and "Private" not in stopped["problem"]
+
+
+def test_missing_evidence_is_recorded_without_a_key_or_a_budget(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        (item,) = setup(ui, ROW)
+        action = freeze(ui, {**SETTINGS, "fields": ["tool_results"]})
+        price = quote(ui, action)
+        assert (price["requests"], price["skipped"]) == (0, 1)
+        run = {**action, "kind": "run"}
+        assert "Approve" in ui.post(JUDGES, json=run).json()["detail"]
+        ui.post(JUDGES, json={**run, "approval": price["token"]}).raise_for_status()
+        assert ui.post(JUDGES, json=INSPECT).json()["runs"][0]["status"] == "complete"
+        decide(ui, item)
+        assert reveal(ui, item["id"])["result"]["status"] == "Missing evidence"
