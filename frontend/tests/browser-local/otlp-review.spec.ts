@@ -135,6 +135,43 @@ test('uses the saved OTLP choice in the current trace without changing either ar
   }
 })
 
+test('lets keyboard users scroll a short value with many lines', async ({ workspace: { page } }) => {
+  const readings = Array.from({ length: 60 }, (_, line) => `row ${line}`).join('\n')
+  const call = 'execute_tool readings'
+  await upload(page, 'tool.jsonl', {
+    resourceSpans: [
+      {
+        scopeSpans: [
+          {
+            spans: [
+              {
+                traceId,
+                spanId,
+                name: call,
+                attributes: [
+                  { key: 'gen_ai.operation.name', value: { stringValue: 'execute_tool' } },
+                  { key: 'gen_ai.tool.name', value: { stringValue: 'readings' } },
+                  { key: 'gen_ai.tool.call.result', value: { stringValue: readings } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+  const [detail] = await itemLinks(page, 1)
+  await page.goto('/' + detail)
+  const trace = page.getByRole('region', { name: 'Trace evidence', exact: true })
+  await trace.getByText(call, { exact: true }).click()
+  const result = trace.locator('pre').filter({ hasText: 'row 59' })
+  await expect(result).toHaveAttribute('tabindex', '0')
+  await result.focus()
+  await page.keyboard.press('End')
+  await expect.poll(() => result.evaluate((box) => box.scrollTop)).toBeGreaterThan(0)
+  await expect(trace.locator('pre[tabindex]')).toHaveCount(1)
+})
+
 test('keeps a decision on screen while another save holds the project', async ({
   workspace: { page },
 }) => {

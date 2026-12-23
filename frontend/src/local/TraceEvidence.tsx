@@ -84,7 +84,7 @@ export function TraceEvidence({ trace }: { trace: Trace }) {
       </dl>
       {trace.truncated && (
         <p className="text-warning" role="status">
-          This trace is too large to show in full. Some saved evidence is missing from this view.
+          Some saved evidence is missing from this view.
         </p>
       )}
       {trace.spans.map((span, index) => (
