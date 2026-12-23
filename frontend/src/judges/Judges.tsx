@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { accessProblem, LocalApiError, type LocalApi } from '@/local/api'
+import { LongText } from '@/local/evidence/LongText'
 import { control } from '@/review/local/fields'
 import { modes, type State, type Mode } from '@/review/local/session'
 import { Configuration, initial, type Settings } from './Settings'
@@ -333,9 +334,9 @@ function Editor({
                 </div>
               )}
               {preview && (
-                <pre className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap">
-                  {preview}
-                </pre>
+                <div className="rounded-md bg-muted p-3 text-xs">
+                  <LongText text={preview} />
+                </div>
               )}
             </>
           )}
