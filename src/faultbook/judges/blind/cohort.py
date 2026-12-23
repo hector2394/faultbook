@@ -82,12 +82,19 @@ def _has_one_version(db: sqlite3.Connection, key: int) -> bool:
 
 
 def is_current(db: sqlite3.Connection, test: int, position: int | None = None) -> bool:
+    """Whether the inputs still have the same evidence and nobody saw them outside this test."""
     changed = db.execute(
         """SELECT 1 FROM blind_test_items t WHERE t.test=? AND t.position=coalesce(?,t.position)
            AND NOT EXISTS (
                SELECT 1 FROM reviewed_items i JOIN input_groups g ON g.id=i.group_id
                WHERE i.id=t.item AND g.policy_id=t.policy AND i.revision=t.revision
                AND i.split='test' AND NOT i.needs_confirmation AND NOT i.conflicting
+               AND NOT EXISTS (
+                   SELECT 1 FROM group_events e JOIN input_groups m ON m.id=e.group_id
+                   WHERE m.policy_id=t.policy AND e.kind IN ('exposure','retirement')
+                   -- Opening an input retires it at the next import, even without a new link.
+                   AND e.detail NOT IN ('development exposure','blind test ' || t.test)
+               )
            ) LIMIT 1""",
         (test, position),
     ).fetchone()

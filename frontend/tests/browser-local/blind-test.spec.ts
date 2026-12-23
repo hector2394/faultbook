@@ -148,3 +148,36 @@ test('a refused label shows what is saved and explains what a new test leaves ou
   await expect(page.getByText('1 already seen or used')).toBeVisible()
   await expect(page.getByText('2 with conflicting evidence or no input ID')).toBeVisible()
 })
+
+test('a refused start asks again about inputs the page had not shown', async ({
+  workspace: { page, openTab },
+}) => {
+  const reserved = (key: number) => ({ input: `Reserved ${key}`, run: `r-${key}`, result: '8' })
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await freezeJudge(page)
+  await page.getByRole('link', { name: 'Items', exact: true }).click()
+  await uploadEvidence(page, 'first.jsonl', reserved(1), 'Reserved test')
+  await openBlindTests(page)
+
+  const population = page.getByLabel('Which inputs should the result describe?')
+  await population.fill('Synthetic readings')
+  await page.getByLabel('How were these inputs chosen?').fill('Drawn from a synthetic list')
+  await page.getByLabel('Highest acceptable miss rate (%)').fill('20')
+  await page.getByLabel('Highest acceptable false alarm rate (%)').fill('10')
+  const promises = [
+    page.getByLabel('They are a random draw from that population'),
+    page.getByLabel('The judge may read these JSONL fields'),
+    page.getByLabel('I will label every input'),
+  ]
+  for (const promise of promises) await promise.check()
+  await uploadEvidence(await openTab(), 'second.jsonl', reserved(2), 'Reserved test')
+  await page.getByRole('button', { name: 'Start blind test' }).click()
+
+  await expect(page.getByRole('alert')).toContainText('The reserved inputs changed')
+  await expect(page.getByRole('heading', { name: /on 2 reserved inputs/ })).toBeVisible()
+  await expect(population).toHaveValue('Synthetic readings')
+  for (const promise of promises) await expect(promise).not.toBeChecked()
+})

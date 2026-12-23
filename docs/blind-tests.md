@@ -30,6 +30,6 @@ The report appears after the last label. It shows totals only and never says whi
 
 The report shows rates without intervals or a conclusion when you did not confirm a random draw, deferred an input, or the judge could not check one. It also compares the judge with two checks that ignore the evidence, one that always flags and one that always clears.
 
-A result stops applying when the failure mode's rule changes or new evidence arrives for a tested input. An unfinished test ends for the same reasons. Inputs you had not opened can then join a new test.
+A result stops applying when the failure mode's rule changes, new evidence arrives for a tested input, or an import shows that a tested input is the same question as a run you saw elsewhere. An unfinished test ends for the same reasons. Inputs you had not opened can then join a new test.
 
 [Statistics](statistics.md) explains the intervals. To see a finished report on fictional data, run `faultbook ui --read-only` and open **Judge report**.

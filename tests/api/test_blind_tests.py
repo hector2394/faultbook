@@ -59,8 +59,8 @@ def lock(ui: TestClient, *rows: dict[str, Any], **changes: Any) -> None:
     ui.post(route + "/confirm").raise_for_status()
 
 
-def lock_spans(ui: TestClient, *spans: dict[str, Json]) -> None:
-    created = ui.post("/api/imports", json={"source": "locked-otel", "split": "test"})
+def lock_spans(ui: TestClient, *spans: dict[str, Json], split: str = "test") -> None:
+    created = ui.post("/api/imports", json={"source": "locked-otel", "split": split})
     route = "/api/imports/" + created.json()["id"]
     ui.put(
         route + "/file",
@@ -341,6 +341,40 @@ def test_later_evidence_for_a_locked_run_ends_the_test(tmp_path: Path) -> None:
         lock(ui, meter(1, "Another answer"))
         assert send(ui, kind="list")["tests"][0]["stale"]
         assert "has ended" in refuse(ui, kind="open", test=1, position=1)
+
+
+def test_an_input_linked_to_a_run_already_seen_ends_the_test(tmp_path: Path) -> None:
+    question: Json = {"key": "case_study.question_id", "value": {"stringValue": "meter-1"}}
+    seen: dict[str, Json] = {**tool_span(1, "8 metres"), "attributes": [question]}
+    linked = {
+        "template": {**ROW, "key": "meter-0"},
+        "mapping": {**MAPPING, "input_id": "/key"},
+        "split": "development",
+    }
+    with client(Project("trial", home=tmp_path)) as ui:
+        lock(ui, meter(1))
+        lock_spans(ui, seen, split="development")
+        for item in setup(ui, ROW):
+            ui.get("/api/items/" + item["id"]).raise_for_status()
+        freeze(ui)
+        send(ui, **start(ui))
+        send(ui, kind="open", test=1, position=1)
+        lock(ui, meter(1))
+        assert not send(ui, kind="list")["tests"][0]["stale"]
+        lock(ui, meter(9, input="Private question 1", key="meter-1"), **linked)
+        assert send(ui, kind="list")["tests"][0]["stale"]
+        assert "has ended" in refuse(ui, kind="label", test=1, position=1, decision="Absent")
+
+
+def test_a_judge_is_out_of_date_as_soon_as_new_runs_arrive(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        setup(ui, ROW)
+        freeze(ui)
+        lock(ui, meter(1))
+        action = start(ui)
+        ingest(ui, {**ROW, "input": "Another practice question", "run": 9})
+        assert "Freeze a current judge" in refuse(ui, **action)
+        assert send(ui, kind="list")["judge"] is None
 
 
 def test_new_development_evidence_requires_a_new_freeze(tmp_path: Path) -> None:

@@ -37,6 +37,7 @@ from faultbook.judges.evidence import (
 )
 from faultbook.judges.session import current_snapshot
 from faultbook.review.models import Mode
+from faultbook.review.queue import enqueue, enqueue_new
 from faultbook.review.session import ReviewError, read_queue
 from faultbook.stats.scoring import Observation
 
@@ -135,6 +136,7 @@ def _frozen_judge(db: sqlite3.Connection, mode: Mode) -> FrozenJudge | None:
 
 
 def _start(db: sqlite3.Connection, action: StartTest, mode: Mode, tests: list[BlindTest]) -> int:
+    enqueue(db)
     judge = _frozen_judge(db, mode)
     if judge is None or judge.id != action.candidate:
         raise ReviewError("Freeze a current judge before starting a blind test.")
@@ -259,6 +261,8 @@ def _finish(db: sqlite3.Connection, test: int, rows: list[_Row]) -> None:
 
 def blind_tests(database: UiDatabase, action: BlindCommand, tasks: BackgroundTasks) -> BlindTests:
     listing = isinstance(action, ListTests)
+    if listing:
+        enqueue_new(database)
     with database.read_connection() if listing else database.transaction() as db:
         modes = {m.id: m for m in read_queue(db).modes}
         mode = modes.get(action.mode)
