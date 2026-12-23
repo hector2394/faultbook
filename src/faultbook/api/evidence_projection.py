@@ -53,6 +53,16 @@ def safe_text(value: str, *, limit: int) -> str:
     return clean if len(clean) <= limit else clean[:limit] + "…"
 
 
+def longest_shown(sizes: list[int], budget: int) -> int:
+    """Shorten the longest values first, so names and later results stay readable."""
+    for shown, size in enumerate(sorted(sizes)):
+        share = budget // (len(sizes) - shown)
+        if size > share:
+            return share
+        budget -= size
+    return max(sizes, default=0)
+
+
 def observed_value(
     field: tuple[Json, ...], value: Json, *, limit: int = MAX_EVIDENCE_TEXT
 ) -> EvidenceValue:

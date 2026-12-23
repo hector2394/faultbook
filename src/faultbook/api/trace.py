@@ -1,6 +1,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
+from faultbook.api.evidence_projection import longest_shown
 from faultbook.api.models import ToolFlag, TraceEvidence, TraceSpan, TraceValue, value_kind
 from faultbook.api.trace_selections import (
     elapsed,
@@ -29,16 +30,6 @@ _MAX_LOGS = 256
 _MAX_TEXT = 2 * 1024**2
 _MAX_VARIANTS = 4
 _TOOL_FLAGS: tuple[ToolFlag, ...] = ("failed", "missing", "empty", "truncated")
-
-
-def _longest_shown(sizes: list[int], budget: int) -> int:
-    """Shorten the longest values first, so names and later results stay readable."""
-    for shown, size in enumerate(sorted(sizes)):
-        share = budget // (len(sizes) - shown)
-        if size > share:
-            return share
-        budget -= size
-    return max(sizes, default=0)
 
 
 @dataclass
@@ -134,7 +125,7 @@ def trace_of(item: Item) -> tuple[TraceEvidence | None, bool | None]:
     view = _Projection(incomplete, _MAX_TEXT)
     evidence = _present(view, trace, projected)
     if sum(view.sizes) > _MAX_TEXT:
-        view = _Projection(incomplete, _longest_shown(view.sizes, _MAX_TEXT))
+        view = _Projection(incomplete, longest_shown(view.sizes, _MAX_TEXT))
         evidence = _present(view, trace, projected)
     return evidence, conflicting
 

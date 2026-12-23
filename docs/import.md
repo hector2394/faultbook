@@ -31,7 +31,7 @@ Challenge cases are hand-picked, so they cannot estimate how often a failure hap
 
 In **Items**, search by input, source or producer ID, or filter by outcome or **Conflict**. Use J and K or the arrow keys to move and Enter to open a run. Each page shows up to 25 development runs. Listing a run counts as seeing it.
 
-A run shows every call with its full input and result. If a trace holds more than two million characters or 512 calls, the page says that some evidence is missing.
+A run shows every call with its full input and result. If a trace holds more than two million characters or 512 calls, the page says that some evidence is missing. Ordered evidence from a JSONL row has the same character limit.
 
 Open **Evidence history** to see what each file contributed. Open **Review evidence** to choose between conflicting values, or to say whether two similar rows are one run or two. A reason is required, and the original values stay in history. A step's status and outcome cannot be changed alone, because that could misstate the tool result. If a comparison is too large to show, it stays read-only.
 
