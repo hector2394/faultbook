@@ -16,6 +16,10 @@ async function fillPlan(page: Page) {
   await page.getByLabel('How were these inputs chosen?').fill('Drawn from a synthetic list')
   await page.getByLabel('Highest acceptable miss rate (%)').fill('20')
   await page.getByLabel('Highest acceptable false alarm rate (%)').fill('10')
+  await confirmInputs(page)
+}
+
+async function confirmInputs(page: Page) {
   await page.getByLabel('The judge may read these JSONL fields').check()
   await page.getByLabel('I will label every input').check()
 }
@@ -133,6 +137,7 @@ test('a refused price disappears and the page shows what changed', async ({
   await expect(page.getByRole('alert')).toContainText('The reserved inputs changed')
   await expect(cost).toHaveCount(0)
   await expect(page.getByRole('heading', { name: /on 2 reserved inputs/ })).toBeVisible()
+  await confirmInputs(page)
   await page.getByRole('button', { name: 'See the cost', exact: true }).click()
   await approve(page, '2 paid requests')
   await expect(page.getByRole('button', { name: 'Open input 1' })).toBeVisible()
