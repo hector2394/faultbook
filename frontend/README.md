@@ -60,7 +60,7 @@ After importing `spans.jsonl` and `logs.jsonl` from `grid`, open `grid/run-002`.
 
 The Vite preview uses the [fixture adapter](src/ingest/fixture.ts). It reads no files and keeps the simulated imports and practice decisions in the current tab.
 
-The installed app serves the same build from Python. Run `faultbook ui --project my-project` and open the private access link printed in the terminal to import into your workspace. For a sample with no access to your workspace, run `faultbook ui --read-only`. The demo serves one fictional execution and refuses imports and decisions. Both modes bind to the local computer and need no Node.js at runtime. See the [package quickstart](../README.md) for installation.
+The installed app serves the same build from Python. Run `faultbook ui --project my-project` and open the private access link printed in the terminal to import into your workspace. For a sample with no access to your workspace, run `faultbook ui --read-only`. The demo serves one fictional execution and one fictional judge report. It refuses imports and decisions. Both modes bind to the local computer and need no Node.js at runtime. See the [package quickstart](../README.md) for installation.
 
 The [local client](src/local/api.ts) uses types generated from the private FastAPI schema. The service validates whole imports, checks access to each item, and keeps private data outside the application assets.
 

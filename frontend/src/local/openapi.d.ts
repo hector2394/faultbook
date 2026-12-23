@@ -1,6 +1,23 @@
 // Generated from the local Faultbook OpenAPI schema. Do not edit.
 
 export interface paths {
+    "/api/blind-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Update Blind Test */
+        post: operations["update_blind_test_api_blind_tests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports": {
         parameters: {
             query?: never;
@@ -228,6 +245,92 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Assessment */
+        Assessment: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "meets" | "exceeds" | "inconclusive";
+            interval: components["schemas"]["Interval"] | null;
+            rate: components["schemas"]["Proportion"];
+        };
+        /** BlindInput */
+        BlindInput: {
+            evidence: components["schemas"]["DevelopmentItem"] | null;
+            /** Position */
+            position: number;
+            /** Test */
+            test: number;
+        };
+        /** BlindPlan */
+        BlindPlan: {
+            /** False Alarm Limit */
+            false_alarm_limit: number;
+            /** Miss Limit */
+            miss_limit: number;
+            /** Population */
+            population: string;
+            /** Sampling */
+            sampling: string;
+            /**
+             * Selection
+             * @enum {string}
+             */
+            selection: "batch" | "random";
+        };
+        /** BlindReport */
+        BlindReport: {
+            /** Alarm Guidance */
+            alarm_guidance: string;
+            calibration: components["schemas"]["Calibration"];
+            /** Comparators */
+            comparators: components["schemas"]["Comparator"][];
+            counts: components["schemas"]["Counts"];
+            false_alarms: components["schemas"]["Assessment"];
+            flagged: components["schemas"]["Proportion"];
+            human: components["schemas"]["HumanEstimate"] | null;
+            /** Limitation */
+            limitation: string | null;
+            /** Miss Guidance */
+            miss_guidance: string;
+            misses: components["schemas"]["Assessment"];
+        };
+        /** BlindTest */
+        BlindTest: {
+            /** Completed */
+            completed: number;
+            /** Id */
+            id: number;
+            judge: components["schemas"]["FrozenJudge"];
+            left_out: components["schemas"]["LeftOut"];
+            plan: components["schemas"]["BlindPlan"];
+            /** Read */
+            read: number;
+            report: components["schemas"]["BlindReport"] | null;
+            /** Stale */
+            stale: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "reading" | "interrupted" | "ready";
+            /** Total */
+            total: number;
+        };
+        /** BlindTests */
+        BlindTests: {
+            input: components["schemas"]["BlindInput"] | null;
+            judge: components["schemas"]["FrozenJudge"] | null;
+            locked: components["schemas"]["LockedInputs"] | null;
+            /** Tests */
+            tests: components["schemas"]["BlindTest"][];
+        };
+        /** Calibration */
+        Calibration: {
+            sensitivity: components["schemas"]["Proportion"];
+            specificity: components["schemas"]["Proportion"];
+        };
         /** Candidate */
         Candidate: {
             /** Frozen */
@@ -239,6 +342,16 @@ export interface components {
             snapshot: components["schemas"]["Snapshot"];
             /** Stale */
             stale: boolean;
+        };
+        /** Comparator */
+        Comparator: {
+            false_alarms: components["schemas"]["Proportion"];
+            misses: components["schemas"]["Proportion"];
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "Always flag" | "Always clear";
         };
         /** @constant */
         ConfirmedResponse: true;
@@ -253,6 +366,31 @@ export interface components {
             check: "contains";
             /** Text */
             text: string;
+        };
+        /** Counts */
+        Counts: {
+            /** Deferred */
+            deferred: number;
+            /** Empty */
+            empty: number;
+            /** Errors */
+            errors: number;
+            /** Invalid */
+            invalid: number;
+            /** Malformed */
+            malformed: number;
+            /** Missing */
+            missing: number;
+            /** Omitted Failures */
+            omitted_failures: number;
+            /** Omitted Passes */
+            omitted_passes: number;
+            /** Requested */
+            requested: number;
+            /** Unreviewed */
+            unreviewed: number;
+            /** Valid */
+            valid: number;
         };
         /** Criteria */
         Criteria: {
@@ -435,6 +573,12 @@ export interface components {
             /** Step Id */
             step_id?: string | null;
         };
+        /** FrozenJudge */
+        FrozenJudge: {
+            /** Id */
+            id: number;
+            snapshot: components["schemas"]["Snapshot"];
+        };
         /** Group */
         Group: {
             /**
@@ -464,6 +608,11 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        /** HumanEstimate */
+        HumanEstimate: {
+            interval: components["schemas"]["Interval"] | null;
+            rate: components["schemas"]["Proportion"];
+        };
         /** @enum {string} */
         ImportFormat: "jsonl" | "otlp";
         /** InputAmbiguity */
@@ -484,6 +633,13 @@ export interface components {
             mode: number;
             /** Rubric */
             rubric: number;
+        };
+        /** Interval */
+        Interval: {
+            /** High */
+            high: number;
+            /** Low */
+            low: number;
         };
         ItemFilter: ("all" | "conflict" | "review") | components["schemas"]["OutcomeState"];
         /** ItemKey */
@@ -602,6 +758,37 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** LabelInput */
+        LabelInput: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "Present" | "Absent" | "Defer";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "label";
+            /** Mode */
+            mode: number;
+            /** Position */
+            position: number;
+            /** Test */
+            test: number;
+        };
+        /**
+         * LeftOut
+         * @description Count reserved inputs a test cannot use: seen before, held by another test, or unusable.
+         */
+        LeftOut: {
+            /** Held */
+            held: number;
+            /** Seen */
+            seen: number;
+            /** Unusable */
+            unusable: number;
+        };
         /** Length */
         Length: {
             /**
@@ -611,6 +798,28 @@ export interface components {
             check: "length";
             /** Maximum */
             maximum: number;
+        };
+        /** ListTests */
+        ListTests: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "list";
+            /** Mode */
+            mode: number;
+        };
+        /** LockedInputs */
+        LockedInputs: {
+            /** Available */
+            available: number;
+            /** Digest */
+            digest: string;
+            /** Hand Picked */
+            hand_picked: boolean;
+            left_out: components["schemas"]["LeftOut"];
+            /** Sources */
+            sources: components["schemas"]["SourceField"][];
         };
         /** MapImport */
         MapImport: {
@@ -696,6 +905,20 @@ export interface components {
              */
             kind: "open";
         };
+        /** OpenInput */
+        OpenInput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "open";
+            /** Mode */
+            mode: number;
+            /** Position */
+            position: number;
+            /** Test */
+            test: number;
+        };
         /** @enum {string} */
         Operation: "model" | "tool" | "wrapper" | "span" | "log";
         /** Outcome */
@@ -761,6 +984,13 @@ export interface components {
             prompt?: components["schemas"]["SourceText"] | null;
             tools?: components["schemas"]["SourceText"] | null;
         };
+        /** Proportion */
+        Proportion: {
+            /** Count */
+            count: number;
+            /** Total */
+            total: number;
+        };
         ProvenanceText: string;
         Reason: string;
         /** Receipt */
@@ -797,6 +1027,18 @@ export interface components {
              * @enum {string}
              */
             status: "Pass" | "Fail" | "Missing evidence" | "Check error";
+        };
+        /** ResumeTest */
+        ResumeTest: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "resume";
+            /** Mode */
+            mode: number;
+            /** Test */
+            test: number;
         };
         /** ReuseMapping */
         ReuseMapping: {
@@ -1023,6 +1265,28 @@ export interface components {
             } | null;
             versions?: components["schemas"]["ProducerVersions"] | null;
         };
+        /** StartTest */
+        StartTest: {
+            /** Approvals */
+            approvals: string[];
+            /** Candidate */
+            candidate: number;
+            /**
+             * Confirmed
+             * @constant
+             */
+            confirmed: true;
+            /** Digest */
+            digest: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "start";
+            /** Mode */
+            mode: number;
+            plan: components["schemas"]["BlindPlan"];
+        };
         /** Summary */
         Summary: {
             /** Conflicting */
@@ -1132,6 +1396,102 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    update_blind_test_api_blind_tests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListTests"] | components["schemas"]["StartTest"] | components["schemas"]["ResumeTest"] | components["schemas"]["OpenInput"] | components["schemas"]["LabelInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlindTests"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
     start_api_imports_post: {
         parameters: {
             query?: never;

@@ -65,12 +65,14 @@
   <rect class="card" x="638" y="276" width="184" height="48" rx="8"/>
   <text class="name" x="730" y="305" text-anchor="middle">Original files</text>
   <!-- browser app -->
-  <rect class="card" x="948" y="96" width="234" height="48" rx="8"/>
-  <text class="name" x="1065" y="125" text-anchor="middle">Items</text>
-  <rect class="card-a" x="948" y="186" width="234" height="48" rx="8"/>
-  <text class="name" x="1065" y="215" text-anchor="middle">Review</text>
+  <rect class="card" x="948" y="84" width="234" height="48" rx="8"/>
+  <text class="name" x="1065" y="113" text-anchor="middle">Items</text>
+  <rect class="card-a" x="948" y="148" width="234" height="48" rx="8"/>
+  <text class="name" x="1065" y="177" text-anchor="middle">Review</text>
+  <rect class="card" x="948" y="212" width="234" height="48" rx="8"/>
+  <text class="name" x="1065" y="241" text-anchor="middle">Local checks</text>
   <rect class="card" x="948" y="276" width="234" height="48" rx="8"/>
-  <text class="name" x="1065" y="305" text-anchor="middle">Local checks</text>
+  <text class="name" x="1065" y="305" text-anchor="middle">Blind tests</text>
   <!-- edges -->
   <path class="line" d="M222,120 H280 V165 H338"/>
   <path class="line" style="marker-end:none" d="M222,210 H280 V165"/>
@@ -79,12 +81,14 @@
   <path class="line" d="M522,255 H580 V171 H638"/>
   <text class="edge" x="602" y="161" text-anchor="middle">runs</text>
   <path class="line" d="M580,255 V300 H638"/>
-  <path class="line" d="M822,171 H884 V120 H948"/>
-  <text class="edge" x="884" y="108" text-anchor="middle">evidence</text>
-  <path class="line" d="M884,171 V210 H948"/>
-  <path class="line" d="M884,210 V300 H948"/>
-  <path class="line" d="M1182,210 H1218 V410 H600 V190 H638"/>
+  <path class="line" d="M822,172 H948"/>
+  <path class="line" d="M884,172 V108 H948"/>
+  <text class="edge" x="884" y="96" text-anchor="middle">evidence</text>
+  <path class="line" d="M884,172 V236 H948"/>
+  <path class="line" d="M884,236 V300 H948"/>
+  <path class="line" d="M1182,172 H1218 V410 H600 V190 H638"/>
+  <path class="line" style="marker-end:none" d="M1182,236 H1218"/>
   <path class="line" style="marker-end:none" d="M1182,300 H1218"/>
-  <rect fill="#F5F5F5" x="836" y="400" width="176" height="20" rx="5"/>
-  <text class="edge" x="924" y="414" text-anchor="middle">labels and check results</text>
+  <rect fill="#F5F5F5" x="826" y="400" width="196" height="20" rx="5"/>
+  <text class="edge" x="924" y="414" text-anchor="middle">labels, results and reports</text>
 </svg>

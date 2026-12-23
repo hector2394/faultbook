@@ -15,6 +15,7 @@ It runs on your computer, needs no account and makes no model calls.
 - **Local project**: a SQLite database plus the original files, stored in a folder only you can read.
 - **Review**: shows one run at a time and saves your pass or fail, your note and your failure modes.
 - **Local checks**: test every development run for required text, answer length or tool errors. Results stay hidden until you have labeled every run of the same question.
+- **Blind tests**: compare a frozen check with your labels on inputs nobody has seen, and report how often it was wrong.
 
 ## Run locally
 
@@ -34,7 +35,7 @@ Open the private link printed in the terminal, then find out which of two fictio
 4. Pass the run with a reading. Fail the other one with a note about the missing evidence.
 5. Import the file again. The receipt shows two unchanged runs and no new ones.
 
-The guides cover [importing your own runs](docs/import.md), [reviewing them](docs/review.md), [running local checks](docs/judges.md), [importing from Python](docs/python-import.md) and [the statistics](docs/statistics.md).
+The guides cover [importing your own runs](docs/import.md), [reviewing them](docs/review.md), [running local checks](docs/judges.md), [testing a judge blind](docs/blind-tests.md), [importing from Python](docs/python-import.md) and [the statistics](docs/statistics.md).
 
 ## Configuration
 
@@ -44,7 +45,7 @@ The guides cover [importing your own runs](docs/import.md), [reviewing them](doc
 | `--home` | No | Stores projects in another private folder. |
 | `FAULTBOOK_HOME` | No | Same as `--home`, and also used by Python imports. The default is `~/faultbook`. |
 | `--port` | No | Uses another local port when the default is busy. |
-| `--read-only` | No | Shows one packaged example and never opens your projects. |
+| `--read-only` | No | Shows a fictional run and judge report, and never opens your projects. |
 
 ## Structure
 
@@ -52,8 +53,8 @@ The guides cover [importing your own runs](docs/import.md), [reviewing them](doc
 src/faultbook/       # Python package
   ingest/            # readers, replay detection, splits and storage
   review/            # labels and failure modes
-  judges/            # local checks and their run history
-  stats/             # error rates and intervals, not yet used by the app
+  judges/            # local checks and blind tests
+  stats/             # error rates and intervals
   api/               # local web service
 frontend/            # React app and a static demo with fictional data
 experiments/         # simulation behind the statistics

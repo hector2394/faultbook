@@ -56,7 +56,7 @@ const missingOutcome = {
   unresolved: 'The available evidence does not establish a response',
 }
 
-export function ExecutionDetail({ item }: { item: Execution }) {
+export function ExecutionDetail({ item, blind = false }: { item: Execution; blind?: boolean }) {
   const { outcome } = item
   const hasTrace = !!item.trace || item.trace_unavailable
   return (
@@ -111,7 +111,7 @@ export function ExecutionDetail({ item }: { item: Execution }) {
           unavailable={missingOutcome[outcome.state]}
         />
       )}
-      {(!hasTrace || item.reference_kind !== null) && (
+      {!blind && (!hasTrace || item.reference_kind !== null) && (
         <EvidenceSection
           label="Reference"
           text={item.reference}

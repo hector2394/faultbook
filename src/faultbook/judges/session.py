@@ -1,4 +1,3 @@
-import hashlib
 import sqlite3
 
 from fastapi import BackgroundTasks
@@ -6,7 +5,13 @@ from fastapi import BackgroundTasks
 from faultbook.ingest.database import UiDatabase
 from faultbook.judges import jobs
 from faultbook.judges.checks import Criteria, Result, Settings, Snapshot, render
-from faultbook.judges.evidence import development, eligible_traces, prepare, source_fields
+from faultbook.judges.evidence import (
+    batch_digest,
+    development,
+    eligible_traces,
+    prepare,
+    source_fields,
+)
 from faultbook.judges.models import (
     Candidate,
     Edit,
@@ -25,7 +30,7 @@ from faultbook.review.queue import enqueue_new
 from faultbook.review.session import ReviewError, open_queue, read_queue
 
 
-def _snapshot(mode: Mode, settings: Settings, sources: list[SourceField]) -> Snapshot:
+def current_snapshot(mode: Mode, settings: Settings, sources: list[SourceField]) -> Snapshot:
     return Snapshot(
         approvals=[s.token for s in sources if s.field in settings.fields],
         criteria=Criteria(
@@ -56,7 +61,7 @@ def _candidates(
                 snapshot=snapshot,
                 reason=reason,
                 frozen=frozen is not None,
-                stale=snapshot != _snapshot(mode, snapshot.settings, sources)
+                stale=snapshot != current_snapshot(mode, snapshot.settings, sources)
                 or (frozen is not None and frozen != batch),
             )
         )
@@ -75,12 +80,12 @@ def judge(database: UiDatabase, action: JudgeCommand, tasks: BackgroundTasks) ->
         traces = development(db)
         sources = source_fields(db)
         eligible = eligible_traces(db, traces)
-        batch = hashlib.sha256(repr(eligible).encode()).hexdigest()
+        batch = batch_digest(eligible)
         candidates = _candidates(db, mode, batch, sources)
         latest = candidates[-1] if candidates else None
         if (
             isinstance(action, Edit)
-            and action.approvals != _snapshot(mode, action.settings, sources).approvals
+            and action.approvals != current_snapshot(mode, action.settings, sources).approvals
         ):
             raise ReviewError("Approve selected JSONL fields for the current mappings.")
         instructions = None
@@ -90,7 +95,7 @@ def judge(database: UiDatabase, action: JudgeCommand, tasks: BackgroundTasks) ->
             trace = traces.get(action.execution)
             if trace is None or trace.revision != action.revision or trace not in eligible:
                 raise ReviewError("Development evidence unavailable. Reload the queue.")
-            payload = prepare(db, trace, _snapshot(mode, action.settings, sources))
+            payload = prepare(db, trace, current_snapshot(mode, action.settings, sources))
             if isinstance(payload, Result):
                 missing = payload.reason
             else:
@@ -99,7 +104,7 @@ def judge(database: UiDatabase, action: JudgeCommand, tasks: BackgroundTasks) ->
         elif isinstance(action, SaveJudge):
             if action.previous != (latest.id if latest else 0):
                 raise ReviewError("Draft changed in another tab. Reload before saving.")
-            snapshot = _snapshot(mode, action.settings, sources)
+            snapshot = current_snapshot(mode, action.settings, sources)
             db.execute(
                 "INSERT INTO judge_revisions(mode,snapshot,reason) VALUES(?,?,?)",
                 (mode.id, snapshot.model_dump_json(), action.reason),

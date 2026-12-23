@@ -40,6 +40,8 @@ it('opens only the exact approved item route in read-only mode', () => {
     id: 'sample',
   })
   expect(readLocalRoute('#/items', 'project', 'read-only')).toEqual({ kind: 'items' })
+  expect(readLocalRoute('#/report', 'project', 'read-only')).toEqual({ kind: 'report' })
+  expect(readLocalRoute('#/report', 'project')).toEqual({ kind: 'unavailable' })
   for (const hash of [
     '#/import',
     reviewHref('project', 'sample'),

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from itertools import pairwise, starmap
 from typing import Literal
@@ -12,7 +13,7 @@ from faultbook.ingest.jsonl.mapping import ADAPTER, load_mapping
 from faultbook.ingest.jsonl.pointers import Problem
 from faultbook.ingest.otlp.genai import message_text, reply_text
 from faultbook.ingest.otlp.summary import SpanEvidence
-from faultbook.ingest.otlp.values import INPUT, RESULT
+from faultbook.ingest.otlp.values import INPUT, RESULT, Fields
 from faultbook.ingest.project import Item, read_development_item
 from faultbook.ingest.records import Json
 from faultbook.judges.checks import Evidence, Payload, Result, Snapshot
@@ -53,6 +54,10 @@ def eligible_traces(db: sqlite3.Connection, traces: dict[str, Trace]) -> list[Tr
     return [t for t in traces.values() if t.item in eligible]
 
 
+def batch_digest(eligible: list[Trace]) -> str:
+    return hashlib.sha256(repr(eligible).encode()).hexdigest()
+
+
 def _resolved(db: sqlite3.Connection, key: int) -> bool:
     try:
         item = read_development_item(db, key, bounded=True)
@@ -73,6 +78,15 @@ def _source_field(source: str, raw: str, field: Literal["input", "answer"]) -> S
     return SourceField(source=source, field=field, path=path, token=token)
 
 
+def list_fields(rows: Iterable[tuple[str, str]]) -> list[SourceField]:
+    return [
+        entry
+        for source, raw in rows
+        for field in ("input", "answer")
+        if (entry := _source_field(source, raw, field))
+    ]
+
+
 def source_fields(db: sqlite3.Connection) -> list[SourceField]:
     rows = db.execute(
         """
@@ -84,12 +98,7 @@ def source_fields(db: sqlite3.Connection) -> list[SourceField]:
     """,
         (ADAPTER,),
     )
-    return [
-        entry
-        for source, raw in rows
-        for field in ("input", "answer")
-        if (entry := _source_field(source, raw, field))
-    ]
+    return list_fields(rows)
 
 
 def _text(
@@ -183,6 +192,15 @@ def prepare(db: sqlite3.Connection, trace: Trace, snapshot: Snapshot) -> Payload
     if item.ambiguous or item.conflicting or conflict is not False:
         raise ReviewError("Resolve evidence and input conflicts before judging.")
     policy.expose(db, item.group_id, item.id, item.revision, context_incomplete=True)
+    return build_payload(db, item, spans, snapshot)
+
+
+def build_payload(
+    db: sqlite3.Connection,
+    item: Item,
+    spans: list[tuple[SpanEvidence, Fields]],
+    snapshot: Snapshot,
+) -> Payload | Result:
     evidence: Evidence = {}
     for field in snapshot.settings.fields:
         if field == "tool_errors":

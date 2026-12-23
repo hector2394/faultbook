@@ -4,6 +4,7 @@ import { ThemeMenu } from '@/layout/ThemeMenu'
 import type { WorkspaceConnection } from './api'
 import { HistoricalEvidencePage } from './evidence/EvidenceHistory'
 import { EvidenceReviewPage } from './evidence/EvidenceReview'
+import { DemoReport } from './DemoReport'
 import { ImportPage } from './ImportPage'
 import { readLocalRoute } from './itemRoutes'
 import { ExecutionPage, DemoItems } from './ItemsPage'
@@ -40,7 +41,9 @@ export function LocalApp(connection: WorkspaceConnection) {
         ? 'Review'
         : route.kind === 'import'
           ? 'Import'
-          : 'Items'
+          : route.kind === 'report'
+            ? 'Judge report'
+            : 'Items'
     document.title = title + (mode === 'read-only' ? ' · Read-only demo' : '') + ' · faultbook'
   }, [hash, mode, route.kind])
 
@@ -72,6 +75,15 @@ export function LocalApp(connection: WorkspaceConnection) {
                 Import
               </a>
             )}
+            {mode === 'read-only' && (
+              <a
+                className="text-link underline"
+                aria-current={route.kind === 'report' ? 'page' : undefined}
+                href="#/report"
+              >
+                Judge report
+              </a>
+            )}
             {mode === 'local' && (
               <a className="text-link underline" href="#/review">
                 Review
@@ -87,7 +99,7 @@ export function LocalApp(connection: WorkspaceConnection) {
       <main className="mx-auto max-w-4xl p-4 sm:p-6" tabIndex={-1} ref={main}>
         {mode === 'read-only' && (
           <p className="mb-4 rounded-lg border bg-panel p-3 text-secondary">
-            Inspect the fictional execution. Imports and decisions are disabled.
+            Fictional data only. Imports and decisions are disabled.
           </p>
         )}
         {route.kind === 'items' &&
@@ -96,6 +108,7 @@ export function LocalApp(connection: WorkspaceConnection) {
           ) : (
             <DemoItems api={api} project={project} />
           ))}
+        {mode === 'read-only' && route.kind === 'report' && <DemoReport api={api} />}
         {mode === 'local' && route.kind === 'import' && <ImportPage api={api} project={project} />}
         {route.kind === 'execution' && (
           <ExecutionPage key={route.id} {...connection} id={route.id} />

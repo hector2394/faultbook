@@ -1,3 +1,5 @@
+export const pages = ['Outcome', 'Failure modes', 'Group notes', 'Judges', 'Blind tests']
+
 type Preferences = {
   page: string
   active: number
@@ -21,7 +23,7 @@ function valid(value: unknown): value is Preferences {
   const view = value as Partial<Preferences>
   return (
     typeof view.page === 'string' &&
-    ['Outcome', 'Failure modes', 'Group notes', 'Judges'].includes(view.page) &&
+    pages.includes(view.page) &&
     typeof view.active === 'number' &&
     Number.isSafeInteger(view.active) &&
     view.active >= 0 &&

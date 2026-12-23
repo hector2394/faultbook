@@ -1,21 +1,5 @@
-import { expect, type Page } from '@playwright/test'
-import { test, uploadEvidence } from './evidence-fixtures'
-
-async function createMode(page: Page) {
-  await page.getByText('Group notes').click()
-  await page.getByText('New mode').click()
-  for (const [label, value] of Object.entries({
-    Name: 'Units',
-    Definition: 'Units are missing',
-    'Decision rule': 'Require a unit',
-    'Pass example': '8 m',
-    'Fail example': '8',
-  })) {
-    await page.getByLabel(label, { exact: true }).fill(value)
-  }
-  await page.getByText('Save mode').click()
-  await expect(page.getByLabel('Target mode').getByRole('option', { name: 'Units' })).toHaveCount(1)
-}
+import { expect } from '@playwright/test'
+import { createMode, test, uploadEvidence } from './evidence-fixtures'
 
 test('review saves failure notes and keeps mode decisions separate after reload', async ({
   workspace: { page },

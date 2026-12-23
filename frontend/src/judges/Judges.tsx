@@ -4,6 +4,7 @@ import { accessProblem, LocalApiError, type LocalApi } from '@/local/api'
 import { LongText } from '@/local/evidence/LongText'
 import { control } from '@/review/local/fields'
 import { modes, type State, type Mode } from '@/review/local/session'
+import { ModeHeader } from './ModeHeader'
 import { Configuration, initial, type Settings } from './Settings'
 import { History, Changes } from './History'
 
@@ -27,27 +28,14 @@ export function Judges(props: Props) {
   const mode = options.find((m) => m.id === props.active) ?? options[0]!
   return (
     <main className="page w-full space-y-6 overflow-y-auto [overflow-wrap:anywhere]">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1>Judges</h1>
-          <p className="text-secondary">Local Python · Development only · No network or fees</p>
-        </div>
-        <label className="min-w-0 font-medium">
-          Saved failure mode
-          <select
-            className={control}
-            disabled={props.dirty || props.busy}
-            value={mode.id}
-            onChange={(e) => props.select(Number(e.target.value))}
-          >
-            {options.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name} · v{m.revision}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <ModeHeader
+        title="Judges"
+        about="Local Python · Development only · No network or fees"
+        options={options}
+        mode={mode}
+        select={props.select}
+        disabled={props.dirty || props.busy}
+      />
       <Editor key={mode.id} {...props} mode={mode} />
     </main>
   )

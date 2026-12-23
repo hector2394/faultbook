@@ -4,7 +4,7 @@ from time import sleep
 
 from faultbook.ingest.database import UiDatabase
 from faultbook.judges import checks
-from faultbook.judges.checks import Result, Snapshot
+from faultbook.judges.checks import Payload, Result, Snapshot
 from faultbook.judges.evidence import Trace, prepare
 from faultbook.review.session import ReviewError
 
@@ -14,6 +14,7 @@ _logger = logging.getLogger(__name__)
 def interrupt_pending(database: UiDatabase) -> None:
     with database.transaction() as db:
         db.execute("UPDATE judge_runs SET status='interrupted' WHERE status='running'")
+        db.execute("UPDATE blind_tests SET status='interrupted' WHERE status='reading'")
 
 
 def start(db: sqlite3.Connection, candidate: int, traces: list[Trace]) -> int:
@@ -29,8 +30,7 @@ def start(db: sqlite3.Connection, candidate: int, traces: list[Trace]) -> int:
     return run
 
 
-def _check(db: sqlite3.Connection, trace: Trace, snapshot: Snapshot) -> Result:
-    payload = prepare(db, trace, snapshot)
+def run_check(payload: Payload | Result) -> Result:
     if isinstance(payload, Result):
         return payload
     try:
@@ -58,7 +58,7 @@ def execute(database: UiDatabase, run: int, snapshot: Snapshot, traces: list[Tra
                 ).fetchone()
                 if not current:
                     return
-                result = _check(db, trace, snapshot)
+                result = run_check(prepare(db, trace, snapshot))
                 db.execute(
                     "UPDATE judge_results SET result=? WHERE run=? AND item=?",
                     (result.model_dump_json(), run, trace.item),
@@ -69,17 +69,18 @@ def execute(database: UiDatabase, run: int, snapshot: Snapshot, traces: list[Tra
     except Exception as error:
         _logger.error("Judge run interrupted unexpectedly (%s)", type(error).__name__)
     finally:
-        _finish_run(database, run, status)
+        save_status(
+            database,
+            "UPDATE judge_runs SET status=? WHERE id=? AND status='running'",
+            (status, run),
+        )
 
 
-def _finish_run(database: UiDatabase, run: int, status: str) -> None:
+def save_status(database: UiDatabase, statement: str, values: tuple[str, int]) -> None:
     for attempt in range(3):
         try:
             with database.transaction(timeout=15.0) as db:
-                db.execute(
-                    "UPDATE judge_runs SET status=? WHERE id=? AND status='running'",
-                    (status, run),
-                )
+                db.execute(statement, values)
             return
         except sqlite3.OperationalError as error:
             if attempt == 2:

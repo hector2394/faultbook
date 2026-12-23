@@ -40,6 +40,8 @@ from faultbook.ingest.project import Project
 from faultbook.ingest.ui_evidence import EvidenceUnavailable
 from faultbook.ingest.ui_jobs import SamplingSelectionConflict, StaleJob
 from faultbook.ingest.ui_mappings import SavedMappingStale
+from faultbook.judges.blind.models import BlindCommand, BlindTests
+from faultbook.judges.blind.session import blind_tests
 from faultbook.judges.jobs import interrupt_pending
 from faultbook.judges.models import JudgeCommand, JudgeState
 from faultbook.judges.session import judge
@@ -121,6 +123,13 @@ def _routes(project: Project, scope: str) -> APIRouter:
     def update_judge(action: JudgeCommand, tasks: BackgroundTasks) -> JudgeState:
         try:
             return judge(project.ui_database, action, tasks)
+        except ReviewError as error:
+            raise HTTPException(409, str(error)) from None
+
+    @router.post("/blind-tests", max_body_size=_MAX_SETTINGS_BYTES)
+    def update_blind_test(action: BlindCommand, tasks: BackgroundTasks) -> BlindTests:
+        try:
+            return blind_tests(project.ui_database, action, tasks)
         except ReviewError as error:
             raise HTTPException(409, str(error)) from None
 
