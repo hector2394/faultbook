@@ -238,6 +238,26 @@ def test_an_input_that_cannot_be_tested_rules_out_a_random_draw_once(tmp_path: P
         assert send(ui, **start(ui))["tests"][0]["plan"]["selection"] == "random"
 
 
+def test_an_input_that_was_left_out_can_be_tested_once_it_is_repaired(tmp_path: Path) -> None:
+    question: Json = {
+        "key": "gen_ai.input.messages",
+        "value": {"stringValue": '[{"role":"user","content":"Which unit?"}]'},
+    }
+    nameless = tool_span(1, "8 metres")
+    with client(Project("trial", home=tmp_path)) as ui:
+        setup(ui, ROW)
+        freeze(ui)
+        lock(ui, meter(1))
+        lock_spans(ui, nameless)
+        send(ui, **start(ui, plan={**PLAN, "selection": "batch"}))
+        assert label(ui, 1, lambda _: "Absent")["tests"][0]["left_out"]["unusable"] == 1
+        locked = send(ui, kind="list")["locked"]
+        assert (locked["available"], locked["left_out"]["seen"]) == (0, 2)
+        lock_spans(ui, {**tool_span(2, "8 metres"), "attributes": [question]})
+        locked = send(ui, kind="list")["locked"]
+        assert (locked["available"], locked["left_out"]["seen"]) == (1, 1)
+
+
 def test_an_unfinished_test_does_not_settle_what_it_left_out(tmp_path: Path) -> None:
     with client(Project("trial", home=tmp_path)) as ui:
         setup(ui, ROW)

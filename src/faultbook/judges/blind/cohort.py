@@ -63,10 +63,12 @@ def find_cohort(db: sqlite3.Connection, held: Collection[int]) -> Cohort:
     for item, policy, revision, used, usable in db.execute(_FIRST_RUNS).fetchall():
         if policy in held:
             waiting += 1
-        elif used or policy in settled:
+        elif used:
             seen += 1
         elif usable and _has_one_version(db, item):
             runs.append(LockedRun(item, policy, revision))
+        elif policy in settled:
+            seen += 1
         else:
             unusable.append(policy)
     return Cohort(tuple(runs), seen, waiting, tuple(unusable))
