@@ -66,3 +66,16 @@ def test_a_broken_database_is_not_reported_as_busy(
         _fail_to_connect(monkeypatch, sqlite3.SQLITE_IOERR_READ)
         with raises(sqlite3.OperationalError):
             ui.post(URL, json=OPEN)
+
+
+def test_a_database_error_without_a_code_keeps_its_own_message(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    def refuse(*_: object, **__: object) -> sqlite3.Connection:
+        raise sqlite3.OperationalError("Synthetic failure without a code")
+
+    with client(Project("trial", home=tmp_path)) as ui:
+        setup(ui, ROW)
+        monkeypatch.setattr(database.sqlite3, "connect", refuse)
+        with raises(sqlite3.OperationalError, match="without a code"):
+            ui.post(URL, json=OPEN)

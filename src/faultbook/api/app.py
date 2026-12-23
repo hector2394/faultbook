@@ -249,7 +249,7 @@ async def _database_error(_: Request, error: Exception) -> Response:
     if (
         isinstance(error, sqlite3.OperationalError)
         # The low byte is the primary code, whatever made the database busy.
-        and error.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY
+        and getattr(error, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_BUSY
     ):
         return _error(503, "project_busy")
     raise error
