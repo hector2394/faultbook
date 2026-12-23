@@ -1070,9 +1070,11 @@ export interface components {
         };
         /**
          * QuoteTest
-         * @description Price a new test, or the unread inputs of a stopped one.
+         * @description Price a new test on the inputs shown, or the unread inputs of a stopped one.
          */
         QuoteTest: {
+            /** Digest */
+            digest?: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}

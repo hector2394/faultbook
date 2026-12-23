@@ -18,10 +18,11 @@ class ListTests(_Select):
 
 
 class QuoteTest(_Select):
-    """Price a new test, or the unread inputs of a stopped one."""
+    """Price a new test on the inputs shown, or the unread inputs of a stopped one."""
 
     kind: Literal["quote"]
     test: int | None = None
+    digest: str | None = None
 
 
 class StartTest(_Select):

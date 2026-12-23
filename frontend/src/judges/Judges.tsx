@@ -130,6 +130,8 @@ function Editor({
       if (action.kind === 'save') discard()
       setData(next)
     } catch (error) {
+      // The price may be the reason for the refusal, so it has to be asked for again.
+      if (action.kind === 'run') setData((now) => now && { ...now, quote: null })
       if (action.kind === 'run' && !(error instanceof LocalApiError)) {
         setRunUnknown(true)
         setError('Run status unknown. Refresh to see whether the run started.')

@@ -69,6 +69,10 @@ def quote(ui: TestClient, action: dict[str, Any]) -> dict[str, Any]:
     return ui.post(JUDGES, json={**action, "kind": "quote"}).raise_for_status().json()["quote"]
 
 
+def quote_test(ui: TestClient) -> dict[str, Any]:
+    return send(ui, kind="quote", digest=start(ui)["digest"])["quote"]
+
+
 def import_spans(ui: TestClient, spans: list[dict[str, Json]]) -> None:
     route = "/api/imports/" + ui.post("/api/imports", json={"source": "otel"}).json()["id"]
     headers = {"Content-Type": "application/octet-stream", "X-Filename": "spans.jsonl"}
@@ -280,7 +284,7 @@ def test_a_blind_test_with_a_paid_judge_stops_continues_and_reports(
         freeze(ui)
         lock(ui, meter(1, "8 metres"), meter(2, "8"), meter(3, "9 metres"))
         set_budget(ui)
-        price = send(ui, kind="quote")["quote"]
+        price = quote_test(ui)
         assert price["requests"] == 3 and "Private" not in json.dumps(price)
         action = start(ui)
         assert "Approve" in refuse(ui, **action)
@@ -309,13 +313,24 @@ def test_a_blind_test_with_a_paid_judge_stops_continues_and_reports(
         assert report["false_alarms"]["rate"] == {"count": 0, "total": 2}
 
 
+def test_a_price_is_only_given_for_the_inputs_shown(tmp_path: Path, stub: Stub) -> None:
+    with paid_client(Project("trial", home=tmp_path), stub) as ui:
+        setup(ui, ROW)
+        freeze(ui)
+        lock(ui, meter(1))
+        shown = start(ui)["digest"]
+        lock(ui, meter(2))
+        assert "The reserved inputs changed" in refuse(ui, kind="quote", digest=shown)
+        assert quote_test(ui)["requests"] == 2
+
+
 def test_new_evidence_cancels_an_approval(tmp_path: Path, stub: Stub) -> None:
     with paid_client(Project("trial", home=tmp_path), stub) as ui:
         setup(ui, ROW)
         freeze(ui)
         lock(ui, meter(1))
         set_budget(ui)
-        price = send(ui, kind="quote")["quote"]
+        price = quote_test(ui)
         lock(ui, meter(2))
         action = {**start(ui), "approval": price["token"], "plan": PLAN}
         assert "Approve" in ui.post(BLIND, json={"mode": 1, **action}).json()["detail"]
@@ -396,7 +411,7 @@ def test_changing_the_rubric_stops_a_paid_blind_test(tmp_path: Path, stub: Stub)
         freeze(ui)
         lock(ui, meter(1), meter(2), meter(3))
         set_budget(ui)
-        approval = send(ui, kind="quote")["quote"]["token"]
+        approval = quote_test(ui)["token"]
         send(ui, **start(ui), approval=approval)
         assert len(stub.requests) == 1 and read_budget(ui)["held"] == 0
 
@@ -411,7 +426,7 @@ def test_a_failed_start_keeps_no_money(
         lock(ui, meter(1))
         set_budget(ui)
         blind = module == "blind.session"
-        approval = (send(ui, kind="quote")["quote"] if blind else quote(ui, action))["token"]
+        approval = (quote_test(ui) if blind else quote(ui, action))["token"]
         begin = start(ui) if blind else {**action, "kind": "run"}
         answer = "BlindTests" if blind else "JudgeState"
         monkeypatch.setattr(f"faultbook.judges.{module}.{answer}", None)
@@ -429,4 +444,4 @@ def test_pricing_does_not_wait_for_another_save(tmp_path: Path, stub: Stub) -> N
         with closing(connect(tmp_path / "trial/faultbook.db", autocommit=True)) as other:
             other.execute("BEGIN IMMEDIATE")
             assert quote(ui, action)["requests"] == 1
-            assert send(ui, kind="quote")["quote"]["requests"] == 1
+            assert quote_test(ui)["requests"] == 1

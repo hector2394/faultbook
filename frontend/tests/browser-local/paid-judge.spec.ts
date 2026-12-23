@@ -11,6 +11,31 @@ async function approve(page: Page, requests: string) {
   await expect(cost).toHaveCount(0)
 }
 
+async function fillPlan(page: Page) {
+  await page.getByLabel('Which inputs should the result describe?').fill('Synthetic readings')
+  await page.getByLabel('How were these inputs chosen?').fill('Drawn from a synthetic list')
+  await page.getByLabel('Highest acceptable miss rate (%)').fill('20')
+  await page.getByLabel('Highest acceptable false alarm rate (%)').fill('10')
+  await page.getByLabel('The judge may read these JSONL fields').check()
+  await page.getByLabel('I will label every input').check()
+}
+
+async function freezePaidJudge(page: Page) {
+  await page
+    .getByRole('combobox', { name: /^Check/ })
+    .selectOption({ label: 'OpenAI model (paid)' })
+  await page.getByLabel('Approve selected JSONL fields').check()
+  await page.getByLabel('Reason for this revision').fill('Let a model read the units')
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await page.getByRole('button', { name: 'Freeze revision' }).click()
+}
+
+const reserved = (key: number) => ({
+  input: `Reserved ${key}`,
+  run: `reserved-${key}`,
+  result: '8 metres',
+})
+
 test('a paid judge sends nothing until its cost is approved', async ({ workspace: { page } }) => {
   await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
   await page.getByRole('link', { name: 'Review', exact: true }).click()
@@ -60,12 +85,7 @@ test('a paid judge sends nothing until its cost is approved', async ({ workspace
   )
   await page.getByRole('link', { name: 'Review', exact: true }).click()
   await page.getByRole('button', { name: 'Blind tests', exact: true }).click()
-  await page.getByLabel('Which inputs should the result describe?').fill('Synthetic readings')
-  await page.getByLabel('How were these inputs chosen?').fill('Drawn from a synthetic list')
-  await page.getByLabel('Highest acceptable miss rate (%)').fill('20')
-  await page.getByLabel('Highest acceptable false alarm rate (%)').fill('10')
-  await page.getByLabel('The judge may read these JSONL fields').check()
-  await page.getByLabel('I will label every input').check()
+  await fillPlan(page)
   await page.getByRole('button', { name: 'See the cost' }).click()
   await checkLayout(page)
   await page.getByRole('button', { name: 'Cancel' }).click()
@@ -73,6 +93,47 @@ test('a paid judge sends nothing until its cost is approved', async ({ workspace
     'Synthetic readings',
   )
   await page.getByRole('button', { name: 'See the cost' }).click()
+  await approve(page, '2 paid requests')
+  await expect(page.getByRole('button', { name: 'Open input 1' })).toBeVisible()
+})
+
+test('a refused price disappears and the page shows what changed', async ({
+  workspace: { page, openTab },
+}) => {
+  const cost = page.getByRole('region', { name: 'Approve the cost' })
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await freezePaidJudge(page)
+  const seeCost = page.getByRole('button', { name: 'See the cost for 1 development trace' })
+  await seeCost.click()
+  await cost.getByLabel('Monthly limit (USD)').fill('5')
+  await cost.getByLabel('Already spent outside faultbook this month (USD)').fill('0')
+  await cost.getByRole('button', { name: 'Save budget' }).click()
+  await expect(cost).toContainText('$5.00 left')
+
+  const other = await openTab()
+  await other.getByRole('link', { name: 'Review', exact: true }).click()
+  await other.getByRole('button', { name: 'Judges', exact: true }).click()
+  await other.getByRole('button', { name: 'See the cost for 1 development trace' }).click()
+  await approve(other, '1 paid request')
+  await expect(other.getByRole('heading', { name: /Run 1 · .* · complete/ })).toBeVisible()
+  await cost.getByRole('button', { name: 'Approve and send' }).click()
+  await expect(page.getByRole('alert')).toContainText('Approve the current cost')
+  await expect(cost).toHaveCount(0)
+  await expect(seeCost).toBeEnabled()
+
+  await other.getByRole('link', { name: 'Items', exact: true }).click()
+  await uploadEvidence(other, 'first.jsonl', reserved(1), 'Reserved test')
+  await page.getByRole('button', { name: 'Blind tests', exact: true }).click()
+  await fillPlan(page)
+  await uploadEvidence(other, 'second.jsonl', reserved(2), 'Reserved test')
+  await page.getByRole('button', { name: 'See the cost', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('The reserved inputs changed')
+  await expect(cost).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /on 2 reserved inputs/ })).toBeVisible()
+  await page.getByRole('button', { name: 'See the cost', exact: true }).click()
   await approve(page, '2 paid requests')
   await expect(page.getByRole('button', { name: 'Open input 1' })).toBeVisible()
 })
