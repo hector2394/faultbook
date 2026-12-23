@@ -19,7 +19,7 @@ This works without a key and costs nothing.
 
 1. Open **Review**, then **Judges**, and choose a failure mode.
 2. Under **Check**, select **OpenAI model (paid)** and choose a model.
-3. Select the evidence the model may read. **Tool calls and results** includes each call's arguments and full result.
+3. Select the evidence the model may read. **Tool calls and results** includes each call's arguments and full result. If the model asked for a call that the trace does not record, that is **Missing evidence**.
 4. Choose a development trace, then **Preview exact request**.
 
 The request holds the failure mode, its decision rule, your two approved examples, your instructions and the selected evidence. References, notes, labels and reserved inputs are left out. A [blind test](blind-tests.md) sends the selected evidence of its reserved inputs, after a separate approval.
@@ -40,6 +40,7 @@ The maximum counts one token for every byte sent and the longest possible answer
 |---|---|---|
 | OpenAI rejects the request | Stops and shows why | Nothing |
 | The connection drops or OpenAI has a server error | Stops and shows why | The full maximum, since the request may have been billed |
+| OpenAI refuses one trace because of what it says | Records **Check error** for that trace and stops. Check your instructions, then continue with the rest | Nothing |
 | The model declines, or its answer is cut off or malformed | Records **Check error** and carries on | The actual cost |
 | The answer arrives but cannot be saved | Stops and says so. Continuing sends that request again | The actual cost, each time |
 | You change the failure mode during a run | Stops before the next request | The requests already sent |

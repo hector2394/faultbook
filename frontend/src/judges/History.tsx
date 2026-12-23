@@ -74,7 +74,11 @@ export function History({
       {data.runs.map((run) => {
         const visible = run.predictions.filter((p) => p.result)
         const judge = data.candidates.find((candidate) => candidate.id === run.candidate)
-        const continues = judge?.snapshot.settings.rule.check === 'model' && !judge.stale
+        // Only the latest judge can be run again.
+        const continues =
+          judge?.snapshot.settings.rule.check === 'model' &&
+          !judge.stale &&
+          judge === data.candidates.at(-1)
         const count = (status: string) => visible.filter((p) => p.result?.status === status).length
         return (
           <article className="space-y-3 rounded-lg border p-4" key={run.id}>

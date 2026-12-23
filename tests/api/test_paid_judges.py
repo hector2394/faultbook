@@ -313,6 +313,75 @@ def test_a_blind_test_with_a_paid_judge_stops_continues_and_reports(
         assert report["false_alarms"]["rate"] == {"count": 0, "total": 2}
 
 
+def _model_call(key: int, *replies: Json) -> dict[str, Json]:
+    messages: Json = {"stringValue": json.dumps(replies)}
+    attributes: list[Json] = [{"key": "gen_ai.output.messages", "value": messages}]
+    return {**tool_span(key, ""), "name": "chat demo", "attributes": attributes if replies else []}
+
+
+_LOOKUP: Json = {"function": {"name": "lookup", "arguments": "{}"}}
+_ASKS: Json = {"role": "assistant", "content": None, "tool_calls": [_LOOKUP]}
+_ASKS_TWICE: Json = {"role": "assistant", "tool_calls": [_LOOKUP, _LOOKUP]}
+_ASKS_IN_PARTS: Json = {"role": "assistant", "parts": [{"type": "tool_call", "name": "lookup"}]}
+_SAYS: Json = {"role": "assistant", "content": "8 metres"}
+
+
+@pytest.mark.parametrize(
+    ("spans", "results"),
+    [
+        ([_model_call(1, _SAYS)], 0),
+        ([_model_call(1, _ASKS), tool_span(2, "8"), _model_call(3, _SAYS)], 1),
+        ([_model_call(1, _ASKS), _model_call(3, _SAYS)], None),
+        ([_model_call(1, _ASKS_IN_PARTS), _model_call(3, _SAYS)], None),
+        ([_model_call(1, _ASKS_TWICE), tool_span(2, "8"), _model_call(3, _SAYS)], None),
+        ([_model_call(1)], None),
+    ],
+    ids=["no calls", "recorded", "unrecorded", "unrecorded parts", "one of two", "no messages"],
+)
+def test_unrecorded_tool_calls_are_never_sent_as_no_calls(
+    tmp_path: Path, stub: Stub, spans: list[dict[str, Json]], results: int | None
+) -> None:
+    with paid_client(Project("trial", home=tmp_path), stub) as ui:
+        setup(ui, ROW)
+        import_spans(ui, spans)
+        action = freeze(ui, {**SETTINGS, "fields": ["tool_results"]})
+        set_budget(ui)
+        price = quote(ui, action)
+        assert price["requests"] == (results is not None)
+        ui.post(JUDGES, json={**action, "kind": "run", "approval": price["token"]})
+        sent = [len(json.loads(request["input"])["tool_results"]) for request in stub.requests]
+        assert sent == ([] if results is None else [results])
+
+
+def test_a_refused_input_is_recorded_once_and_the_rest_can_continue(
+    tmp_path: Path, stub: Stub
+) -> None:
+    with paid_client(Project("trial", home=tmp_path), stub) as ui:
+        setup(ui, ROW)
+        freeze(ui)
+        lock(ui, *(meter(n, f"{n} metres") for n in (1, 2, 3)))
+        set_budget(ui)
+        stub.answer = lambda request: (
+            (400, {"error": {"code": "invalid_prompt"}})
+            if len(stub.requests) == 1
+            else judge_units(request)
+        )
+        send(ui, **start(ui), approval=quote_test(ui)["token"])
+        (stopped,) = send(ui, kind="list")["tests"]
+        assert (stopped["status"], stopped["read"]) == ("interrupted", 1)
+        assert "invalid_prompt" in stopped["problem"] and len(stub.requests) == 1
+        assert (read_budget(ui)["spent"], read_budget(ui)["held"]) == (0, 0)
+
+        rest = send(ui, kind="quote", test=1)["quote"]
+        assert rest["requests"] == 2
+        send(ui, kind="resume", test=1, approval=rest["token"])
+        assert send(ui, kind="list")["tests"][0]["status"] == "ready"
+        assert len({request["input"] for request in stub.requests}) == len(stub.requests) == 3
+        for position in (1, 2, 3):
+            state = label(ui, position, lambda _: "Absent")
+        assert state["tests"][0]["report"]["counts"]["errors"] == 1
+
+
 def test_a_price_is_only_given_for_the_inputs_shown(tmp_path: Path, stub: Stub) -> None:
     with paid_client(Project("trial", home=tmp_path), stub) as ui:
         setup(ui, ROW)

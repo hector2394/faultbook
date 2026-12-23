@@ -4,13 +4,13 @@ import { History } from '@/judges/History'
 
 type Props = Parameters<typeof History>[0]
 
-function show(check: 'model' | 'contains', stale: boolean) {
+function show(check: 'model' | 'contains', stale: boolean, replaced = false) {
   const judge = {
     id: 1,
     reason: 'First',
     frozen: true,
     stale,
-    snapshot: { settings: { rule: { check } } },
+    snapshot: { criteria: { rule: 'Unit' }, settings: { rule: { check } } },
   }
   const run = {
     id: 1,
@@ -20,7 +20,8 @@ function show(check: 'model' | 'contains', stale: boolean) {
     total: 2,
     predictions: [],
   }
-  const data = { candidates: [judge], runs: [{ ...run, problem: 'It stopped.' }] }
+  const candidates = replaced ? [judge, { ...judge, id: 2 }] : [judge]
+  const data = { candidates, runs: [{ ...run, problem: 'It stopped.' }] }
   return renderToStaticMarkup(
     <History
       data={data as unknown as Props['data']}
@@ -34,7 +35,7 @@ function show(check: 'model' | 'contains', stale: boolean) {
 
 it('offers to continue a stopped run only when a paid judge still can', () => {
   expect(show('model', false)).toContain('continue with the rest')
-  for (const html of [show('model', true), show('contains', false)]) {
+  for (const html of [show('model', true), show('contains', false), show('model', false, true)]) {
     expect(html).toContain('It stopped. Finished results are saved.')
     expect(html).not.toContain('continue with the rest')
   }

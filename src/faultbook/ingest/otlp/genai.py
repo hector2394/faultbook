@@ -20,6 +20,7 @@ TOOL_FIELDS = (
     "gen_ai.tool.name",
 )
 _FINISHED = frozenset(("stop", "end_turn", "stop_sequence", "complete", "completed"))
+_TOOL_CALLS = ("tool_call", "tool_use", "function_call")
 type Operation = Literal["model", "tool", "wrapper", "span", "log"]
 
 
@@ -137,6 +138,22 @@ def reply_text(fields: Fields) -> str | None:
     if any(stop and str(stop).lower() not in _FINISHED for stop in stops):
         return None
     return message_text(messages)
+
+
+def count_tool_calls(fields: Fields) -> int | None:
+    """Count the tool calls a model asked for, or return nothing if its reply was not recorded."""
+    messages = fields.get(OUTPUT)
+    if not isinstance(messages, list):
+        return None
+    count = 0
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        calls = message.get("tool_calls")
+        count += len(calls) if isinstance(calls, list) else 0
+        for part in message_parts({**message, "tool_calls": None}):
+            count += isinstance(part, dict) and part.get("type") in _TOOL_CALLS
+    return count
 
 
 def observed(fields: Fields, key: str) -> bool:

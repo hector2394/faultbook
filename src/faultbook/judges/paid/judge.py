@@ -12,6 +12,8 @@ from faultbook.judges.paid.request import likely_cost, maximum_cost, render_requ
 from faultbook.review.session import ReviewError
 
 type Prepared = Payload | Result
+# OpenAI asks not to send the same input again after one of these.
+_REFUSALS = {"invalid_prompt", "bio_policy", "misalignment_policy_violation"}
 
 
 class _Request(NamedTuple):
@@ -56,10 +58,17 @@ class PaidRun:
         self._model: ModelName = _model(snapshot)
         self._approved = approved
         self._calls: dict[str, list[int]] = defaultdict(list)
+        self._refused = ""
 
     def __call__(self, prepared: Prepared) -> Result:
         if isinstance(prepared, Result):
             return prepared
+        if self._refused:
+            # The cause may be the instructions, so ask before sending the remaining inputs.
+            raise ReviewError(
+                f"OpenAI refused to judge the previous trace ({self._refused}), "
+                "which now counts as an error. Check your instructions before you continue."
+            )
         self._hold_approved()
         body = render_request(self._snapshot, prepared)
         calls = self._calls[_digest(body)]
@@ -73,6 +82,9 @@ class PaidRun:
             self._budget.release([call])
             if error.code == "context_length_exceeded":
                 return Result(status="Missing evidence", reason="Too long for this model.")
+            if error.code in _REFUSALS:
+                self._refused = error.code
+                return Result(status="Check error", reason="OpenAI refused to judge this trace.")
             raise
         cost = charge(self._model, reply.inputs, reply.outputs)
         self._budget.settle(call, cost)
