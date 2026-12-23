@@ -571,3 +571,102 @@ def test_a_run_without_a_final_text_answer_is_missing_evidence(
         assert preview()["preview"]["evidence"] == {"answer": "Earlier text"}
         _import_spans(ui, [model_call(2, parts)])
         assert preview()["missing"] == "Missing plain text for answer."
+
+
+_ASK: Json = {"role": "user", "content": "Read the Delta meter."}
+_LOOK_UP: Json = {
+    "role": "assistant",
+    "content": "Let me look.",
+    "tool_calls": [{"id": "1", "function": {"name": "lookup", "arguments": "{}"}}],
+}
+_READING: Json = {"role": "tool", "content": "42"}
+_ANSWER: Json = {"role": "assistant", "content": "42 MWh"}
+_TITLE: Json = {"role": "user", "content": "Title this chat: Delta"}
+
+
+def _chat(
+    key: int, messages: list[Json], *replies: Json, failed: bool = False, stop: str = "stop"
+) -> dict[str, Json]:
+    attributes: list[Json] = [
+        {"key": _INPUT, "value": {"stringValue": json.dumps(messages)}},
+        {"key": _OUTPUT, "value": {"stringValue": json.dumps(replies)}},
+        {
+            "key": "gen_ai.response.finish_reasons",
+            "value": {"arrayValue": {"values": [{"stringValue": stop}]}},
+        },
+    ]
+    return _span(key, "chat demo", attributes, failed=failed)
+
+
+def _judged_text(tmp_path: Path, field: str, calls: list[dict[str, Json]]) -> str | None:
+    from tests.api.test_judges import DEFINE, JUDGES, MODE
+
+    settings = {
+        "instructions": "Require the unit",
+        "fields": [field],
+        "rule": {"check": "contains", "text": "MWh", "case_sensitive": True},
+    }
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, calls)
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        ui.post(URL, json=DEFINE).raise_for_status()
+        shown = {"kind": "preview", "execution": item["id"], "revision": item["revision"]}
+        state = ui.post(JUDGES, json={**MODE, **shown, "settings": settings})
+        payload = state.raise_for_status().json()["preview"]
+        return payload and payload["evidence"][field]
+
+
+_FIRST = _chat(1, [_ASK], _LOOK_UP)
+_LAST = _chat(2, [_ASK, _LOOK_UP, _READING], _ANSWER)
+
+
+@mark.parametrize(
+    "calls",
+    [
+        [_FIRST, _LAST],
+        [_chat(0, [_ASK], failed=True), _FIRST, _LAST],
+        [_FIRST, _chat(2, [_ASK, _LOOK_UP, _READING], {**_ANSWER, "finish_reason": "stop"})],
+    ],
+)
+def test_a_run_of_continuing_calls_gives_its_question_and_answer(
+    tmp_path: Path, calls: list[dict[str, Json]]
+) -> None:
+    assert _judged_text(tmp_path / "answer", "answer", calls) == "42 MWh"
+    assert _judged_text(tmp_path / "input", "input", calls) == "Read the Delta meter."
+
+
+@mark.parametrize(
+    "last",
+    [
+        _chat(2, [_ASK, _LOOK_UP, _READING], _LOOK_UP),
+        _chat(2, [_ASK, _LOOK_UP, _READING], {**_ANSWER, "finish_reason": "length"}),
+        _chat(2, [_ASK, _LOOK_UP, _READING], _ANSWER, stop="max_tokens"),
+        _chat(2, [_ASK, _LOOK_UP, _READING], _ANSWER, {**_ANSWER, "content": "41 MWh"}),
+        _chat(2, [_ASK, _LOOK_UP, _READING], _ANSWER, failed=True),
+        _chat(3, [_ASK, _ANSWER, _TITLE], {"role": "assistant", "content": "Delta reading"}),
+        _chat(3, [_ASK, _LOOK_UP, _READING, _ANSWER, _TITLE], _TITLE),
+        _chat(3, [_ASK], {"role": "assistant", "content": '{"safe": true}'}),
+    ],
+    ids=[
+        "text before a tool call",
+        "cut off message",
+        "cut off call",
+        "two candidates",
+        "failed",
+        "title",
+        "title with the full history",
+        "guardrail",
+    ],
+)
+def test_text_that_may_not_be_the_answer_is_missing_evidence(
+    tmp_path: Path, last: dict[str, Json]
+) -> None:
+    calls = [_FIRST, last] if last["startTimeUnixNano"] == "2" else [_FIRST, _LAST, last]
+    assert _judged_text(tmp_path, "answer", calls) is None
+
+
+def test_a_side_call_is_never_taken_for_the_question(tmp_path: Path) -> None:
+    earlier: list[Json] = [_ASK, _ANSWER, {"role": "user", "content": "And Echo?"}]
+    title = _chat(2, [_TITLE], {"role": "assistant", "content": "Delta and Echo"})
+    calls = [_chat(1, earlier, _ANSWER), title]
+    assert _judged_text(tmp_path, "input", calls) is None

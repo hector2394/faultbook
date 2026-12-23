@@ -2,6 +2,7 @@ import hashlib
 import json
 import sqlite3
 from dataclasses import dataclass, replace
+from itertools import pairwise, starmap
 from typing import Literal
 
 from faultbook.api.trace import resolved_trace
@@ -9,9 +10,9 @@ from faultbook.ingest import policy
 from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.jsonl.mapping import ADAPTER, load_mapping
 from faultbook.ingest.jsonl.pointers import Problem
-from faultbook.ingest.otlp.genai import message_text
+from faultbook.ingest.otlp.genai import message_text, reply_text
 from faultbook.ingest.otlp.summary import SpanEvidence
-from faultbook.ingest.otlp.values import OUTPUT, RESULT
+from faultbook.ingest.otlp.values import INPUT, RESULT
 from faultbook.ingest.project import Item, read_development_item
 from faultbook.ingest.records import Json
 from faultbook.judges.checks import Evidence, Payload, Result, Snapshot
@@ -129,17 +130,40 @@ def _text(
             return None
         value = value.get("value")
     if name == "input" and isinstance(value, list) and not mapped:
-        value = message_text(value, "user")
+        calls = _turn(spans)
+        first = calls and calls[0].fields.get(INPUT) == value
+        value = message_text(value, "user") if first else None
     # Never stringify mapped containers: later keys can include labels or references.
     return _printable(value)
 
 
 def _final_text(spans: list[SpanEvidence]) -> str | None:
     """Return what the last model call wrote. A run that ends in a tool call has no answer."""
-    calls = [span for span in spans if span.operation == "model"]
-    if not calls or any(call.start_ns is None for call in calls):
+    calls = _turn(spans)
+    if not calls or calls[-1].status == "error":
         return None
-    return message_text(calls[-1].fields.get(OUTPUT))
+    return reply_text(calls[-1].fields)
+
+
+def _turn(spans: list[SpanEvidence]) -> list[SpanEvidence]:
+    """Return the model calls of a run, or none if a side call could pass for the agent."""
+    calls = [span for span in spans if span.operation == "model"]
+    ordered = all(call.start_ns is not None for call in calls)
+    return calls if ordered and all(starmap(_continues, pairwise(calls))) else []
+
+
+def _continues(earlier: SpanEvidence, later: SpanEvidence) -> bool:
+    before, after = earlier.fields.get(INPUT), later.fields.get(INPUT)
+    if not isinstance(before, list) or not isinstance(after, list):
+        return False
+    if after[: len(before)] != before:
+        return False
+    added = after[len(before) :]
+    if not added:
+        # Only a retry repeats the same messages.
+        return earlier.status == "error"
+    # A new user message starts another task, such as a summary of the conversation.
+    return not any(message_text([message], "user") for message in added)
 
 
 def _printable(value: Json) -> str | None:

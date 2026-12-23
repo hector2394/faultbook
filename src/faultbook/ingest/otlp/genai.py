@@ -19,6 +19,7 @@ TOOL_FIELDS = (
     "gen_ai.tool.call.id",
     "gen_ai.tool.name",
 )
+_FINISHED = frozenset(("stop", "end_turn", "stop_sequence", "complete", "completed"))
 type Operation = Literal["model", "tool", "wrapper", "span", "log"]
 
 
@@ -110,6 +111,8 @@ def message_text(messages: Value, *roles: str) -> str | None:
     for message in messages if isinstance(messages, list) else [messages]:
         if roles and not (isinstance(message, dict) and message.get("role") in roles):
             continue
+        if isinstance(message, dict) and message.get("tool_calls"):
+            return None
         for part in message_parts(message):
             if isinstance(part, dict) and part.get("type") == "reasoning":
                 continue
@@ -119,6 +122,21 @@ def message_text(messages: Value, *roles: str) -> str | None:
                 return None
             texts.append(part)
     return "\n\n".join(texts) or None
+
+
+def reply_text(fields: Fields) -> str | None:
+    """Return the reply of a model call if it is a single, finished message of text."""
+    messages = fields.get(OUTPUT)
+    if not isinstance(messages, list) or len(messages) != 1:
+        return None
+    (message,) = messages
+    reasons = fields.get("gen_ai.response.finish_reasons")
+    stops: list[Value] = [*reasons] if isinstance(reasons, list) else [reasons]
+    if isinstance(message, dict):
+        stops.append(message.get("finish_reason"))
+    if any(stop and str(stop).lower() not in _FINISHED for stop in stops):
+        return None
+    return message_text(messages)
 
 
 def observed(fields: Fields, key: str) -> bool:
