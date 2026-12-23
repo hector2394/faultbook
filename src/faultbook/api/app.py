@@ -248,7 +248,8 @@ async def _project_changed(_: Request, error: Exception) -> Response:
 async def _database_error(_: Request, error: Exception) -> Response:
     if (
         isinstance(error, sqlite3.OperationalError)
-        and error.sqlite_errorcode == sqlite3.SQLITE_BUSY
+        # The low byte is the primary code, whatever made the database busy.
+        and error.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY
     ):
         return _error(503, "project_busy")
     raise error
