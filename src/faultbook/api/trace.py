@@ -1,6 +1,7 @@
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
+from faultbook.api.evidence_projection import longest_shown
 from faultbook.api.models import ToolFlag, TraceEvidence, TraceSpan, TraceValue, value_kind
 from faultbook.api.trace_selections import (
     elapsed,
@@ -24,22 +25,25 @@ _CONFLICT_FIELDS = _ALLOWED_FIELDS | {
     "parentSpanId",
     "outcome.state",
 }
-_MAX_SPANS = 32
-_MAX_LOGS = 16
-_MAX_TEXT = 1024
+_MAX_SPANS = 512
+_MAX_LOGS = 256
+_MAX_TEXT = 2 * 1024**2
 _MAX_VARIANTS = 4
 _TOOL_FLAGS: tuple[ToolFlag, ...] = ("failed", "missing", "empty", "truncated")
 
 
 @dataclass
 class _Projection:
-    truncated: bool = False
+    truncated: bool
+    limit: int
+    sizes: list[int] = field(default_factory=list[int])
 
     def _value(self, value: Json) -> str:
         text = value if isinstance(value, str) else canonical(value)
-        if len(text) > _MAX_TEXT:
+        self.sizes.append(len(text))
+        if len(text) > self.limit:
             self.truncated = True
-            text = text[:_MAX_TEXT] + "…"
+            text = text[: self.limit] + "…"
         return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
     def span(
@@ -112,14 +116,23 @@ def trace_of(item: Item) -> tuple[TraceEvidence | None, bool | None]:
     trace, projected, conflicting = resolved_trace(item)
     if trace is None:
         return None, conflicting
-    withheld = any(withheld_step_decision(fact.field) for fact, _reason in item.resolutions)
-    trace_elapsed = trace.elapsed_ns
-    view = _Projection(
-        truncated=withheld
+    incomplete = (
+        any(withheld_step_decision(fact.field) for fact, _reason in item.resolutions)
         or len(trace.spans) > _MAX_SPANS
         or len(trace.unlinked_logs) > _MAX_LOGS
         or any(span.conflicts.keys() - _CONFLICT_FIELDS for span, _ in projected)
     )
+    view = _Projection(incomplete, _MAX_TEXT)
+    evidence = _present(view, trace, projected)
+    if sum(view.sizes) > _MAX_TEXT:
+        view = _Projection(incomplete, longest_shown(view.sizes, _MAX_TEXT))
+        evidence = _present(view, trace, projected)
+    return evidence, conflicting
+
+
+def _present(
+    view: _Projection, trace: TraceSummary, projected: list[tuple[SpanEvidence, Fields]]
+) -> TraceEvidence:
     spans = [
         view.span(
             key=span.span_id,
@@ -138,9 +151,9 @@ def trace_of(item: Item) -> tuple[TraceEvidence | None, bool | None]:
     ]
     return TraceEvidence(
         model_calls=trace.model_calls,
-        elapsed_ns=str(trace_elapsed) if trace_elapsed is not None else None,
+        elapsed_ns=str(trace.elapsed_ns) if trace.elapsed_ns is not None else None,
         unlinked_logs=len(trace.unlinked_logs),
         unlinked_log_evidence=logs,
         truncated=view.truncated,
         spans=spans,
-    ), conflicting
+    )

@@ -101,7 +101,7 @@ Tools report failures with `{"error": ...}`. The model receives a short hint for
 
 ## Tests
 
-Follow the [ADK test instructions at the repository root](../../README.md#adk-example). The runner uses a temporary copy with synthetic questions and leaves local inputs untouched.
+Follow the [ADK test instructions](../../docs/development.md#adk-example). The runner uses a temporary copy with synthetic questions and leaves local inputs untouched.
 
 ## Troubleshooting
 

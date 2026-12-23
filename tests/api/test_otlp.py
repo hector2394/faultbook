@@ -1,9 +1,11 @@
 import json
 from pathlib import Path
+from typing import Any
 
 from fastapi.testclient import TestClient
 from pytest import MonkeyPatch, mark
 
+from faultbook.api import trace as trace_view
 from faultbook.ingest import project as ingest_project
 from faultbook.ingest.jsonl import ADAPTER
 from faultbook.ingest.jsonl.mapping import confirm_mapping
@@ -17,6 +19,7 @@ from tests.api.test_review import FAIL, OPEN, URL
 _FIXTURES = Path(__file__).parent.parent / "ingest" / "otlp" / "fixtures"
 _SYNTHETIC_SOURCE = "synthetic-otel"
 _TOKENS = "gen_ai.usage.input_tokens"
+_INPUT = "gen_ai.input.messages"
 _OUTPUT = "gen_ai.output.messages"
 
 
@@ -208,8 +211,9 @@ def _import_spans(ui: TestClient, rows: list[dict[str, Json]]) -> None:
 
 @mark.parametrize("offset", [1, 35])
 def test_unlisted_conflict_remains_authoritative_without_revealing_data(
-    tmp_path: Path, offset: int
+    tmp_path: Path, monkeypatch: MonkeyPatch, offset: int
 ) -> None:
+    monkeypatch.setattr(trace_view, "_MAX_SPANS", 32)
     key = "synthetic-omitted-field"
     with client(Project("trial", home=tmp_path)) as ui:
         rows = [_span(i, "synthetic span", []) for i in range(1, offset)]
@@ -240,6 +244,52 @@ def test_unlisted_conflict_remains_authoritative_without_revealing_data(
         assert detail["conflicting"] is True and detail["unresolved"] is True
         assert detail["trace"]["truncated"] is True
         assert key not in response.text and "Synthetic second value" not in response.text
+
+
+def _tool_span(key: int, result: str) -> dict[str, Json]:
+    values = {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.name": "lookup",
+        "gen_ai.tool.call.result": result,
+    }
+    return _span(
+        key,
+        "execute_tool lookup",
+        [{"key": name, "value": {"stringValue": value}} for name, value in values.items()],
+    )
+
+
+def test_reviewer_sees_every_call_and_its_full_result(tmp_path: Path) -> None:
+    results = [f"{key}: " + "synthetic row, " * 1500 for key in range(1, 41)]
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, [_tool_span(key, text) for key, text in enumerate(results, 1)])
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        trace = ui.get(f"/api/items/{item['id']}").json()["trace"]
+        assert [span["fields"]["gen_ai.tool.call.result"] for span in trace["spans"]] == results
+        assert trace["truncated"] is False
+        last = {**FAIL, "execution": item["id"], "revision": item["revision"]}
+        assert ui.post(URL, json={**last, "call": trace["spans"][-1]["id"]}).status_code == 200
+
+
+def test_oversized_trace_shortens_long_history_before_other_evidence(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    monkeypatch.setattr(trace_view, "_MAX_TEXT", 2000)
+    history: list[Json] = [
+        {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+        {"key": _INPUT, "value": {"stringValue": "h" * 1500}},
+    ]
+    result = "no unit recorded, " * 20
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, [*(_span(key, "chat", history) for key in (1, 2)), _tool_span(3, result)])
+        (item,) = ui.get("/api/items").json()["items"]
+        trace = ui.get(f"/api/items/{item['id']}").json()["trace"]
+        *chats, tool = trace["spans"]
+        assert tool["name"] == "execute_tool lookup"
+        assert tool["fields"]["gen_ai.tool.call.result"] == result
+        shown = [chat["fields"][_INPUT] for chat in chats]
+        assert shown[0] == shown[1] and shown[0].endswith("h…") and len(shown[0]) > 700
+        assert trace["truncated"] is True
 
 
 @mark.parametrize("batches", [1, 2])
@@ -451,3 +501,172 @@ def test_rejected_tool_error_is_not_counted(tmp_path: Path) -> None:
             },
         )
         assert reveal(ui, trace["id"])["result"]["status"] == "Pass"
+
+
+def test_text_checks_read_the_question_and_the_final_answer(tmp_path: Path) -> None:
+    from tests.api.test_judges import DEFINE, JUDGES, MODE
+
+    def preview(item: dict[str, Any]) -> dict[str, Any]:
+        settings = {
+            "instructions": "Require the unit",
+            "fields": ["input", "answer"],
+            "rule": {"check": "contains", "text": "MWh", "case_sensitive": True},
+        }
+        shown = {"kind": "preview", "execution": item["id"], "revision": item["revision"]}
+        return ui.post(JUDGES, json={**MODE, **shown, "settings": settings}).json()
+
+    question = "How much electricity did the Delta meter record in June?"
+    quickstart = Path(__file__).parents[2] / "examples/quickstart/spans.jsonl"
+    with client(Project("trial", home=tmp_path)) as ui:
+        route = _start(ui)
+        ready = _stage(ui, route, quickstart.read_bytes(), filename="spans.jsonl")
+        assert ready["status"] == "ready"
+        ui.post(route + "/confirm").raise_for_status()
+        items = ui.post(URL, json=OPEN).json()["items"]
+        ui.post(URL, json=DEFINE).raise_for_status()
+        assert len(items) == 2
+        for item in items:
+            evidence = preview(item)["preview"]["evidence"]
+            assert evidence["input"] == question
+            assert "42 MWh" in evidence["answer"]
+
+
+@mark.parametrize(
+    "parts",
+    [
+        [{"type": "tool_call", "id": "1", "name": "lookup", "arguments": {}}],
+        [{"type": "text", "content": "42 MWh"}, {"type": "blob", "content": "aW1hZ2U="}],
+    ],
+)
+def test_a_run_without_a_final_text_answer_is_missing_evidence(
+    tmp_path: Path, parts: list[Json]
+) -> None:
+    from tests.api.test_judges import DEFINE, JUDGES, MODE
+
+    def model_call(key: int, output: list[Json]) -> dict[str, Json]:
+        messages: list[Json] = [{"role": "assistant", "parts": output}]
+        value: Json = {"stringValue": json.dumps(messages)}
+        return _span(key, "chat demo", [{"key": "gen_ai.output.messages", "value": value}])
+
+    earlier: list[Json] = [
+        {"type": "reasoning", "content": "Look it up"},
+        {"type": "text", "content": "Earlier text"},
+    ]
+    settings = {
+        "instructions": "Require the unit",
+        "fields": ["answer"],
+        "rule": {"check": "contains", "text": "MWh", "case_sensitive": True},
+    }
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, [model_call(1, earlier)])
+        ui.post(URL, json=OPEN).raise_for_status()
+        ui.post(URL, json=DEFINE).raise_for_status()
+        shown = {"kind": "preview", "settings": settings}
+
+        def preview() -> dict[str, Any]:
+            (item,) = ui.post(URL, json=OPEN).json()["items"]
+            trace = {"execution": item["id"], "revision": item["revision"]}
+            return ui.post(JUDGES, json={**MODE, **shown, **trace}).raise_for_status().json()
+
+        assert preview()["preview"]["evidence"] == {"answer": "Earlier text"}
+        _import_spans(ui, [model_call(2, parts)])
+        assert preview()["missing"] == "Missing plain text for answer."
+
+
+_ASK: Json = {"role": "user", "content": "Read the Delta meter."}
+_LOOK_UP: Json = {
+    "role": "assistant",
+    "content": "Let me look.",
+    "tool_calls": [{"id": "1", "function": {"name": "lookup", "arguments": "{}"}}],
+}
+_READING: Json = {"role": "tool", "content": "42"}
+_ANSWER: Json = {"role": "assistant", "content": "42 MWh"}
+_TITLE: Json = {"role": "user", "content": "Title this chat: Delta"}
+
+
+def _chat(
+    key: int, messages: list[Json], *replies: Json, failed: bool = False, stop: str = "stop"
+) -> dict[str, Json]:
+    attributes: list[Json] = [
+        {"key": _INPUT, "value": {"stringValue": json.dumps(messages)}},
+        {"key": _OUTPUT, "value": {"stringValue": json.dumps(replies)}},
+        {
+            "key": "gen_ai.response.finish_reasons",
+            "value": {"arrayValue": {"values": [{"stringValue": stop}]}},
+        },
+    ]
+    return _span(key, "chat demo", attributes, failed=failed)
+
+
+def _judged_text(tmp_path: Path, field: str, calls: list[dict[str, Json]]) -> str | None:
+    from tests.api.test_judges import DEFINE, JUDGES, MODE
+
+    settings = {
+        "instructions": "Require the unit",
+        "fields": [field],
+        "rule": {"check": "contains", "text": "MWh", "case_sensitive": True},
+    }
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, calls)
+        (item,) = ui.post(URL, json=OPEN).json()["items"]
+        ui.post(URL, json=DEFINE).raise_for_status()
+        shown = {"kind": "preview", "execution": item["id"], "revision": item["revision"]}
+        state = ui.post(JUDGES, json={**MODE, **shown, "settings": settings})
+        payload = state.raise_for_status().json()["preview"]
+        return payload and payload["evidence"][field]
+
+
+_FIRST = _chat(1, [_ASK], _LOOK_UP)
+_LAST = _chat(2, [_ASK, _LOOK_UP, _READING], _ANSWER)
+
+
+@mark.parametrize(
+    "calls",
+    [
+        [_FIRST, _LAST],
+        [_chat(0, [_ASK], failed=True), _FIRST, _LAST],
+        [_FIRST, _chat(2, [_ASK, _LOOK_UP, _READING], {**_ANSWER, "finish_reason": "stop"})],
+    ],
+)
+def test_a_run_of_continuing_calls_gives_its_question_and_answer(
+    tmp_path: Path, calls: list[dict[str, Json]]
+) -> None:
+    assert _judged_text(tmp_path / "answer", "answer", calls) == "42 MWh"
+    assert _judged_text(tmp_path / "input", "input", calls) == "Read the Delta meter."
+
+
+@mark.parametrize(
+    "last",
+    [
+        _chat(2, [_ASK, _LOOK_UP, _READING], _LOOK_UP),
+        _chat(2, [_ASK, _LOOK_UP, _READING], {**_ANSWER, "finish_reason": "length"}),
+        _chat(2, [_ASK, _LOOK_UP, _READING], _ANSWER, stop="max_tokens"),
+        _chat(2, [_ASK, _LOOK_UP, _READING], _ANSWER, {**_ANSWER, "content": "41 MWh"}),
+        _chat(2, [_ASK, _LOOK_UP, _READING], _ANSWER, failed=True),
+        _chat(3, [_ASK, _ANSWER, _TITLE], {"role": "assistant", "content": "Delta reading"}),
+        _chat(3, [_ASK, _LOOK_UP, _READING, _ANSWER, _TITLE], _TITLE),
+        _chat(3, [_ASK], {"role": "assistant", "content": '{"safe": true}'}),
+    ],
+    ids=[
+        "text before a tool call",
+        "cut off message",
+        "cut off call",
+        "two candidates",
+        "failed",
+        "title",
+        "title with the full history",
+        "guardrail",
+    ],
+)
+def test_text_that_may_not_be_the_answer_is_missing_evidence(
+    tmp_path: Path, last: dict[str, Json]
+) -> None:
+    calls = [_FIRST, last] if last["startTimeUnixNano"] == "2" else [_FIRST, _LAST, last]
+    assert _judged_text(tmp_path, "answer", calls) is None
+
+
+def test_a_side_call_is_never_taken_for_the_question(tmp_path: Path) -> None:
+    earlier: list[Json] = [_ASK, _ANSWER, {"role": "user", "content": "And Echo?"}]
+    title = _chat(2, [_TITLE], {"role": "assistant", "content": "Delta and Echo"})
+    calls = [_chat(1, earlier, _ANSWER), title]
+    assert _judged_text(tmp_path, "input", calls) is None

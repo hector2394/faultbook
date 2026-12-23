@@ -319,3 +319,33 @@ test('changing metres to meters keeps the first run intact after reload', async 
   await expect(second.getByText(/Required text absent from answer/)).toHaveCount(2)
   expect(await first.innerText()).toBe(original)
 })
+
+test('a busy project asks for a retry when review opens', async ({ workspace: { page } }) => {
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8' })
+  await page.route('**/api/review', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'project_busy' } }),
+  )
+  const review = page.getByRole('link', { name: 'Review', exact: true })
+  await review.click()
+  await expect(page.getByRole('alert')).toContainText('Another save is still running')
+  await page.unroute('**/api/review')
+  await page.getByRole('link', { name: 'Back to Items' }).click()
+  await review.click()
+  await expect(page.getByText('Meter', { exact: true })).toBeVisible()
+})
+
+test('a long judge preview scrolls by keyboard', async ({ workspace: { page } }) => {
+  const result = Array.from({ length: 200 }, (_, i) => `Reading ${i} in metres.`).join(' ')
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await page.getByLabel('Required text', { exact: true }).fill('metres')
+  await page.getByLabel('Approve selected JSONL fields').check()
+  await page.getByText('Preview exact payload').click()
+  const preview = page.locator('pre').filter({ hasText: 'Reading 199 in metres.' })
+  await expect(preview).toHaveAttribute('tabindex', '0')
+  await preview.focus()
+  await page.keyboard.press('End')
+  await expect.poll(() => preview.evaluate((box) => box.scrollTop)).toBeGreaterThan(0)
+})

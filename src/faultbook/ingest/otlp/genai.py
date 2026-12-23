@@ -19,6 +19,7 @@ TOOL_FIELDS = (
     "gen_ai.tool.call.id",
     "gen_ai.tool.name",
 )
+_FINISHED = frozenset(("stop", "end_turn", "stop_sequence", "complete", "completed"))
 type Operation = Literal["model", "tool", "wrapper", "span", "log"]
 
 
@@ -55,7 +56,7 @@ def conversation(fields: Fields) -> str | int | None:
     )
 
 
-def _parts(message: Value) -> list[Value]:
+def message_parts(message: Value) -> list[Value]:
     if not isinstance(message, dict):
         return [message]
     for key in ("parts", "content", "tool_calls"):
@@ -93,7 +94,7 @@ def complete_messages(value: Value) -> bool:
         if not isinstance(message, dict):
             return False
         role = message.get("role")
-        parts = _parts(message)
+        parts = message_parts(message)
         if (
             not isinstance(role, str)
             or not role.strip()
@@ -104,6 +105,40 @@ def complete_messages(value: Value) -> bool:
     return True
 
 
+def message_text(messages: Value, *roles: str) -> str | None:
+    """Join the text of the given roles, or of everyone. Return nothing if text alone misleads."""
+    texts: list[str] = []
+    for message in messages if isinstance(messages, list) else [messages]:
+        if roles and not (isinstance(message, dict) and message.get("role") in roles):
+            continue
+        if isinstance(message, dict) and message.get("tool_calls"):
+            return None
+        for part in message_parts(message):
+            if isinstance(part, dict) and part.get("type") == "reasoning":
+                continue
+            if isinstance(part, dict) and part.get("type") == "text":
+                part = part.get("content")
+            if not isinstance(part, str):
+                return None
+            texts.append(part)
+    return "\n\n".join(texts) or None
+
+
+def reply_text(fields: Fields) -> str | None:
+    """Return the reply of a model call if it is a single, finished message of text."""
+    messages = fields.get(OUTPUT)
+    if not isinstance(messages, list) or len(messages) != 1:
+        return None
+    (message,) = messages
+    reasons = fields.get("gen_ai.response.finish_reasons")
+    stops: list[Value] = [*reasons] if isinstance(reasons, list) else [reasons]
+    if isinstance(message, dict):
+        stops.append(message.get("finish_reason"))
+    if any(stop and str(stop).lower() not in _FINISHED for stop in stops):
+        return None
+    return message_text(messages)
+
+
 def observed(fields: Fields, key: str) -> bool:
     if key not in fields:
         return False
@@ -111,7 +146,7 @@ def observed(fields: Fields, key: str) -> bool:
         return True
     value = fields[key]
     messages = value if isinstance(value, list) else [value]
-    return any(_has_payload(part) for message in messages for part in _parts(message))
+    return any(_has_payload(part) for message in messages for part in message_parts(message))
 
 
 def initial_input(fields: Fields) -> Value:

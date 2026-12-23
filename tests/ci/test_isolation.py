@@ -1,11 +1,15 @@
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
 from scripts.check_adk import prepare_copy
 from scripts.check_package import check_members
+
+_PROJECT = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
+_STEM = f"faultbook-{_PROJECT['project']['version']}"
 
 
 def test_adk_copy_uses_only_python_and_locked_dependencies(tmp_path: Path) -> None:
@@ -56,7 +60,7 @@ def test_adk_copy_rejects_symlinked_prompts_dir(tmp_path: Path) -> None:
 @pytest.mark.parametrize("path", ["questions/private.jsonl", "other/file.py", ".env", "src/x.log"])
 def test_distributions_reject_unexpected_members(path: str) -> None:
     with pytest.raises(ValueError):
-        check_members([f"faultbook-0.0.0/{path}"], source=True)
+        check_members([f"{_STEM}/{path}"], source=True)
     with pytest.raises(ValueError):
         check_members([path], source=False)
 
@@ -75,13 +79,13 @@ def test_package_checker_starts_without_pythonpath(entry: tuple[str, ...]) -> No
 
 
 def test_release_packaging_accepts_checkout_metadata() -> None:
-    check_members(["faultbook-0.0.0/LICENSE", "faultbook-0.0.0/.gitignore"], source=True)
-    check_members(["faultbook-0.0.0.dist-info/licenses/LICENSE"], source=False)
+    check_members([f"{_STEM}/LICENSE", f"{_STEM}/.gitignore"], source=True)
+    check_members([f"{_STEM}.dist-info/licenses/LICENSE"], source=False)
 
 
 @pytest.mark.parametrize(
     "name",
-    ["another.dist-info/METADATA", "faultbook-0.0.0.dist-info/extra/WHEEL", "faultbook/extra.py"],
+    ["another.dist-info/METADATA", f"{_STEM}.dist-info/extra/WHEEL", "faultbook/extra.py"],
 )
 def test_foreign_metadata_and_extra_modules_are_rejected(name: str) -> None:
     with pytest.raises(ValueError):
@@ -104,13 +108,13 @@ def test_public_check_rejects_missing_or_changed_questions(tmp_path: Path, state
 
 @pytest.mark.parametrize("source", [False, True])
 def test_packaged_license_must_match_checkout(source: bool) -> None:
-    name = "faultbook-0.0.0/LICENSE" if source else "faultbook-0.0.0.dist-info/licenses/LICENSE"
+    name = f"{_STEM}/LICENSE" if source else f"{_STEM}.dist-info/licenses/LICENSE"
     with pytest.raises(ValueError, match="LICENSE"):
         check_members([name], source=source, read=lambda _: b"different terms")
 
 
 def test_duplicate_and_incomplete_wheels_fail_even_with_valid_metadata() -> None:
-    metadata = "faultbook-0.0.0.dist-info/METADATA"
+    metadata = f"{_STEM}.dist-info/METADATA"
     with pytest.raises(ValueError, match="duplicate"):
         check_members([metadata, metadata], source=False)
     with pytest.raises(ValueError, match="Missing"):
@@ -119,7 +123,7 @@ def test_duplicate_and_incomplete_wheels_fail_even_with_valid_metadata() -> None
 
 @pytest.mark.parametrize("source", [False, True])
 def test_migration_archive_members_are_explicit_and_verbatim(source: bool) -> None:
-    prefix = "faultbook-0.0.0/src/" if source else ""
+    prefix = f"{_STEM}/src/" if source else ""
     folder = prefix + "faultbook/ingest/migrations/"
     expected = folder + "001_evidence.sql"
     check_members(

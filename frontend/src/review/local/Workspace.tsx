@@ -50,8 +50,9 @@ export function Workspace({
         }
         setState(data)
       })
-      .catch(() => {
-        if (live) setError('Could not open review. Check the import server.')
+      .catch((reason: unknown) => {
+        if (live)
+          setError(accessProblem(reason) ?? 'Could not open review. Check the import server.')
       })
     return () => {
       live = false

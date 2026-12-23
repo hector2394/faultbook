@@ -6,7 +6,7 @@ import { TraceEvidence } from '@/local/TraceEvidence'
 type Trace = NonNullable<Execution['trace']>
 type Span = Trace['spans'][number]
 
-function renderSpan(changes: Partial<Span>) {
+function renderSpan(changes: Partial<Span>, truncated = false) {
   const span: Span = {
     id: 'synthetic',
     name: 'Fictional span',
@@ -24,7 +24,7 @@ function renderSpan(changes: Partial<Span>) {
         elapsed_ns: null,
         unlinked_logs: 0,
         unlinked_log_evidence: [],
-        truncated: false,
+        truncated,
         spans: [span],
       }}
     />,
@@ -63,4 +63,11 @@ it('does not infer failure or missing result from an empty projected span', () =
   const missing = renderSpan({ tool_flags: ['missing'] })
   expect(missing).toContain('Missing tool result')
   expect(missing).not.toContain('Tool failure')
+})
+
+it('does not blame the size of a trace for evidence it leaves out', () => {
+  const notice = 'Some saved evidence is missing from this view.'
+  expect(renderSpan({}, true)).toContain(notice)
+  expect(renderSpan({}, true)).not.toContain('too large')
+  expect(renderSpan({})).not.toContain(notice)
 })

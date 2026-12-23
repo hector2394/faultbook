@@ -1,16 +1,9 @@
 import { ChevronRight } from 'lucide-react'
 import type { Execution } from './api'
+import { LongText } from './evidence/LongText'
 
 type Trace = NonNullable<Execution['trace']>
 type Span = Trace['spans'][number]
-
-function TraceValue({ value }: { value: string }) {
-  return (
-    <pre className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
-      {value === '' ? 'Empty text' : value}
-    </pre>
-  )
-}
 
 function SpanFields({ span }: { span: Span }) {
   const values = Object.entries(span.fields)
@@ -41,7 +34,7 @@ function SpanFields({ span }: { span: Span }) {
           <div key={field}>
             <dt className="font-medium [overflow-wrap:anywhere]">{field}</dt>
             <dd>
-              <TraceValue value={value} />
+              <LongText text={value} />
             </dd>
           </div>
         ))}
@@ -54,7 +47,7 @@ function SpanFields({ span }: { span: Span }) {
                   {span.conflict_values[field]?.map((value, index) => (
                     <li key={index}>
                       <span className="badge capitalize">{value.kind}</span>
-                      <TraceValue value={value.text} />
+                      <LongText text={value.text} />
                     </li>
                   ))}
                 </ul>
@@ -91,7 +84,7 @@ export function TraceEvidence({ trace }: { trace: Trace }) {
       </dl>
       {trace.truncated && (
         <p className="text-warning" role="status">
-          This bounded view omits some saved trace evidence.
+          Some saved evidence is missing from this view.
         </p>
       )}
       {trace.spans.map((span, index) => (

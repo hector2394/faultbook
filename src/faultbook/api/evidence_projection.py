@@ -53,7 +53,19 @@ def safe_text(value: str, *, limit: int) -> str:
     return clean if len(clean) <= limit else clean[:limit] + "…"
 
 
-def observed_value(field: tuple[Json, ...], value: Json) -> EvidenceValue:
+def longest_shown(sizes: list[int], budget: int) -> int:
+    """Shorten the longest values first, so names and later results stay readable."""
+    for shown, size in enumerate(sorted(sizes)):
+        share = budget // (len(sizes) - shown)
+        if size > share:
+            return share
+        budget -= size
+    return max(sizes, default=0)
+
+
+def observed_value(
+    field: tuple[Json, ...], value: Json, *, limit: int = MAX_EVIDENCE_TEXT
+) -> EvidenceValue:
     if (
         field
         and field[-1] == "outcome"
@@ -66,7 +78,5 @@ def observed_value(field: tuple[Json, ...], value: Json) -> EvidenceValue:
     if evidence_path(field) and isinstance(value, dict) and value.get("kind") == "evidence":
         value = value["value"]
     text = value if isinstance(value, str) else canonical(value)
-    rendered = safe_text(text, limit=MAX_EVIDENCE_TEXT)
-    return EvidenceValue(
-        text=rendered, kind=value_kind(value), truncated=len(rendered) > MAX_EVIDENCE_TEXT
-    )
+    rendered = safe_text(text, limit=limit)
+    return EvidenceValue(text=rendered, kind=value_kind(value), truncated=len(rendered) > limit)

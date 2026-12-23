@@ -35,6 +35,7 @@ MIGRATIONS = (
     "020_ui_mapping_issues.sql",
     "021_review.sql",
     "022_judges.sql",
+    "023_item_reads.sql",
 )
 
 

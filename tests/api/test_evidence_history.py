@@ -4,8 +4,10 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from pytest import mark
+from pytest import MonkeyPatch, mark
 
+from faultbook.api import items
+from faultbook.api import trace as trace_view
 from faultbook.ingest.project import Project
 from tests.api.test_ingest import MAPPING, ROW, client, put
 
@@ -556,7 +558,11 @@ def test_otlp_review_choices_identify_which_step_is_being_changed(tmp_path: Path
         assert ids[0] in {fact.get("step_id") for fact in source["facts"]}
 
 
-def test_otlp_selected_start_reorders_before_display_limit(tmp_path: Path) -> None:
+def test_otlp_selected_start_reorders_before_display_limit(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    monkeypatch.setattr(trace_view, "_MAX_SPANS", 32)
+
     def export(starts: dict[str, int]) -> bytes:
         spans = [
             {
@@ -658,6 +664,48 @@ def test_ordered_evidence_history_and_independent_choices(tmp_path: Path) -> Non
         detail = ui.get(path).json()
         assert detail["outcome"]["text"] == "Earlier" and not detail["conflicting"]
         assert [p["value"]["text"] for p in detail["evidence"]] == ["Restart", *parts[1:]]
+
+
+def test_long_evidence_entry_is_shown_in_full(tmp_path: Path) -> None:
+    step = "Synthetic lookup " * 1000
+    row = {**ROW, "steps": [step]}
+    with client(Project("trial", home=tmp_path)) as ui:
+        request = {
+            "source": "synthetic",
+            "template": row,
+            "mapping": {**MAPPING, "evidence": "/steps"},
+        }
+        draft = "/api/imports/" + ui.post("/api/imports", json=request).json()["id"]
+        put(ui, draft, row).raise_for_status()
+        ui.post(draft + "/confirm").raise_for_status()
+        (item,) = ui.get("/api/items").json()["items"]
+        (entry,) = ui.get("/api/items/" + item["id"]).json()["evidence"]
+        assert entry["value"]["text"] == step and not entry["value"]["truncated"]
+
+
+def test_many_long_evidence_entries_share_one_limit(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    monkeypatch.setattr(items, "_MAX_TEXT", 2000)
+    steps = ["first lookup", *(str(index) * 1500 for index in range(4)), "last lookup"]
+    row = {**ROW, "steps": steps}
+    with client(Project("trial", home=tmp_path)) as ui:
+        request = {
+            "source": "synthetic",
+            "template": row,
+            "mapping": {**MAPPING, "evidence": "/steps"},
+        }
+        draft = "/api/imports/" + ui.post("/api/imports", json=request).json()["id"]
+        put(ui, draft, row).raise_for_status()
+        ui.post(draft + "/confirm").raise_for_status()
+        (item,) = ui.get("/api/items").json()["items"]
+        first, *long, last = [
+            entry["value"] for entry in ui.get("/api/items/" + item["id"]).json()["evidence"]
+        ]
+        assert [first["text"], last["text"]] == ["first lookup", "last lookup"]
+        assert not first["truncated"] and not last["truncated"]
+        assert all(value["truncated"] and len(value["text"]) > 400 for value in long)
+        assert sum(len(value["text"]) for value in long) <= 2000
 
 
 @mark.parametrize("hidden", ["result", "steps", "metadata"])

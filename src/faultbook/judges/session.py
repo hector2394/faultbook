@@ -10,6 +10,7 @@ from faultbook.judges.evidence import development, eligible_traces, prepare, sou
 from faultbook.judges.models import (
     Candidate,
     Edit,
+    Inspect,
     JudgeCommand,
     JudgeState,
     PreviewJudge,
@@ -20,7 +21,8 @@ from faultbook.judges.models import (
 )
 from faultbook.judges.results import history
 from faultbook.review.models import Mode
-from faultbook.review.session import ReviewError, open_queue
+from faultbook.review.queue import enqueue_new
+from faultbook.review.session import ReviewError, open_queue, read_queue
 
 
 def _snapshot(mode: Mode, settings: Settings, sources: list[SourceField]) -> Snapshot:
@@ -62,8 +64,11 @@ def _candidates(
 
 
 def judge(database: UiDatabase, action: JudgeCommand, tasks: BackgroundTasks) -> JudgeState:
-    with database.transaction() as db:
-        review = open_queue(db)
+    reading = isinstance(action, Inspect)
+    if reading:
+        enqueue_new(database)
+    with database.read_connection() if reading else database.transaction() as db:
+        review = read_queue(db) if reading else open_queue(db)
         mode = next((m for m in reversed(review.modes) if m.id == action.mode), None)
         if not mode or mode.revision != action.rubric:
             raise ReviewError("Rubric changed. Reload before continuing.")

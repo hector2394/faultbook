@@ -134,3 +134,72 @@ test('uses the saved OTLP choice in the current trace without changing either ar
     await expect(observed).not.toContainText(excluded)
   }
 })
+
+test('lets keyboard users scroll a short value with many lines', async ({ workspace: { page } }) => {
+  const readings = Array.from({ length: 60 }, (_, line) => `row ${line}`).join('\n')
+  const call = 'execute_tool readings'
+  await upload(page, 'tool.jsonl', {
+    resourceSpans: [
+      {
+        scopeSpans: [
+          {
+            spans: [
+              {
+                traceId,
+                spanId,
+                name: call,
+                attributes: [
+                  { key: 'gen_ai.operation.name', value: { stringValue: 'execute_tool' } },
+                  { key: 'gen_ai.tool.name', value: { stringValue: 'readings' } },
+                  { key: 'gen_ai.tool.call.result', value: { stringValue: readings } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+  const [detail] = await itemLinks(page, 1)
+  await page.goto('/' + detail)
+  const trace = page.getByRole('region', { name: 'Trace evidence', exact: true })
+  await trace.getByText(call, { exact: true }).click()
+  const result = trace.locator('pre').filter({ hasText: 'row 59' })
+  await expect(result).toHaveAttribute('tabindex', '0')
+  await result.focus()
+  await page.keyboard.press('End')
+  await expect.poll(() => result.evaluate((box) => box.scrollTop)).toBeGreaterThan(0)
+  await expect(trace.locator('pre[tabindex]')).toHaveCount(1)
+})
+
+test('keeps a decision on screen while another save holds the project', async ({
+  workspace: { page },
+}) => {
+  await upload(page, 'spans.jsonl', spans)
+  await upload(page, 'first-log.jsonl', logs(chosenAnswer), true)
+  await upload(page, 'second-log.jsonl', logs(otherAnswer), true)
+  const [detail] = await itemLinks(page, 1)
+  await page.goto('/' + detail)
+  await openReview(page)
+  const form = page.getByRole('form', { name: /^gen_ai\.output\.messages conflict/ })
+  const choice = form.getByRole('listitem').filter({ hasText: chosenAnswer }).getByRole('radio')
+  await choice.check()
+  const reason = form.getByLabel('Reason', { exact: true })
+  await reason.fill('The first log was recorded during the measured run.')
+
+  const saves = /\/api\/items\/[^/]+\/review$/
+  await page.route(saves, (route) =>
+    route.fulfill({ status: 503, json: { detail: 'project_busy' } }),
+  )
+  const save = form.getByRole('button', { name: 'Save decision', exact: true })
+  await save.click()
+  await expect(page.getByRole('alert')).toHaveText(
+    'Another save is still running. Wait a moment, then try again.',
+  )
+  await expect(choice).toBeChecked()
+  await expect(reason).toHaveValue('The first log was recorded during the measured run.')
+
+  await page.unroute(saves)
+  await save.click()
+  await expect(page.getByText('Decision saved.', { exact: true })).toBeVisible()
+})

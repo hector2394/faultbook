@@ -29,7 +29,7 @@ class ReviewError(ValueError):
     pass
 
 
-def _review(db: sqlite3.Connection, command: Command) -> ReviewState:
+def _review(db: sqlite3.Connection, command: Command | None) -> ReviewState:
     if isinstance(command, Open):
         enqueue(db)
     rows = db.execute("""
@@ -92,7 +92,7 @@ def _review(db: sqlite3.Connection, command: Command) -> ReviewState:
     ):
         apply(key, reviewer, _CHANGE.validate_json(raw))
 
-    if not isinstance(command, Open):
+    if command is not None and not isinstance(command, Open):
         if isinstance(command, Undo):
             state.last_group = next(
                 (key for key in reversed(groups) if all(n in labels for n in groups[key].notes)),
@@ -231,3 +231,7 @@ def review(database: UiDatabase, action: Command) -> ReviewState:
 
 def open_queue(db: sqlite3.Connection) -> ReviewState:
     return _review(db, Open(kind="open"))
+
+
+def read_queue(db: sqlite3.Connection) -> ReviewState:
+    return _review(db, None)

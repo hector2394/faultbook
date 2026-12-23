@@ -1,4 +1,4 @@
-from faultbook.api.evidence_projection import evidence_path, observed_value
+from faultbook.api.evidence_projection import evidence_path, longest_shown, observed_value
 from faultbook.api.models import (
     DevelopmentItem,
     EvidenceFact,
@@ -18,6 +18,8 @@ from faultbook.ingest.ui_evidence import (
     item_key,
     visible_item,
 )
+
+_MAX_TEXT = 2 * 1024**2
 
 
 def list_items(project: Project) -> Items:
@@ -103,10 +105,15 @@ def _ordered_evidence(item: Item) -> list[EvidenceFact]:
             parts[path] = choice
     # Array indices are decimal, so sort by digit count before comparing text.
     ordered = sorted(parts, key=lambda p: (p.rpartition("/")[0], len(p), p))
+    entries = [(path, part) for path in ordered if (part := parts[path]) is not None]
+    values = [observed_value(part.field, part.value, limit=_MAX_TEXT) for _, part in entries]
+    sizes = [len(value.text) for value in values]
+    if sum(sizes) > _MAX_TEXT:
+        limit = longest_shown(sizes, _MAX_TEXT)
+        values = [observed_value(part.field, part.value, limit=limit) for _, part in entries]
     return [
-        EvidenceFact(label=f"Evidence {path}", value=observed_value(part.field, part.value))
-        for path in ordered
-        if (part := parts[path]) is not None
+        EvidenceFact(label=f"Evidence {path}", value=value)
+        for (path, _), value in zip(entries, values, strict=True)
     ]
 
 
