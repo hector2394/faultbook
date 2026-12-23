@@ -98,9 +98,19 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
     }
   }
   const warning = error && (
-    <p role="alert" className="text-danger">
-      {error}
-    </p>
+    <div role="alert" className="text-danger">
+      <p>{error}</p>
+      {stopped && (
+        <Button
+          onClick={() => {
+            setStopped(false)
+            setError('')
+          }}
+        >
+          Retry loading blind tests
+        </Button>
+      )}
+    </div>
   )
   if (!data) return warning || <p role="status">Opening blind tests…</p>
   const { judge, locked, tests, input } = data

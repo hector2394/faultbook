@@ -37,7 +37,7 @@ function renderForm(leftOut: { seen: number; held: number; unusable: number }) {
 it('rules out a random draw when an input cannot be tested', () => {
   const html = renderForm({ seen: 0, held: 0, unusable: 1 })
   expect(html).toMatch(/type="checkbox" disabled=""/)
-  expect(html).toContain('Left out: 1 with conflicting evidence or no input ID.')
+  expect(html).toContain('Left out: 1 with conflicting evidence or no input ID or full input.')
 })
 
 it('gives each reason for leaving inputs out without ruling out a random draw', () => {

@@ -146,7 +146,9 @@ test('a refused label shows what is saved and explains what a new test leaves ou
   )
   await expect(page.getByRole('heading', { name: 'No unseen reserved inputs' })).toBeVisible()
   await expect(page.getByText('1 already seen or used')).toBeVisible()
-  await expect(page.getByText('2 with conflicting evidence or no input ID')).toBeVisible()
+  await expect(
+    page.getByText('2 with conflicting evidence or no input ID or full input'),
+  ).toBeVisible()
 })
 
 test('a refused start asks again about inputs the page had not shown', async ({
@@ -180,4 +182,48 @@ test('a refused start asks again about inputs the page had not shown', async ({
   await expect(page.getByRole('heading', { name: /on 2 reserved inputs/ })).toBeVisible()
   await expect(population).toHaveValue('Synthetic readings')
   for (const promise of promises) await expect(promise).not.toBeChecked()
+})
+
+test('a failed status check can be retried without a reload', async ({ workspace: { page } }) => {
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await freezeJudge(page)
+  await page.getByRole('link', { name: 'Items', exact: true }).click()
+  await uploadEvidence(
+    page,
+    'reserved.jsonl',
+    { input: 'Reserved', run: 'reserved', result: '8' },
+    'Reserved test',
+  )
+  await openBlindTests(page)
+  await page.getByLabel('Which inputs should the result describe?').fill('Synthetic readings')
+  await page.getByLabel('How were these inputs chosen?').fill('Drawn from a synthetic list')
+  await page.getByLabel('Highest acceptable miss rate (%)').fill('20')
+  await page.getByLabel('Highest acceptable false alarm rate (%)').fill('10')
+  await page.getByLabel('The judge may read these JSONL fields').check()
+  await page.getByLabel('I will label every input').check()
+  await page.getByRole('button', { name: 'Start blind test' }).click()
+  const open = page.getByRole('button', { name: 'Open input 1' })
+  await expect(open).toBeVisible()
+
+  let checks = 0
+  await page.route('**/api/blind-tests', async (route) => {
+    checks += 1
+    if (checks === 2) return route.abort()
+    if (checks > 2) return route.continue()
+    const response = await route.fetch({ maxRedirects: 0 })
+    const state = await response.json()
+    return route.fulfill({
+      response,
+      json: { ...state, tests: [{ ...state.tests[0], status: 'reading', read: 0 }] },
+    })
+  })
+  await page.reload()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByText('0 of 1 inputs read by the judge')).toBeVisible()
+  await page.getByRole('button', { name: 'Retry loading blind tests' }).click()
+  await expect(open).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
