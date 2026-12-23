@@ -15,7 +15,7 @@ Open **Review**, then **Blind tests**.
 
 1. Say which inputs the result should describe and how you chose them. Confirm a random draw only if you made one. Inputs imported as challenge cases rule it out. So does a reserved input that cannot be tested, because its evidence conflicts or it has neither an input ID nor a full input. The page counts those, and they affect only the next test you finish. If you import the missing details later, the input can be tested.
 2. Set the highest miss rate and false alarm rate you would accept. A miss is a failure the judge passed. A false alarm is a pass it flagged.
-3. Choose **Start blind test**. This saves the plan, then the judge reads every input before you see any of them. Its results stay hidden. If the server restarts while the judge is reading, choose **Continue reading**.
+3. Choose **Start blind test**. This saves the plan, then the judge reads every input before you see any of them. Its results stay hidden. If the server restarts while the judge is reading, choose **Continue reading**. With a [paid judge](paid-judge.md), the button is **See the cost** and nothing is sent until you approve it.
 4. Label each input **Present**, **Absent** or **Defer**, then choose **Save final label**. You cannot change a label, skip an input or go back. You can stop and continue later.
 
 The report appears after the last label. It shows totals only and never says which inputs the judge got wrong. Those inputs are then used up, because a judge tuned on them would no longer be tested on anything new.

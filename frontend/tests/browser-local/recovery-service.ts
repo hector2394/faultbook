@@ -86,7 +86,7 @@ async function startService(home: string, port: number, origin: string) {
       '--locked',
       'python',
       '-m',
-      'faultbook.api',
+      'tests.judges.serve_with_stub',
       '--home',
       home,
       '--project',

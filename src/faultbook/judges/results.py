@@ -66,9 +66,9 @@ def history(
     mode_snapshots = blind_snapshots(db, mode=mode)
     runs: list[Run] = []
     found = False
-    for run, candidate, status in db.execute(
+    for run, candidate, status, problem in db.execute(
         """
-        SELECT j.id,j.candidate,j.status FROM judge_runs j
+        SELECT j.id,j.candidate,j.status,j.problem FROM judge_runs j
         JOIN judge_revisions c ON j.candidate=c.id WHERE c.mode=? ORDER BY j.id DESC
     """,
         (mode,),
@@ -140,6 +140,7 @@ def history(
                 id=run,
                 candidate=candidate,
                 status=status,
+                problem=problem,
                 total=len(rows),
                 completed=sum(row[2] is not None for row in rows),
                 predictions=predictions,

@@ -1,7 +1,7 @@
 import os
 import sqlite3
 import stat
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
 from importlib.resources import files
@@ -37,7 +37,9 @@ MIGRATIONS = (
     "022_judges.sql",
     "023_item_reads.sql",
     "024_blind_tests.sql",
+    "025_judge_problems.sql",
 )
+_WRITE_ATTEMPTS = 3
 
 
 class ProjectChanged(RuntimeError):
@@ -140,6 +142,17 @@ def transaction(database: Path, *, timeout: float = 5.0) -> Generator[sqlite3.Co
         db.execute("BEGIN IMMEDIATE")
         yield db
         db.execute("COMMIT")
+
+
+def retry_write(write: Callable[[], None]) -> None:
+    """Repeat a write that must not be lost while another process holds the database."""
+    for attempt in range(_WRITE_ATTEMPTS):
+        try:
+            return write()
+        except sqlite3.OperationalError:
+            if attempt == _WRITE_ATTEMPTS - 1:
+                raise
+            sleep(0.05 * (attempt + 1))
 
 
 @contextmanager

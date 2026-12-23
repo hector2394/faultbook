@@ -3,15 +3,26 @@ from typing import Annotated, Literal, Self, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from faultbook.ingest.records import Json
 from faultbook.review.models import Text
 
-type EvidenceField = Literal["input", "answer", "tool_errors"]
-type Evidence = dict[EvidenceField, str | int]
+type EvidenceField = Literal["input", "answer", "tool_errors", "tool_results"]
+type ModelName = Literal["gpt-5.4-mini-2026-03-17", "gpt-5.4-2026-03-05"]
 _PLACEHOLDER = re.compile(r"{(input|answer|tool_errors)}")
 
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class ToolResult(Strict):
+    tool: str | None
+    arguments: Json
+    result: Json
+    failed: bool
+
+
+type Evidence = dict[EvidenceField, str | int | list[ToolResult]]
 
 
 class Contains(Strict):
@@ -30,12 +41,17 @@ class ToolErrors(Strict):
     allowed: int = Field(ge=0, le=31)
 
 
-Rule = Annotated[Contains | Length | ToolErrors, Field(discriminator="check")]
+class AskModel(Strict):
+    check: Literal["model"]
+    model: ModelName
+
+
+Rule = Annotated[Contains | Length | ToolErrors | AskModel, Field(discriminator="check")]
 
 
 class Settings(Strict):
     instructions: Text
-    fields: list[EvidenceField] = Field(min_length=1, max_length=3)
+    fields: list[EvidenceField] = Field(min_length=1, max_length=4)
     rule: Rule
 
     @model_validator(mode="after")
@@ -48,12 +64,15 @@ class Settings(Strict):
                 raise ValueError("Select tool errors only")
         elif "tool_errors" in fields:
             raise ValueError("Choose text fields")
+        elif "tool_results" in fields and not isinstance(self.rule, AskModel):
+            raise ValueError("Only a model can read tool results")
         placeholders = _PLACEHOLDER.findall(self.instructions)
         remainder = _PLACEHOLDER.sub("", self.instructions)
         if (
             "{" in remainder
             or "}" in remainder
             or len(placeholders) != len(set(placeholders))
+            or (placeholders and isinstance(self.rule, AskModel))
             or not fields.issuperset(placeholders)
         ):
             raise ValueError("Use placeholders for selected fields only")
@@ -96,8 +115,10 @@ def render(settings: Settings, evidence: Evidence) -> str:
 def evaluate(payload: Payload) -> Result:
     rule = payload.rule
     evidence = payload.evidence
+    if isinstance(rule, AskModel):
+        raise TypeError("A model judge needs an approved request")
     if isinstance(rule, ToolErrors):
-        count = int(evidence["tool_errors"])
+        count = cast(int, evidence["tool_errors"])
         failed = count > rule.allowed
         reason = f"{count} recorded tool errors, {rule.allowed} allowed."
     elif isinstance(rule, Length):

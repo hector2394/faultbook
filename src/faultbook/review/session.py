@@ -29,6 +29,35 @@ class ReviewError(ValueError):
     pass
 
 
+def _define(modes: list[Mode], key: int, action: Define) -> None:
+    previous = next((m for m in reversed(modes) if m.id == action.mode), None)
+    revision = 1
+    if previous:
+        changed = previous.model_dump(
+            exclude={"id", "revision", "name", "reason"}
+        ) != action.fields.model_dump(exclude={"name"})
+        revision = previous.revision + int(changed)
+    modes.append(
+        Mode(
+            id=action.mode or key,
+            revision=revision,
+            reason=action.reason.strip(),
+            **action.fields.model_dump(),
+        )
+    )
+
+
+def read_modes(db: sqlite3.Connection) -> dict[int, Mode]:
+    """Return the current failure modes without reading any label."""
+    modes: list[Mode] = []
+    for key, raw in db.execute(
+        """SELECT id,action_json FROM review_events
+           WHERE json_extract(action_json,'$.kind')='define' ORDER BY id"""
+    ):
+        _define(modes, key, Define.model_validate_json(raw))
+    return {mode.id: mode for mode in modes}
+
+
 def _review(db: sqlite3.Connection, command: Command | None) -> ReviewState:
     if isinstance(command, Open):
         enqueue(db)
@@ -54,21 +83,7 @@ def _review(db: sqlite3.Connection, command: Command | None) -> ReviewState:
     def apply(key: int, reviewer: str, action: Change) -> None:
         state.version = key
         if isinstance(action, Define):
-            previous = next((m for m in reversed(state.modes) if m.id == action.mode), None)
-            revision = 1
-            if previous:
-                changed = previous.model_dump(
-                    exclude={"id", "revision", "name", "reason"}
-                ) != action.fields.model_dump(exclude={"name"})
-                revision = previous.revision + int(changed)
-            state.modes.append(
-                Mode(
-                    id=action.mode or key,
-                    revision=revision,
-                    reason=action.reason.strip(),
-                    **action.fields.model_dump(),
-                )
-            )
+            _define(state.modes, key, action)
         elif isinstance(action, Decide) and action.execution in evidence:
             labels[key] = Label(
                 **action.model_dump(exclude={"reason"}),

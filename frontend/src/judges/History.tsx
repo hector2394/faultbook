@@ -73,12 +73,24 @@ export function History({
       {data.runs.length > 0 && <h2>Development results</h2>}
       {data.runs.map((run) => {
         const visible = run.predictions.filter((p) => p.result)
+        const judge = data.candidates.find((candidate) => candidate.id === run.candidate)
+        // Only the latest judge can be run again.
+        const continues =
+          judge?.snapshot.settings.rule.check === 'model' &&
+          !judge.stale &&
+          judge === data.candidates.at(-1)
         const count = (status: string) => visible.filter((p) => p.result?.status === status).length
         return (
           <article className="space-y-3 rounded-lg border p-4" key={run.id}>
             <h3 className="font-medium">
               Run {run.id} · Judge #{run.candidate} · {run.status} · {run.completed}/{run.total}
             </h3>
+            {run.problem && (
+              <p className="text-warning">
+                {run.problem} Finished results are saved.
+                {continues && ' See the cost again to continue with the rest.'}
+              </p>
+            )}
             <p className="text-sm text-secondary">
               Revealed · {count('Pass')} passed · {count('Fail')} failed ·{' '}
               {count('Missing evidence')} missing · {count('Check error')} errors

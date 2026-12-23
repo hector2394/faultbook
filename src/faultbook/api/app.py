@@ -44,6 +44,10 @@ from faultbook.judges.blind.models import BlindCommand, BlindTests
 from faultbook.judges.blind.session import blind_tests
 from faultbook.judges.jobs import interrupt_pending
 from faultbook.judges.models import JudgeCommand, JudgeState
+from faultbook.judges.paid.budget import Budget
+from faultbook.judges.paid.judge import PaidJudge
+from faultbook.judges.paid.models import BudgetCommand, BudgetState
+from faultbook.judges.paid.openai import OpenAI
 from faultbook.judges.session import judge
 from faultbook.review.models import Command, ReviewState
 from faultbook.review.session import ReviewError, review
@@ -55,18 +59,25 @@ _API_ERRORS: dict[int | str, dict[str, type[ProblemResponse]]] = {
 
 
 def create_app(
-    project: Project, *, origin: str, access_token: str, frontend: Path | None = None
+    project: Project,
+    *,
+    origin: str,
+    access_token: str,
+    frontend: Path | None = None,
+    openai: OpenAI | None = None,
 ) -> FastAPI:
     if not access_token:
         raise ValueError("A local access capability is required")
     expected_host = urlsplit(origin).netloc
     expected_access = access_token.encode("utf-8")
     scope = project.ui_scope()
+    paid = PaidJudge(openai, Budget(project.directory.parent / "budget.sqlite3", scope))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         with stage_jobs(project) as jobs:
             interrupt_pending(project.ui_database)
+            paid.release_unsent()
             app.state.jobs = jobs
             yield
 
@@ -97,7 +108,7 @@ def create_app(
     app.add_exception_handler(SamplingSelectionConflict, _sampling_selection_conflict)
     app.add_exception_handler(UnknownJob, _unknown_job)
     app.add_exception_handler(RequestValidationError, _invalid_request)
-    app.include_router(_routes(project, scope))
+    app.include_router(_routes(project, scope, paid))
     if frontend is not None:
         mount_frontend(app, frontend, scope, mode="local")
     return app
@@ -112,7 +123,7 @@ def _is_local(request: Request, origin: str) -> bool:
     )
 
 
-def _routes(project: Project, scope: str) -> APIRouter:
+def _routes(project: Project, scope: str, paid: PaidJudge) -> APIRouter:
     router = APIRouter(
         prefix="/api", responses={key: dict(value) for key, value in _API_ERRORS.items()}
     )
@@ -122,14 +133,21 @@ def _routes(project: Project, scope: str) -> APIRouter:
     @router.post("/judges", max_body_size=_MAX_SETTINGS_BYTES)
     def update_judge(action: JudgeCommand, tasks: BackgroundTasks) -> JudgeState:
         try:
-            return judge(project.ui_database, action, tasks)
+            return judge(project.ui_database, action, tasks, paid)
         except ReviewError as error:
             raise HTTPException(409, str(error)) from None
 
     @router.post("/blind-tests", max_body_size=_MAX_SETTINGS_BYTES)
     def update_blind_test(action: BlindCommand, tasks: BackgroundTasks) -> BlindTests:
         try:
-            return blind_tests(project.ui_database, action, tasks)
+            return blind_tests(project.ui_database, action, tasks, paid)
+        except ReviewError as error:
+            raise HTTPException(409, str(error)) from None
+
+    @router.post("/budget", max_body_size=_MAX_SETTINGS_BYTES)
+    def update_budget(action: BudgetCommand) -> BudgetState:
+        try:
+            return paid.update_budget(action)
         except ReviewError as error:
             raise HTTPException(409, str(error)) from None
 

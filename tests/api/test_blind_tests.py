@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from faultbook.ingest import project as ingest_project
 from faultbook.ingest.project import Project
 from faultbook.ingest.records import Json
-from faultbook.judges.blind import predictions
+from faultbook.judges.blind import session
 from faultbook.judges.checks import Payload, Result
 from faultbook.judges.jobs import run_check
 from tests.api.test_ingest import MAPPING, ROW, client, put
@@ -425,7 +425,7 @@ def test_an_interrupted_judge_resumes_before_any_input_opens(
         setup(ui, ROW)
         freeze(ui)
         lock(ui, meter(1), meter(2), meter(3))
-        monkeypatch.setattr(predictions, "run_check", fail_second)
+        monkeypatch.setattr(session, "run_check", fail_second)
         assert send(ui, **start(ui))["tests"][0]["status"] == "reading"
         (stopped,) = send(ui, kind="list")["tests"]
         assert (stopped["status"], stopped["read"], stopped["total"]) == ("interrupted", 1, 3)

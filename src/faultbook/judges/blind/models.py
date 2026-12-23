@@ -6,6 +6,7 @@ from faultbook.api.models import DevelopmentItem
 from faultbook.judges.blind.report import BlindPlan, BlindReport
 from faultbook.judges.checks import Snapshot, Strict
 from faultbook.judges.models import SourceField
+from faultbook.judges.paid.models import Quote
 
 
 class _Select(Strict):
@@ -16,6 +17,14 @@ class ListTests(_Select):
     kind: Literal["list"]
 
 
+class QuoteTest(_Select):
+    """Price a new test on the inputs shown, or the unread inputs of a stopped one."""
+
+    kind: Literal["quote"]
+    test: int | None = None
+    digest: str | None = None
+
+
 class StartTest(_Select):
     kind: Literal["start"]
     candidate: int
@@ -23,11 +32,13 @@ class StartTest(_Select):
     approvals: list[str]
     digest: str
     confirmed: Literal[True]
+    approval: str | None = None
 
 
 class ResumeTest(_Select):
     kind: Literal["resume"]
     test: int
+    approval: str | None = None
 
 
 class OpenInput(_Select):
@@ -44,7 +55,8 @@ class LabelInput(_Select):
 
 
 type BlindCommand = Annotated[
-    ListTests | StartTest | ResumeTest | OpenInput | LabelInput, Field(discriminator="kind")
+    ListTests | QuoteTest | StartTest | ResumeTest | OpenInput | LabelInput,
+    Field(discriminator="kind"),
 ]
 
 
@@ -76,6 +88,7 @@ class BlindTest(Strict):
     left_out: LeftOut
     stale: bool
     status: Literal["reading", "interrupted", "ready"]
+    problem: str | None
     total: int
     read: int
     completed: int
@@ -93,3 +106,4 @@ class BlindTests(Strict):
     locked: LockedInputs | None
     tests: list[BlindTest]
     input: BlindInput | None
+    quote: Quote | None

@@ -21,7 +21,7 @@ const service = spawn(
     '--locked',
     'python',
     '-m',
-    'faultbook.api',
+    'tests.judges.serve_with_stub',
     '--home',
     home,
     '--project',

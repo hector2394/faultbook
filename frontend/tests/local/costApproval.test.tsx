@@ -1,0 +1,42 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it } from 'vitest'
+import { CostApproval } from '@/judges/paid/CostApproval'
+
+type Props = Parameters<typeof CostApproval>[0]
+
+function show(requests: number, skipped: number) {
+  const quote: Props['quote'] = {
+    model: 'gpt-5.4-mini-2026-03-17',
+    destination: 'api.openai.com',
+    fields: ['answer'],
+    requests,
+    skipped,
+    likely: requests * 100,
+    maximum: requests * 1000,
+    token: 'synthetic',
+  }
+  return renderToStaticMarkup(
+    <CostApproval
+      api={{} as Props['api']}
+      quote={quote}
+      busy={false}
+      approve={() => {}}
+      cancel={() => {}}
+    />,
+  )
+}
+
+it('names everything a request carries', () => {
+  const html = show(2, 0)
+  for (const part of ['actual answer', 'definition', 'decision rule', 'examples', 'instructions'])
+    expect(html).toContain(part)
+})
+
+it('records missing evidence without asking for a key or a budget', () => {
+  const html = show(0, 3)
+  expect(html).toContain('3 traces lack the selected evidence')
+  expect(html).toContain('Record the results')
+  expect(html).not.toContain('disabled=""')
+  expect(html).not.toContain('budget')
+  expect(html).not.toContain('api.openai.com')
+})

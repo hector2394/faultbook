@@ -1,7 +1,7 @@
 from faultbook.judges.blind.models import BlindTest, FrozenJudge, LeftOut
 from faultbook.judges.blind.report import BlindPlan, summarize
 from faultbook.judges.checks import Contains, Settings
-from faultbook.judges.session import current_snapshot
+from faultbook.judges.criteria import current_snapshot
 from faultbook.review.models import Mode
 from faultbook.stats.scoring import Label, Observation
 
@@ -50,6 +50,7 @@ def build_demo_report() -> BlindTest:
         left_out=LeftOut(seen=0, held=0, unusable=0),
         stale=False,
         status="ready",
+        problem=None,
         total=len(rows),
         read=len(rows),
         completed=len(rows),
