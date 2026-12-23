@@ -137,3 +137,44 @@ test('a refused price disappears and the page shows what changed', async ({
   await approve(page, '2 paid requests')
   await expect(page.getByRole('button', { name: 'Open input 1' })).toBeVisible()
 })
+
+test('a price disappears with the choices it was based on', async ({
+  workspace: { page, openTab },
+}) => {
+  const cost = page.getByRole('region', { name: 'Approve the cost' })
+  const seeCost = page.getByRole('button', { name: 'See the cost for 1 development trace' })
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await freezePaidJudge(page)
+  await seeCost.click()
+  await expect(cost).toContainText('Set a monthly budget to continue')
+
+  const other = await openTab()
+  await other.getByRole('link', { name: 'Review', exact: true }).click()
+  await other.getByRole('button', { name: 'Judges', exact: true }).click()
+  await other.getByRole('button', { name: 'See the cost for 1 development trace' }).click()
+  await other.getByLabel('Monthly limit (USD)').fill('5')
+  await other.getByLabel('Already spent outside faultbook this month (USD)').fill('0')
+  await other.getByRole('button', { name: 'Save budget' }).click()
+  await expect(other.getByText('$5.00 left')).toBeVisible()
+  await seeCost.click()
+  await expect(cost).toContainText('$5.00 left')
+
+  await page.getByLabel('Approve selected JSONL fields').uncheck()
+  await expect(cost).toHaveCount(0)
+  await page.getByRole('button', { name: 'Discard' }).click()
+  await page.getByLabel('Reason for this revision').fill('Another reason')
+  await expect(cost).toHaveCount(0)
+  await page.getByRole('button', { name: 'Discard' }).click()
+
+  await seeCost.click()
+  await expect(cost).toBeVisible()
+  await page.route('**/api/judges', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'project_busy' } }),
+  )
+  await seeCost.click()
+  await expect(page.getByRole('alert')).toContainText('Another save is still running')
+  await expect(cost).toHaveCount(0)
+})

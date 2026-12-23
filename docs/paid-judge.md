@@ -27,10 +27,12 @@ The request holds the failure mode, its decision rule, your two approved example
 ## Approve the cost
 
 1. Save the draft and freeze it, then choose **See the cost**.
-2. Set your monthly limit and what you have already spent elsewhere this month. Every project in the same faultbook folder shares this budget.
+2. Set your monthly limit and what you have already spent elsewhere this month. Every project in the same faultbook folder shares this budget. If faultbook closes during a paid run, the money for its unsent requests stays on hold until you open that project again.
 3. Check the destination, the evidence and the maximum, then choose **Approve and send**.
 
 An approval covers those exact requests once. If the evidence or the judge changes, a new month begins or another paid run starts first, faultbook asks again.
+
+If every trace lacks the selected evidence, nothing is sent. You can record those results without a key or a budget.
 
 The maximum counts one token for every byte sent and the longest possible answer, so the real cost is usually much lower. Prices are the [published list prices](https://developers.openai.com/api/docs/pricing) and may change. Regional processing, taxes and discounts are not included.
 

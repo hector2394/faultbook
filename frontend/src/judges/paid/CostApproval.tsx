@@ -41,9 +41,12 @@ export function CostApproval({ api, quote, busy, approve, cancel }: Props) {
   }
   useEffect(() => {
     void update(api.updateBudget({ kind: 'read' }))
-  }, [api])
+    // A new price can follow a budget change made in another tab.
+  }, [api, quote])
   // The panel opens below the button that asked for it, often off screen.
   useEffect(() => panel.current?.focus(), [])
+  const free = quote.requests === 0
+  const lack = quote.skipped === 1 ? 'trace lacks' : 'traces lack'
   const missing = !budget
     ? 'Reading the budget…'
     : !budget.has_key
@@ -51,7 +54,10 @@ export function CostApproval({ api, quote, busy, approve, cancel }: Props) {
       : budget.remaining === null
         ? 'Set a monthly budget to continue.'
         : budget.remaining < quote.maximum
-          ? 'This could cost more than what is left this month.'
+          ? 'This could cost more than what is left this month.' +
+            (budget.held
+              ? ` ${dollars(budget.held)} is on hold for another paid run. If faultbook closed during that run, open its project again to free the money.`
+              : '')
           : undefined
   return (
     <section
@@ -64,45 +70,54 @@ export function CostApproval({ api, quote, busy, approve, cancel }: Props) {
         {quote.requests} paid {quote.requests === 1 ? 'request' : 'requests'} · at most{' '}
         {dollars(quote.maximum)}
       </h2>
-      <p>
-        Probably about {dollars(quote.likely)}. Nothing has been sent yet. The maximum assumes one
-        token per byte and the longest possible answer.
-      </p>
-      <p>
-        faultbook will send the {quote.fields.map((field) => fieldNames[field]).join(' and the ')}{' '}
-        of each trace to {quote.destination}, with your rule and instructions, for {quote.model} to
-        judge. It asks OpenAI not to store them, but OpenAI may keep abuse monitoring logs for up to
-        30 days.
-      </p>
-      {quote.skipped > 0 && (
-        <p className="text-secondary">
-          {quote.skipped} more {quote.skipped === 1 ? 'trace lacks' : 'traces lack'} the selected
-          evidence and cost nothing.
-        </p>
-      )}
-      {budget && (
-        <BudgetForm
-          key={`${budget.month} ${budget.limit} ${budget.elsewhere}`}
-          budget={budget}
-          busy={busy || saving}
-          save={(limit, elsewhere) => {
-            setSaving(true)
-            void update(
-              api.updateBudget({ kind: 'set', month: budget.month, limit, elsewhere }),
-            ).finally(() => setSaving(false))
-          }}
-        />
-      )}
-      {error ? (
-        <p role="alert" className="text-danger">
-          {error}
+      {free ? (
+        <p>
+          {quote.skipped} {lack} the selected evidence, so nothing will be sent.
         </p>
       ) : (
-        missing && <p role="status">{missing}</p>
+        <>
+          <p>
+            Probably about {dollars(quote.likely)}. Nothing has been sent yet. The maximum assumes
+            one token per byte and the longest possible answer.
+          </p>
+          <p>
+            faultbook will send the{' '}
+            {quote.fields.map((field) => fieldNames[field]).join(' and the ')} of each trace to{' '}
+            {quote.destination} for {quote.model} to judge. Each request also carries the failure
+            mode&apos;s definition, decision rule and two approved examples, and your instructions.
+            It asks OpenAI not to store them, but OpenAI may keep abuse monitoring logs for up to 30
+            days.
+          </p>
+          {quote.skipped > 0 && (
+            <p className="text-secondary">
+              {quote.skipped} more {lack} the selected evidence and cost nothing.
+            </p>
+          )}
+          {budget && (
+            <BudgetForm
+              key={`${budget.month} ${budget.limit} ${budget.elsewhere}`}
+              budget={budget}
+              busy={busy || saving}
+              save={(limit, elsewhere) => {
+                setSaving(true)
+                void update(
+                  api.updateBudget({ kind: 'set', month: budget.month, limit, elsewhere }),
+                ).finally(() => setSaving(false))
+              }}
+            />
+          )}
+          {error ? (
+            <p role="alert" className="text-danger">
+              {error}
+            </p>
+          ) : (
+            missing && <p role="status">{missing}</p>
+          )}
+        </>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || saving || !!missing || !!error} onClick={approve}>
-          Approve and send
+        <Button disabled={busy || saving || (!free && !!(missing || error))} onClick={approve}>
+          {free ? 'Record the results' : 'Approve and send'}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={cancel}>
           Cancel

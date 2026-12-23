@@ -131,7 +131,8 @@ function Editor({
       setData(next)
     } catch (error) {
       // The price may be the reason for the refusal, so it has to be asked for again.
-      if (action.kind === 'run') setData((now) => now && { ...now, quote: null })
+      if (action.kind === 'run' || action.kind === 'quote')
+        setData((now) => now && { ...now, quote: null })
       if (action.kind === 'run' && !(error instanceof LocalApiError)) {
         setRunUnknown(true)
         setError('Run status unknown. Refresh to see whether the run started.')
@@ -181,7 +182,6 @@ function Editor({
               change={(next) => {
                 if (next.fields !== settings.fields) setApproved([])
                 setDraft(next)
-                setData({ ...data, quote: null })
                 setDirty(true)
                 setPreview('')
                 setError('')
@@ -261,7 +261,7 @@ function Editor({
           </fieldset>
           {warning}
         </div>
-        {latest && data.quote && (
+        {latest && !dirty && data.quote && (
           <CostApproval
             key={data.quote.token}
             api={api}
