@@ -1,6 +1,7 @@
 import type { components } from '@/local/openapi'
 import type { ErrorRate } from '@/model'
 import { Validation } from '@/reports/Validation'
+import { describeLeftOut } from './leftOut'
 
 type Types = components['schemas']
 type Test = Types['BlindTest'] & { report: Types['BlindReport'] }
@@ -55,7 +56,7 @@ export function BlindReport({ test }: { test: Test }) {
             ...errorRate('Misses', report.misses, plan.miss_limit),
             ...errorRate('False alarms', report.false_alarms, plan.false_alarm_limit),
           ],
-          exclusions: `Unusable reserved inputs left out before the test: ${test.excluded}.`,
+          exclusions: describeLeftOut(test.left_out) || 'No reserved input was left out.',
         }}
       />
       <ul className="list-disc space-y-1 pl-5">

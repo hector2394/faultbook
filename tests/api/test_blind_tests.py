@@ -107,7 +107,8 @@ def test_results_stay_hidden_until_the_last_label_then_only_totals_appear(tmp_pa
             meter(4, "9 metres", input="Private question 3"),
         )
         listed = send(ui, kind="list")
-        assert listed["locked"]["available"] == 3 and listed["locked"]["excluded"] == 0
+        assert listed["locked"]["available"] == 3
+        assert listed["locked"]["left_out"] == {"seen": 0, "held": 0, "unusable": 0}
         assert "Private" not in json.dumps(listed)
         started = send(ui, **start(ui))
         assert started["tests"][0]["total"] == 3 and "Private" not in json.dumps(started)
@@ -199,7 +200,8 @@ def test_a_changed_rule_ends_the_test_and_frees_only_unseen_inputs(tmp_path: Pat
         ui.post(URL, json=changed).raise_for_status()
         state = send(ui, kind="list")
         assert state["tests"][0]["stale"] and state["judge"] is None
-        assert state["locked"]["available"] == 2 and state["locked"]["excluded"] == 1
+        assert state["locked"]["available"] == 2
+        assert state["locked"]["left_out"] == {"seen": 1, "held": 0, "unusable": 0}
         assert "has ended" in refuse(ui, kind="label", test=1, position=1, decision="Absent")
 
 
@@ -212,7 +214,55 @@ def test_seen_conflicting_and_audit_inputs_are_left_out(tmp_path: Path) -> None:
         lock(ui, meter(2, "Another answer"))
         lock(ui, meter(12, input="Private question 3"), split="audit", source="audit")
         locked = send(ui, kind="list")["locked"]
-        assert (locked["available"], locked["excluded"]) == (0, 2)
+        assert locked["available"] == 0
+        assert locked["left_out"] == {"seen": 1, "held": 0, "unusable": 1}
+
+
+def test_an_input_that_cannot_be_tested_rules_out_a_random_draw_once(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        setup(ui, ROW)
+        freeze(ui)
+        lock(ui, meter(1), meter(2))
+        lock(ui, meter(2, "Another answer"))
+        assert "not a random sample" in refuse(ui, **start(ui))
+        send(ui, **start(ui, plan={**PLAN, "selection": "batch"}))
+        (test,) = label(ui, 1, lambda _: "Absent")["tests"]
+        assert test["left_out"] == {"seen": 0, "held": 0, "unusable": 1}
+        assert test["report"]["false_alarms"]["interval"] is None
+        lock(ui, meter(3))
+        assert send(ui, kind="list")["locked"]["left_out"] == {
+            "seen": 2,
+            "held": 0,
+            "unusable": 0,
+        }
+        assert send(ui, **start(ui))["tests"][0]["plan"]["selection"] == "random"
+
+
+def test_an_unfinished_test_does_not_settle_what_it_left_out(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        setup(ui, ROW)
+        freeze(ui)
+        lock(ui, meter(1), meter(2), meter(3))
+        lock(ui, meter(3, "Another answer"))
+        send(ui, **start(ui, plan={**PLAN, "selection": "batch"}))
+        lock(ui, meter(2, "Another answer"))
+        locked = send(ui, kind="list")["locked"]
+        assert locked["available"] == 1
+        assert locked["left_out"] == {"seen": 0, "held": 0, "unusable": 2}
+
+
+def test_inputs_in_another_modes_open_test_are_reported_as_held(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        setup(ui, ROW)
+        freeze(ui)
+        lock(ui, meter(1), meter(2))
+        send(ui, **start(ui))
+        version = ui.post(URL, json=OPEN).json()["version"]
+        second = {**DEFINE, "version": version, "fields": {**FIELDS, "name": "Second"}}
+        ui.post(URL, json=second).raise_for_status()
+        locked = send(ui, kind="list", mode=2)["locked"]
+        assert locked["available"] == 0
+        assert locked["left_out"] == {"seen": 0, "held": 2, "unusable": 0}
 
 
 def test_missing_evidence_and_deferrals_keep_the_full_total(tmp_path: Path) -> None:
@@ -225,7 +275,8 @@ def test_missing_evidence_and_deferrals_keep_the_full_total(tmp_path: Path) -> N
             state = label(ui, position, lambda e: "Defer" if e["execution_id"] == "3" else "Absent")
         report = state["tests"][0]["report"]
         counts = report["counts"]
-        assert (counts["requested"], counts["valid"], counts["errors"]) == (3, 2, 1)
+        assert (counts["requested"], counts["valid"], counts["missing"]) == (3, 2, 1)
+        assert counts["errors"] == 0
         assert counts["deferred"] == 1 and "Incomplete" in report["limitation"]
         assert report["false_alarms"]["interval"] is None and report["human"] is None
 
@@ -278,7 +329,7 @@ def test_evidence_too_large_to_show_can_only_be_deferred(
         decision = {"kind": "label", "test": 1, "position": 1}
         assert "too large" in refuse(ui, **decision, decision="Absent")
         report = send(ui, **decision, decision="Defer")["tests"][0]["report"]
-        assert report["counts"]["errors"] == report["counts"]["deferred"] == 1
+        assert report["counts"]["missing"] == report["counts"]["deferred"] == 1
 
 
 def test_later_evidence_for_a_locked_run_ends_the_test(tmp_path: Path) -> None:

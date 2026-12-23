@@ -91,3 +91,60 @@ test('a frozen judge is scored on reserved inputs only after the last label', as
   await expect(rates).toBeVisible()
   expect(await rates.innerText()).toBe(saved)
 })
+
+test('a refused label shows what is saved and explains what a new test leaves out', async ({
+  workspace: { page, openTab },
+}) => {
+  const reserved = (result: string, i: number) => ({
+    input: `Reserved question ${i}`,
+    run: `reserved-${i}`,
+    result,
+  })
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await freezeJudge(page)
+  await page.getByRole('link', { name: 'Items', exact: true }).click()
+  await uploadEvidence(
+    page,
+    'reserved.jsonl',
+    ['8 metres', '8', '9'].map(reserved),
+    'Reserved test',
+  )
+  await openBlindTests(page)
+
+  const start = page.getByRole('button', { name: 'Start blind test' })
+  const population = page.getByLabel('Which inputs should the result describe?')
+  await population.fill('   ')
+  await page.getByLabel('How were these inputs chosen?').fill('Drawn from a synthetic list')
+  await page.getByLabel('Highest acceptable miss rate (%)').fill('20')
+  await page.getByLabel('Highest acceptable false alarm rate (%)').fill('10')
+  await page.getByLabel('The judge may read these JSONL fields').check()
+  await page.getByLabel('I will label every input').check()
+  await start.click()
+  await expect(population).toBeFocused()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await population.fill('Synthetic readings')
+  await start.click()
+
+  await page.getByRole('button', { name: 'Open input 1' }).click()
+  await page.getByRole('radio', { name: 'Absent' }).check()
+  const other = await openTab()
+  await uploadEvidence(
+    other,
+    'later.jsonl',
+    [0, 1, 2].map((i) => reserved('later', i)),
+    'Reserved test',
+  )
+  await page.getByRole('button', { name: 'Save final label' }).click()
+
+  await expect(page.getByRole('alert')).toContainText('this blind test has ended')
+  await expect(page.getByRole('article')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Blind test 1' })).toContainText(
+    'Ended after 0 of 3 labels',
+  )
+  await expect(page.getByRole('heading', { name: 'No unseen reserved inputs' })).toBeVisible()
+  await expect(page.getByText('1 already seen or used')).toBeVisible()
+  await expect(page.getByText('2 with conflicting evidence or no input ID')).toBeVisible()
+})

@@ -20,6 +20,7 @@ from faultbook.judges.blind.models import (
     BlindTests,
     FrozenJudge,
     LabelInput,
+    LeftOut,
     ListTests,
     OpenInput,
     ResumeTest,
@@ -44,10 +45,10 @@ _HUMAN: dict[str, Literal["fail", "pass", "defer"]] = {
     "Absent": "pass",
     "Defer": "defer",
 }
-_JUDGE: dict[str, Literal["fail", "pass", "error"]] = {
+_JUDGE: dict[str, Literal["fail", "pass", "error"] | None] = {
     "Fail": "fail",
     "Pass": "pass",
-    "Missing evidence": "error",
+    "Missing evidence": None,
     "Check error": "error",
 }
 
@@ -84,8 +85,8 @@ def _follows(snapshot: Snapshot, modes: dict[int, Mode]) -> bool:
 
 def _tests(db: sqlite3.Connection, modes: dict[int, Mode]) -> list[BlindTest]:
     tests: list[BlindTest] = []
-    for key, candidate, raw, plan, excluded, status, report in db.execute(
-        """SELECT t.id,t.candidate,c.snapshot,t.plan,t.excluded,t.status,t.report
+    for key, candidate, raw, plan, left_out, status, report in db.execute(
+        """SELECT t.id,t.candidate,c.snapshot,t.plan,t.left_out,t.status,t.report
            FROM blind_tests t JOIN judge_revisions c ON c.id=t.candidate ORDER BY t.id DESC"""
     ):
         snapshot = Snapshot.model_validate_json(raw)
@@ -95,7 +96,7 @@ def _tests(db: sqlite3.Connection, modes: dict[int, Mode]) -> list[BlindTest]:
                 id=key,
                 judge=FrozenJudge(id=candidate, snapshot=snapshot),
                 plan=BlindPlan.model_validate_json(plan),
-                excluded=excluded,
+                left_out=LeftOut.model_validate_json(left_out),
                 stale=not _follows(snapshot, modes) or not is_current(db, key),
                 status=status,
                 total=len(rows),
@@ -141,16 +142,25 @@ def _start(db: sqlite3.Connection, action: StartTest, mode: Mode, tests: list[Bl
         raise ReviewError("Finish the open blind test for this failure mode first.")
     cohort = find_cohort(db, _held(db, tests))
     if not cohort.runs or cohort.digest != action.digest:
-        raise ReviewError("The reserved inputs changed. Reload before starting.")
+        raise ReviewError("The reserved inputs changed. Check them, then start again.")
     locked = describe(db, cohort)
     fields = judge.snapshot.settings.fields
     if action.approvals != [s.token for s in locked.sources if s.field in fields]:
         raise ReviewError("Approve the reserved JSONL fields for the current mappings.")
     if locked.hand_picked and action.plan.selection == "random":
         raise ReviewError("Hand-picked cases cannot count as a random sample.")
+    if cohort.unusable and action.plan.selection == "random":
+        raise ReviewError("Some reserved inputs cannot be tested, so this is not a random sample.")
     test: int = db.execute(
-        "INSERT INTO blind_tests(candidate,plan,approvals,excluded) VALUES(?,?,?,?) RETURNING id",
-        (judge.id, action.plan.model_dump_json(), json.dumps(action.approvals), cohort.excluded),
+        """INSERT INTO blind_tests(candidate,plan,approvals,left_out,unusable)
+           VALUES(?,?,?,?,?) RETURNING id""",
+        (
+            judge.id,
+            action.plan.model_dump_json(),
+            json.dumps(action.approvals),
+            cohort.left_out.model_dump_json(),
+            json.dumps(cohort.unusable),
+        ),
     ).fetchone()[0]
     runs = list(cohort.runs)
     SystemRandom().shuffle(runs)
@@ -184,7 +194,7 @@ def _current_row(
     if test.status != "ready":
         raise ReviewError("The judge has not read every input yet.")
     if action.position != test.completed + 1:
-        raise ReviewError("Another tab moved this blind test. Reload to continue.")
+        raise ReviewError("Another tab moved this blind test. Continue from the next input.")
     return _rows(db, test.id)[action.position - 1]
 
 

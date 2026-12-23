@@ -7,13 +7,13 @@ from faultbook.api.trace import resolved_trace
 from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.jsonl.mapping import ADAPTER
 from faultbook.ingest.project import read_test_item
-from faultbook.judges.blind.models import LockedInputs
+from faultbook.judges.blind.models import LeftOut, LockedInputs
 from faultbook.judges.evidence import list_fields
 
 # The first imported run stands for its input, so no answer can influence the choice.
 _FIRST_RUNS = """
     SELECT i.id, first.policy, i.revision,
-           NOT first.used AND NOT i.needs_confirmation AND NOT i.conflicting AND EXISTS (
+           first.used, NOT i.needs_confirmation AND NOT i.conflicting AND EXISTS (
                SELECT 1 FROM facts f WHERE f.item_id=i.id AND (
                    f.field IN ('["input_id"]','["input"]')
                    OR f.field GLOB '*"parts","gen_ai.input.messages"]'
@@ -24,6 +24,10 @@ _FIRST_RUNS = """
         FROM items i JOIN input_groups g ON g.id=i.group_id
         WHERE g.split='test' GROUP BY g.policy_id
     ) first JOIN reviewed_items i ON i.id=first.item ORDER BY i.id
+"""
+# An input that cannot be tested weakens the first test that leaves it out, not every later one.
+_SETTLED = """
+    SELECT u.value FROM blind_tests t, json_each(t.unusable) u WHERE t.report IS NOT NULL
 """
 
 
@@ -37,25 +41,35 @@ class LockedRun:
 @dataclass(frozen=True)
 class Cohort:
     runs: tuple[LockedRun, ...]
-    excluded: int
+    seen: int
+    held: int
+    unusable: tuple[int, ...]
 
     @property
     def digest(self) -> str:
         return hashlib.sha256(repr(self.runs).encode()).hexdigest()
 
+    @property
+    def left_out(self) -> LeftOut:
+        return LeftOut(seen=self.seen, held=self.held, unusable=len(self.unusable))
+
 
 def find_cohort(db: sqlite3.Connection, held: Collection[int]) -> Cohort:
-    """List unseen reserved inputs, leaving out those held by an unfinished test."""
+    """List unseen reserved inputs and count why the others are left out."""
+    settled = {policy for (policy,) in db.execute(_SETTLED)}
     runs: list[LockedRun] = []
-    excluded = 0
-    for item, policy, revision, usable in db.execute(_FIRST_RUNS).fetchall():
+    unusable: list[int] = []
+    waiting = seen = 0
+    for item, policy, revision, used, usable in db.execute(_FIRST_RUNS).fetchall():
         if policy in held:
-            continue
-        if usable and _has_one_version(db, item):
+            waiting += 1
+        elif used or policy in settled:
+            seen += 1
+        elif usable and _has_one_version(db, item):
             runs.append(LockedRun(item, policy, revision))
         else:
-            excluded += 1
-    return Cohort(tuple(runs), excluded)
+            unusable.append(policy)
+    return Cohort(tuple(runs), seen, waiting, tuple(unusable))
 
 
 def _has_one_version(db: sqlite3.Connection, key: int) -> bool:
@@ -107,7 +121,7 @@ def describe(db: sqlite3.Connection, cohort: Cohort) -> LockedInputs:
             mappings[source, mapping] = None
     return LockedInputs(
         available=len(cohort.runs),
-        excluded=cohort.excluded,
+        left_out=cohort.left_out,
         hand_picked=hand_picked,
         digest=cohort.digest,
         sources=list_fields(sorted(mappings)),

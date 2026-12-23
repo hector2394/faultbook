@@ -5,6 +5,7 @@ import { modes, type State } from '@/review/local/session'
 import { ModeHeader } from '../ModeHeader'
 import { BlindReport } from './BlindReport'
 import { LabelInput } from './LabelInput'
+import { describeLeftOut } from './leftOut'
 import { StartForm, type BlindCommand } from './StartForm'
 
 type Data = Awaited<ReturnType<LocalApi['updateBlindTest']>>
@@ -25,6 +26,11 @@ function problem(error: unknown) {
     (error instanceof LocalApiError ? error.problem : undefined) ??
     'The blind test could not be updated. Reload to see what was saved.'
   )
+}
+
+// The server refuses an action when the saved test no longer matches this page.
+function isOutdated(error: unknown) {
+  return error instanceof LocalApiError && error.status === 409 && !accessProblem(error)
 }
 
 export function BlindTests(props: Props) {
@@ -48,33 +54,47 @@ export function BlindTests(props: Props) {
 function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number }) {
   const [data, setData] = useState<Data>()
   const [error, setError] = useState('')
+  const [stopped, setStopped] = useState(false)
   const open = data?.tests.find((test) => !test.report && !test.stale)
   const reading = open?.status === 'reading'
   useEffect(() => {
-    if (error || (data && !reading)) return
+    if (stopped || (data && !reading)) return
     let live = true
     const timer = window.setTimeout(
       () =>
         api
           .updateBlindTest({ kind: 'list', mode })
           .then((next) => live && setData(next))
-          .catch((reason: unknown) => live && setError(problem(reason))),
+          .catch((reason: unknown) => {
+            if (!live) return
+            setError(problem(reason))
+            setStopped(true)
+          }),
       reading ? 500 : 0,
     )
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [api, mode, data, reading, error])
+  }, [api, mode, data, reading, stopped])
   async function run(...actions: WithoutMode<BlindCommand>[]) {
     setBusy(true)
     setError('')
+    setStopped(false)
     try {
       for (const action of actions) setData(await api.updateBlindTest({ ...action, mode }))
     } catch (reason) {
       setError(problem(reason))
+      if (isOutdated(reason)) await refresh()
     } finally {
       setBusy(false)
+    }
+  }
+  async function refresh() {
+    try {
+      setData(await api.updateBlindTest({ kind: 'list', mode }))
+    } catch (reason) {
+      setError(problem(reason))
     }
   }
   const warning = error && (
@@ -149,12 +169,7 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
             Import new inputs as <strong>Reserved test</strong>. Each needs an input ID or a full
             input that nobody has reviewed.
           </p>
-          {locked.excluded > 0 && (
-            <p className="text-secondary">
-              {locked.excluded} reserved {locked.excluded === 1 ? 'input is' : 'inputs are'} already
-              seen, conflicting or without an input ID.
-            </p>
-          )}
+          <p className="text-secondary">{describeLeftOut(locked.left_out)}</p>
           <a className="text-link underline" href="#/import">
             Import inputs
           </a>

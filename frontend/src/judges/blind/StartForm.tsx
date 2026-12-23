@@ -3,10 +3,14 @@ import { Button } from '@/components/ui/button'
 import type { LocalApi } from '@/local/api'
 import type { components } from '@/local/openapi'
 import { control } from '@/review/local/fields'
+import { describeLeftOut } from './leftOut'
 
 type Types = components['schemas']
 export type BlindCommand = Parameters<LocalApi['updateBlindTest']>[0]
 type Start = Omit<Extract<BlindCommand, { kind: 'start' }>, 'mode'>
+
+// Spaces alone are no answer, and the server refuses them.
+const text = { required: true, maxLength: 4000, pattern: '.*\\S.*', title: 'Enter some text' }
 
 export function StartForm({
   judge,
@@ -19,7 +23,14 @@ export function StartForm({
   busy: boolean
   start: (action: Start) => void
 }) {
-  const [random, setRandom] = useState(false)
+  const [drawn, setDrawn] = useState(false)
+  const leftOut = describeLeftOut(locked.left_out)
+  const obstacle = locked.hand_picked
+    ? 'Some were imported as challenge cases, so the report covers these inputs only.'
+    : locked.left_out.unusable
+      ? 'Some reserved inputs cannot be tested, so the report covers these inputs only.'
+      : ''
+  const random = drawn && !obstacle
   const { fields } = judge.snapshot.settings
   const sources = locked.sources.filter((source) => fields.includes(source.field))
   function submit(form: FormData) {
@@ -51,32 +62,27 @@ export function StartForm({
           Test judge #{judge.id} on {locked.available} reserved{' '}
           {locked.available === 1 ? 'input' : 'inputs'}
         </h2>
-        {locked.excluded > 0 && (
-          <p className="text-secondary">
-            {locked.excluded} more left out: already seen, conflicting or without an input ID.
-          </p>
-        )}
+        {leftOut && <p className="text-secondary">{leftOut}</p>}
         <label className="block">
           Which inputs should the result describe?
-          <input required maxLength={4000} name="population" className={control} />
+          <input {...text} name="population" className={control} />
         </label>
         <label className="block">
           How were these inputs chosen?
-          <input required maxLength={4000} name="sampling" className={control} />
+          <input {...text} name="sampling" className={control} />
         </label>
         <label className="block">
           <input
             type="checkbox"
             checked={random}
-            disabled={locked.hand_picked}
-            onChange={(event) => setRandom(event.target.checked)}
+            disabled={!!obstacle}
+            onChange={(event) => setDrawn(event.target.checked)}
           />{' '}
           They are a random draw from that population
         </label>
         <p className="text-secondary">
-          {locked.hand_picked
-            ? 'Some were imported as challenge cases, so the report covers these inputs only.'
-            : 'Without a random draw the report shows rates but no intervals or conclusion.'}
+          {obstacle ||
+            'Without a random draw the report shows rates but no intervals or conclusion.'}
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
           {(
@@ -84,9 +90,9 @@ export function StartForm({
               ['misses', 'Highest acceptable miss rate (%)'],
               ['alarms', 'Highest acceptable false alarm rate (%)'],
             ] as const
-          ).map(([name, text]) => (
+          ).map(([name, question]) => (
             <label key={name}>
-              {text}
+              {question}
               <input
                 required
                 type="number"

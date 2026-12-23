@@ -1,4 +1,4 @@
-from faultbook.judges.blind.models import BlindTest, FrozenJudge
+from faultbook.judges.blind.models import BlindTest, FrozenJudge, LeftOut
 from faultbook.judges.blind.report import BlindPlan, summarize
 from faultbook.judges.checks import Contains, Settings
 from faultbook.judges.session import current_snapshot
@@ -47,7 +47,7 @@ def build_demo_report() -> BlindTest:
         id=1,
         judge=FrozenJudge(id=1, snapshot=current_snapshot(_MODE, _SETTINGS, [])),
         plan=_PLAN,
-        excluded=0,
+        left_out=LeftOut(seen=0, held=0, unusable=0),
         stale=False,
         status="ready",
         total=len(rows),

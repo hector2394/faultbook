@@ -53,9 +53,17 @@ class FrozenJudge(Strict):
     snapshot: Snapshot
 
 
+class LeftOut(Strict):
+    """Count reserved inputs a test cannot use: seen before, held by another test, or unusable."""
+
+    seen: int
+    held: int
+    unusable: int
+
+
 class LockedInputs(Strict):
     available: int
-    excluded: int
+    left_out: LeftOut
     hand_picked: bool
     digest: str
     sources: list[SourceField]
@@ -65,7 +73,7 @@ class BlindTest(Strict):
     id: int
     judge: FrozenJudge
     plan: BlindPlan
-    excluded: int
+    left_out: LeftOut
     stale: bool
     status: Literal["reading", "interrupted", "ready"]
     total: int

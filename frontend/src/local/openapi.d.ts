@@ -300,11 +300,10 @@ export interface components {
         BlindTest: {
             /** Completed */
             completed: number;
-            /** Excluded */
-            excluded: number;
             /** Id */
             id: number;
             judge: components["schemas"]["FrozenJudge"];
+            left_out: components["schemas"]["LeftOut"];
             plan: components["schemas"]["BlindPlan"];
             /** Read */
             read: number;
@@ -778,6 +777,18 @@ export interface components {
             /** Test */
             test: number;
         };
+        /**
+         * LeftOut
+         * @description Count reserved inputs a test cannot use: seen before, held by another test, or unusable.
+         */
+        LeftOut: {
+            /** Held */
+            held: number;
+            /** Seen */
+            seen: number;
+            /** Unusable */
+            unusable: number;
+        };
         /** Length */
         Length: {
             /**
@@ -804,10 +815,9 @@ export interface components {
             available: number;
             /** Digest */
             digest: string;
-            /** Excluded */
-            excluded: number;
             /** Hand Picked */
             hand_picked: boolean;
+            left_out: components["schemas"]["LeftOut"];
             /** Sources */
             sources: components["schemas"]["SourceField"][];
         };

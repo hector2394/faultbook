@@ -4,7 +4,8 @@ CREATE TABLE blind_tests (
     candidate INTEGER NOT NULL REFERENCES judge_revisions,
     plan TEXT NOT NULL,
     approvals TEXT NOT NULL,
-    excluded INTEGER NOT NULL,
+    left_out TEXT NOT NULL,
+    unusable TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'reading' CHECK (status IN ('reading','interrupted','ready')),
     report TEXT,
     started TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
