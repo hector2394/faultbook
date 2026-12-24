@@ -83,7 +83,7 @@ export function Sidebar({ sample, route, showKeys, close }: SidebarProps) {
           Shortcuts <kbd className="ml-auto">?</kbd>
         </button>
         <div className="mx-2 flex items-center gap-2 border-t px-1 py-3 text-xs text-secondary">
-          <span className="size-1.5 rounded-full bg-success" /> Local only
+          <span className="size-1.5 rounded-full bg-success" /> Demo · nothing is saved
         </div>
       </div>
     </div>

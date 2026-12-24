@@ -58,7 +58,7 @@ After importing `spans.jsonl` and `logs.jsonl` from `grid`, open `grid/run-002`.
 
 ## Runtime modes
 
-The Vite preview uses the [fixture adapter](src/ingest/fixture.ts). It reads no files and keeps the simulated imports and practice decisions in the current tab.
+The Vite preview uses the [fixture adapter](src/ingest/fixture.ts). It reads no files and keeps the simulated imports and practice decisions in the current tab. The [banner](src/layout/DemoBanner.tsx) says what faultbook is and shows the install command for the version in `pyproject.toml`. The installed app does not show it.
 
 The installed app serves the same build from Python. Run `faultbook ui --project my-project` and open the private access link printed in the terminal to import into your workspace. For a sample with no access to your workspace, run `faultbook ui --read-only`. The demo serves one fictional execution and one fictional judge report. It refuses imports and decisions. Both modes bind to the local computer and need no Node.js at runtime. See the [package quickstart](../README.md) for installation.
 
