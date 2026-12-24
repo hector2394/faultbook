@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from './compone
 import type { IngestAdapter } from './ingest/display'
 import { useItems } from './items/useItems'
 import { Commands, Shortcuts } from './layout/Commands'
+import { DemoBanner } from './layout/DemoBanner'
 import { canUseShortcut } from './layout/keys'
 import { getRoute, href } from './layout/navigation'
 import { WorkspacePage } from './layout/WorkspacePage'
@@ -101,7 +102,7 @@ export function App({ sample, ingest }: { sample: Sample; ingest: IngestAdapter 
           {sidebar}
         </aside>
       )}
-      <div className="min-w-0 flex-1">
+      <div className="demo-column min-w-0 flex-1">
         <header className="flex h-14 items-center justify-between gap-2 border-b px-3 sm:px-6">
           <div className="flex items-center gap-2.5 text-[13px]">
             <Button
@@ -149,6 +150,7 @@ export function App({ sample, ingest }: { sample: Sample; ingest: IngestAdapter 
             <ThemeMenu />
           </div>
         </header>
+        <DemoBanner />
         <main id="content" className="outline-none" ref={main} tabIndex={-1}>
           <WorkspacePage
             route={route}

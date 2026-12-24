@@ -42,11 +42,28 @@
       flex-direction: column;
       height: calc(100dvh - 56px);
     }
+    /* The demo banner changes height, so the frame takes the space left below it. */
+    .demo-column:has(.review-frame) {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+    }
+    .demo-column:has(.review-frame) > main {
+      flex: 1;
+      min-height: 0;
+    }
+    .demo-column .review-frame {
+      height: 100%;
+    }
     .review-grid {
       display: grid;
       flex: 1;
       min-height: 0;
       grid-template-columns: minmax(0, 1fr) max(32%, 348px);
+    }
+    /* Keeps the hidden screen reader labels inside the panes that scroll. */
+    .review-grid > * {
+      position: relative;
     }
     .review-grid > :focus-visible {
       outline-offset: -3px;
