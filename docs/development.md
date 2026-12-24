@@ -26,7 +26,7 @@ The build checks every archive member, including the frontend assets, migrations
 
 [CI](../.github/workflows/ci.yml) runs Python 3.12 and 3.15, the separate ADK suite, and both package installs. The frontend job checks generated API types and builds the app once. Chromium runs the static demo and the local import workflow against that build, with only loopback available. See the [frontend test commands](../frontend/README.md#tests) to run the checks locally.
 
-The `required` job needs first-attempt results from every suite. Missing, skipped, empty or retried runs cannot clear the gate. Use `actionlint .github/workflows/ci.yml` to check workflow syntax locally. The Python suite checks coverage separately for a random sample and a fixed batch with ten failures.
+The `required` job needs first-attempt results from every suite. Missing, skipped, empty or retried runs cannot clear the gate. Use `actionlint` to check workflow syntax locally. The Python suite checks coverage separately for a random sample and a fixed batch with ten failures.
 
 ## ADK example
 
@@ -50,3 +50,11 @@ To test the import flow in a browser with a temporary project, run this from `fr
 npm run build
 PLAYWRIGHT_BROWSERS_PATH=0 npm run test:browser:local
 ```
+
+## Publish the demo
+
+Before the first run, open **Settings**, choose **Pages** and set the source to **GitHub Actions**.
+
+Publish the demo again after each release, so the page shows the new install command. In GitHub, open **Actions**, choose **Publish demo** and select **Run workflow** on `main`.
+
+The [workflow](../.github/workflows/demo.yml) builds the static demo and replaces the [public page](https://hector2394.github.io/faultbook/). It stops before publishing if the wheel for the version in `pyproject.toml` has no release yet, and the old page stays up.

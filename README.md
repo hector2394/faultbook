@@ -4,6 +4,8 @@ Can you trust the judge that grades your AI agent? faultbook is a local web app 
 
 It runs on your computer and needs no account. It calls a model only if you add an OpenAI key and approve the cost of each run.
 
+[Try the demo](https://hector2394.github.io/faultbook/) in your browser, with fictional data and nothing to install.
+
 ![A failed run in Review. The second lookup returned no rows, yet the agent still answered 42 MWh.](assets/review.png)
 
 ## Architecture
