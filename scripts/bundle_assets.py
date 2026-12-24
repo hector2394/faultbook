@@ -42,15 +42,15 @@ def frontend_files(build: Path) -> dict[str, Path]:
     if build.is_symlink():
         raise ValueError("Unsupported frontend link")
     root = {path.name: path for path in build.iterdir()}
-    if root.keys() != {"index.html", "manifest.json", "assets"}:
+    if root.keys() != {"index.html", "licenses.md", "manifest.json", "assets"}:
         raise ValueError("Unexpected or missing frontend build entry")
     if any(path.is_symlink() for path in root.values()):
         raise ValueError("Unsupported frontend link")
     assets_dir = root["assets"]
     if not assets_dir.is_dir() or not all(
-        root[name].is_file() for name in ("index.html", "manifest.json")
+        root[name].is_file() for name in ("index.html", "licenses.md", "manifest.json")
     ):
-        raise ValueError("Expected a regular frontend index and manifest")
+        raise ValueError("Expected a regular frontend index, licenses and manifest")
     manifest = _MANIFEST.validate_json(root["manifest.json"].read_bytes())
     entry = manifest.get("index.html")
     if entry is None or not entry.is_entry or not entry.file.endswith(".js"):
@@ -63,4 +63,4 @@ def frontend_files(build: Path) -> dict[str, Path]:
         raise ValueError("Unexpected frontend asset")
     if expected - files.keys():
         raise ValueError("Missing frontend asset")
-    return {"index.html": root["index.html"], **files}
+    return {"index.html": root["index.html"], "licenses.md": root["licenses.md"], **files}
