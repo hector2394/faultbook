@@ -31,3 +31,10 @@ test('searches development previews and keeps the selected filter on return', as
   await search.press('Enter')
   await expect(page.getByText('No matching executions on this page.')).toBeVisible()
 })
+
+test('the page source does not call workspace data fictional', async ({ workspace: { page } }) => {
+  const descriptions = page.locator('meta[name="description"], meta[property="og:description"]')
+  await expect(descriptions).toHaveCount(2)
+  for (const description of await descriptions.all())
+    await expect(description).not.toHaveAttribute('content', /fictional/)
+})
