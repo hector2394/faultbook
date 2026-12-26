@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import type { LocalApi } from '@/local/api'
 import type { components } from '@/local/openapi'
 import { control } from '@/review/local/fields'
+import { describeRule } from './BlindReport'
 import { describeLeftOut } from './leftOut'
 
 type Types = components['schemas']
@@ -14,15 +15,19 @@ const text = { required: true, maxLength: 4000, pattern: '.*\\S.*', title: 'Ente
 
 export function StartForm({
   judge,
+  alternatives,
   locked,
   busy,
   start,
 }: {
+  alternatives?: Types['FrozenJudge'][]
   judge: Types['FrozenJudge']
   locked: Types['LockedInputs']
   busy: boolean
   start: (action: Start) => void
 }) {
+  const [compare, setCompare] = useState(0)
+  const comparison = alternatives?.find((item) => item.id === compare)
   const [drawn, setDrawn] = useState('')
   const leftOut = describeLeftOut(locked.left_out)
   const obstacle = locked.hand_picked
@@ -31,14 +36,23 @@ export function StartForm({
       ? 'Some reserved inputs cannot be tested, so the report covers these inputs only.'
       : ''
   const { fields, rule } = judge.snapshot.settings
-  const sources = locked.sources.filter((source) => fields.includes(source.field))
+  const sources = locked.sources.filter(
+    (source) =>
+      fields.includes(source.field) || comparison?.snapshot.settings.fields.includes(source.field),
+  )
   // A promise about these inputs does not carry over when the list changes.
-  const shown = [judge.id, locked.digest, ...sources.map((source) => source.token)].join()
+  const shown = [
+    judge.id,
+    comparison?.id,
+    locked.digest,
+    ...sources.map((source) => source.token),
+  ].join()
   const random = drawn === shown && !obstacle
   function submit(form: FormData) {
     start({
       kind: 'start',
       candidate: judge.id,
+      ...(comparison && { compare: comparison.id }),
       digest: locked.digest,
       approvals: sources.map((source) => source.token),
       confirmed: true,
@@ -64,6 +78,29 @@ export function StartForm({
           Test judge #{judge.id} on {locked.available} reserved{' '}
           {locked.available === 1 ? 'input' : 'inputs'}
         </h2>
+        {!!alternatives?.length && (
+          <label className="block">
+            Compare with
+            <select
+              className={control}
+              value={comparison?.id ?? 0}
+              onChange={(event) => setCompare(Number(event.target.value))}
+            >
+              <option value={0}>Judge #{judge.id} only</option>
+              {alternatives.map((item) => (
+                <option key={item.id} value={item.id}>
+                  Judge #{item.id} · {describeRule(item.snapshot.settings.rule)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {comparison && (
+          <p>
+            Judge #{judge.id} · {describeRule(rule)}. Both judges read the same inputs. You label
+            each input once and see both reports after the last label.
+          </p>
+        )}
         {leftOut && <p className="text-secondary">{leftOut}</p>}
         <label className="block">
           Which inputs should the result describe?
@@ -119,7 +156,8 @@ export function StartForm({
               </p>
             ))}
             <label key={shown}>
-              <input type="checkbox" required /> The judge may read these JSONL fields
+              <input type="checkbox" required /> {comparison ? 'Both judges' : 'The judge'} may read
+              these JSONL fields
             </label>
           </div>
         )}
@@ -128,7 +166,9 @@ export function StartForm({
           inputs cannot be tested again
         </label>
         <Button type="submit">
-          {rule.check === 'model' ? 'See the cost' : 'Start blind test'}
+          {rule.check === 'model' || comparison?.snapshot.settings.rule.check === 'model'
+            ? 'See the cost'
+            : 'Start blind test'}
         </Button>
       </fieldset>
     </form>

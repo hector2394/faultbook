@@ -41,6 +41,7 @@ from faultbook.ingest.ui_evidence import EvidenceUnavailable
 from faultbook.ingest.ui_jobs import SamplingSelectionConflict, StaleJob
 from faultbook.ingest.ui_mappings import SavedMappingStale
 from faultbook.judges.blind.models import BlindCommand, BlindTests
+from faultbook.judges.blind.predictions import recover_costs
 from faultbook.judges.blind.session import blind_tests
 from faultbook.judges.jobs import interrupt_pending
 from faultbook.judges.models import JudgeCommand, JudgeState
@@ -78,6 +79,9 @@ def create_app(
         with stage_jobs(project) as jobs:
             interrupt_pending(project.ui_database)
             paid.release_unsent()
+            with project.ui_database.transaction() as db:
+                if db.execute("SELECT 1 FROM blind_tests WHERE status='interrupted'").fetchone():
+                    recover_costs(db, paid)
             app.state.jobs = jobs
             yield
 

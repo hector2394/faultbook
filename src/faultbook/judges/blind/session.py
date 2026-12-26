@@ -1,6 +1,7 @@
 import json
 import sqlite3
 from collections.abc import Iterator
+from contextlib import ExitStack
 from dataclasses import astuple, dataclass
 from random import SystemRandom
 from typing import Literal
@@ -13,6 +14,7 @@ from faultbook.ingest.database import UiDatabase
 from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.project import read_test_item
 from faultbook.ingest.ui_evidence import item_key
+from faultbook.judges.blind.candidates import candidates, select, tokens
 from faultbook.judges.blind.cohort import Cohort, LockedRun, describe, find_cohort, is_current
 from faultbook.judges.blind.models import (
     BlindCommand,
@@ -28,18 +30,12 @@ from faultbook.judges.blind.models import (
     ResumeTest,
     StartTest,
 )
-from faultbook.judges.blind.predictions import build_test_payload, read_inputs
+from faultbook.judges.blind.predictions import build_test_payload, read_inputs, recover_costs
 from faultbook.judges.blind.report import BlindPlan, BlindReport, summarize
 from faultbook.judges.checks import Payload, Result, Snapshot
-from faultbook.judges.criteria import current_snapshot, follows
-from faultbook.judges.evidence import (
-    batch_digest,
-    development,
-    eligible_traces,
-    source_fields,
-)
+from faultbook.judges.criteria import follows
 from faultbook.judges.jobs import run_check
-from faultbook.judges.paid.judge import PaidJudge, PaidRun
+from faultbook.judges.paid.judge import PaidJudge, PaidRun, reserve_pair
 from faultbook.review.models import Mode
 from faultbook.review.queue import enqueue, enqueue_new
 from faultbook.review.session import ReviewError, read_modes, read_queue
@@ -63,38 +59,68 @@ class _Row:
     position: int
     run: LockedRun
     result: str | None
+    comparison_result: str | None
     opened: bool
     decision: str | None
 
 
 def _rows(db: sqlite3.Connection, test: int) -> list[_Row]:
     rows = db.execute(
-        """SELECT position,item,policy,revision,result,opened IS NOT NULL,decision
+        """SELECT position,item,policy,revision,result,comparison_result,opened IS NOT NULL,decision
            FROM blind_test_items WHERE test=? ORDER BY position""",
         (test,),
     )
     return [
-        _Row(position, LockedRun(item, group, revision), result, bool(opened), decision)
-        for position, item, group, revision, result, opened, decision in rows
+        _Row(position, LockedRun(item, group, revision), result, other, bool(opened), decision)
+        for position, item, group, revision, result, other, opened, decision in rows
     ]
 
 
 def _tests(db: sqlite3.Connection, modes: dict[int, Mode]) -> list[BlindTest]:
     tests: list[BlindTest] = []
-    for key, candidate, raw, plan, left_out, status, problem, report in db.execute(
+    for (
+        key,
+        candidate,
+        raw,
+        plan,
+        left_out,
+        status,
+        problem,
+        report,
+        other,
+        second,
+        comparison_report,
+        spent,
+        comparison_spent,
+    ) in db.execute(
         """SELECT t.id,t.candidate,c.snapshot,t.plan,t.left_out,t.status,
-                  t.problem,t.report
-           FROM blind_tests t JOIN judge_revisions c ON c.id=t.candidate ORDER BY t.id DESC"""
+                  t.problem,t.report,t.comparison,b.snapshot,t.comparison_report,t.spent,t.comparison_spent
+           FROM blind_tests t JOIN judge_revisions c ON c.id=t.candidate
+           LEFT JOIN judge_revisions b ON b.id=t.comparison ORDER BY t.id DESC"""
     ):
         snapshot = Snapshot.model_validate_json(raw)
+        comparison = (
+            FrozenJudge(id=other, snapshot=Snapshot.model_validate_json(second))
+            if other is not None
+            else None
+        )
         rows = _rows(db, key)
         tests.append(
             BlindTest(
                 id=key,
                 judge=FrozenJudge(id=candidate, snapshot=snapshot),
+                comparison=comparison,
+                comparison_read=sum(row.comparison_result is not None for row in rows),
+                comparison_report=BlindReport.model_validate_json(comparison_report)
+                if comparison_report
+                else None,
+                spent=spent,
+                comparison_spent=comparison_spent,
                 plan=BlindPlan.model_validate_json(plan),
                 left_out=LeftOut.model_validate_json(left_out),
-                stale=not follows(snapshot, modes) or not is_current(db, key),
+                stale=not follows(snapshot, modes)
+                or (comparison is not None and not follows(comparison.snapshot, modes))
+                or not is_current(db, key),
                 status=status,
                 problem=problem,
                 total=len(rows),
@@ -119,19 +145,6 @@ def _group(db: sqlite3.Connection, item: int) -> int:
     return db.execute("SELECT group_id FROM items WHERE id=?", (item,)).fetchone()[0]
 
 
-def _frozen_judge(db: sqlite3.Connection, mode: Mode) -> FrozenJudge | None:
-    row = db.execute(
-        "SELECT id,snapshot,frozen FROM judge_revisions WHERE mode=? ORDER BY id DESC LIMIT 1",
-        (mode.id,),
-    ).fetchone()
-    if row is None or row[2] != batch_digest(eligible_traces(db, development(db))):
-        return None
-    snapshot = Snapshot.model_validate_json(row[1])
-    if snapshot != current_snapshot(mode, snapshot.settings, source_fields(db)):
-        return None
-    return FrozenJudge(id=row[0], snapshot=snapshot)
-
-
 def _shown_cohort(
     db: sqlite3.Connection, action: QuoteTest | StartTest, tests: list[BlindTest]
 ) -> Cohort:
@@ -143,25 +156,23 @@ def _shown_cohort(
 
 def _start(db: sqlite3.Connection, action: StartTest, mode: Mode, tests: list[BlindTest]) -> int:
     enqueue(db)
-    judge = _frozen_judge(db, mode)
-    if judge is None or judge.id != action.candidate:
-        raise ReviewError("Freeze a current judge before starting a blind test.")
+    judges = select(db, mode, action)
     if any(_is_open(t) and t.judge.snapshot.criteria.mode == action.mode for t in tests):
         raise ReviewError("Finish the open blind test for this failure mode first.")
     cohort = _shown_cohort(db, action, tests)
     locked = describe(db, cohort)
-    fields = judge.snapshot.settings.fields
-    if action.approvals != [s.token for s in locked.sources if s.field in fields]:
+    if action.approvals != tokens(locked, judges):
         raise ReviewError("Approve the reserved JSONL fields for the current mappings.")
     if locked.hand_picked and action.plan.selection == "random":
         raise ReviewError("Hand-picked cases cannot count as a random sample.")
     if cohort.unusable and action.plan.selection == "random":
         raise ReviewError("Some reserved inputs cannot be tested, so this is not a random sample.")
     test: int = db.execute(
-        """INSERT INTO blind_tests(candidate,plan,approvals,left_out,unusable)
-           VALUES(?,?,?,?,?) RETURNING id""",
+        """INSERT INTO blind_tests(candidate,comparison,plan,approvals,left_out,unusable)
+           VALUES(?,?,?,?,?,?) RETURNING id""",
         (
-            judge.id,
+            action.candidate,
+            action.compare,
             action.plan.model_dump_json(),
             json.dumps(action.approvals),
             cohort.left_out.model_dump_json(),
@@ -195,78 +206,65 @@ def _resume(db: sqlite3.Connection, test: BlindTest) -> int:
     return test.id
 
 
-def _approved(snapshot: Snapshot, approvals: list[str]) -> Snapshot:
-    return snapshot.model_copy(update={"approvals": approvals})
-
-
-def _unread(db: sqlite3.Connection, test: int, snapshot: Snapshot) -> Iterator[Payload | Result]:
-    for row in _rows(db, test):
-        if row.result is None:
-            yield build_test_payload(db, row.run.item, snapshot)
-
-
-def _test_snapshot(db: sqlite3.Connection, test: int) -> Snapshot:
-    raw, approvals = db.execute(
-        """SELECT c.snapshot,t.approvals FROM blind_tests t
-           JOIN judge_revisions c ON c.id=t.candidate WHERE t.id=?""",
-        (test,),
-    ).fetchone()
-    return _approved(Snapshot.model_validate_json(raw), json.loads(approvals))
+type Requests = tuple[Snapshot, Iterator[Payload | Result]]
+type Runs = tuple[PaidRun | None, PaidRun | None]
 
 
 def _requests(
     db: sqlite3.Connection, action: QuoteTest | StartTest | ResumeTest, modes: dict[int, Mode]
-) -> tuple[Snapshot, Iterator[Payload | Result]]:
-    """List what a new test, or the rest of a stopped one, asks the judge to read."""
+) -> tuple[Requests | None, Requests | None]:
     tests = _tests(db, modes)
     if isinstance(action, ResumeTest) or (
         isinstance(action, QuoteTest) and action.test is not None
     ):
         test = _open_test(action, tests)
-        snapshot = _test_snapshot(db, test.id)
-        return snapshot, _unread(db, test.id, snapshot)
-    judge = _frozen_judge(db, modes[action.mode])
-    if judge is None:
-        raise ReviewError("Freeze a current judge before starting a blind test.")
-    cohort = _shown_cohort(db, action, tests)
-    fields = judge.snapshot.settings.fields
-    tokens = [s.token for s in describe(db, cohort).sources if s.field in fields]
-    snapshot = _approved(judge.snapshot, tokens)
-    return snapshot, (build_test_payload(db, run.item, snapshot) for run in cohort.runs)
+        approvals = json.loads(
+            db.execute("SELECT approvals FROM blind_tests WHERE id=?", (test.id,)).fetchone()[0]
+        )
+        rows = _rows(db, test.id)
+        first, second = test.judge, test.comparison
+        primary = [row.run for row in rows if row.result is None]
+        comparison = [row.run for row in rows if row.comparison_result is None]
+    else:
+        judges = select(db, modes[action.mode], action)
+        cohort = _shown_cohort(db, action, tests)
+        approvals = tokens(describe(db, cohort), judges)
+        first, second = judges[0], judges[1] if len(judges) > 1 else None
+        primary = comparison = list(cohort.runs)
 
-
-def _approve(
-    database: UiDatabase, action: StartTest | ResumeTest, paid: PaidJudge
-) -> PaidRun | None:
-    """Check the approved cost before the write lock, because reading every input is slow.
-
-    Each request is compared with the approved ones again just before it is sent.
-    """
-    with database.read_connection() as db:
-        if not _asks_model(db, action):
+    def prepare(judge: FrozenJudge | None, runs: list[LockedRun]) -> Requests | None:
+        if judge is None or judge.snapshot.settings.rule.check != "model":
             return None
+        snapshot = judge.snapshot.model_copy(update={"approvals": approvals})
+        return snapshot, (build_test_payload(db, run.item, snapshot) for run in runs)
+
+    return prepare(first, primary), prepare(second, comparison)
+
+
+def _approve(database: UiDatabase, action: StartTest | ResumeTest, paid: PaidJudge) -> Runs:
+    # Price the inputs outside the write lock. PaidRun checks each request again before sending.
+    with database.read_connection() as db:
+        chosen = (
+            (action.candidate, action.compare, None, None)
+            if isinstance(action, StartTest)
+            else (None, None, action.test, action.test)
+        )
+        if not db.execute(
+            """SELECT 1 FROM judge_revisions
+               WHERE id IN (?,?,(SELECT candidate FROM blind_tests WHERE id=?),
+                                (SELECT comparison FROM blind_tests WHERE id=?))
+               AND json_extract(snapshot,'$.settings.rule.check')='model'""",
+            chosen,
+        ).fetchone():
+            return None, None
         modes = read_modes(db)
         if action.mode not in modes:
             raise ReviewError("Unknown failure mode. Reload before continuing.")
-        return paid.approve(*_requests(db, action, modes), action.approval)
-
-
-def _asks_model(db: sqlite3.Connection, action: StartTest | ResumeTest) -> bool:
-    chosen = (action.candidate, None) if isinstance(action, StartTest) else (None, action.test)
-    row = db.execute(
-        """SELECT json_extract(snapshot,'$.settings.rule.check') FROM judge_revisions
-           WHERE id=coalesce(?,(SELECT candidate FROM blind_tests WHERE id=?))""",
-        chosen,
-    ).fetchone()
-    return row is not None and row[0] == "model"
-
-
-def _read_in_background(
-    database: UiDatabase, test: int, paid_run: PaidRun | None, tasks: BackgroundTasks
-) -> None:
-    tasks.add_task(read_inputs, database, test, paid_run or run_check)
-    if paid_run:
-        tasks.add_task(paid_run.close)
+        first, second = _requests(db, action, modes)
+        return (
+            paid.approve(*first, action.approval) if first else None,
+            paid.approve(*second, action.comparison_approval) if second else None,
+        )
 
 
 def _current_row(
@@ -323,18 +321,30 @@ def _label(db: sqlite3.Connection, action: LabelInput, row: _Row) -> None:
 
 
 def _finish(db: sqlite3.Connection, test: int, rows: list[_Row]) -> None:
-    raw = db.execute("SELECT plan FROM blind_tests WHERE id=?", (test,)).fetchone()[0]
-    observations = tuple(
-        Observation(
-            str(row.run.policy),
-            _HUMAN[row.decision],
-            _JUDGE[Result.model_validate_json(row.result).status],
-        )
-        for row in rows
-        if row.decision and row.result
+    raw, other = db.execute(
+        "SELECT plan,comparison FROM blind_tests WHERE id=?", (test,)
+    ).fetchone()
+    plan = BlindPlan.model_validate_json(raw)
+
+    def report(comparison: bool) -> str:
+        observations: list[Observation] = []
+        for row in rows:
+            result = row.comparison_result if comparison else row.result
+            if not row.decision or not result:
+                raise ReviewError("This blind test is missing a decision or judge result.")
+            observations.append(
+                Observation(
+                    str(row.run.policy),
+                    _HUMAN[row.decision],
+                    _JUDGE[Result.model_validate_json(result).status],
+                )
+            )
+        return summarize(plan, tuple(observations)).model_dump_json()
+
+    db.execute(
+        "UPDATE blind_tests SET report=?,comparison_report=? WHERE id=?",
+        (report(False), report(True) if other is not None else None, test),
     )
-    report = summarize(BlindPlan.model_validate_json(raw), observations)
-    db.execute("UPDATE blind_tests SET report=? WHERE id=?", (report.model_dump_json(), test))
     for row in rows:
         policy.retire(db, _group(db, row.run.item), f"blind test {test}")
 
@@ -342,12 +352,30 @@ def _finish(db: sqlite3.Connection, test: int, rows: list[_Row]) -> None:
 def blind_tests(
     database: UiDatabase, action: BlindCommand, tasks: BackgroundTasks, paid: PaidJudge
 ) -> BlindTests:
+    starting = isinstance(action, StartTest | ResumeTest)
+
+    runs = _approve(database, action, paid) if starting else (None, None)
+    with ExitStack() as cleanup:
+        for run in runs:
+            if run:
+                cleanup.callback(run.close)
+        response = _apply(database, action, paid, runs, tasks)
+        if starting:
+            tasks.add_task(cleanup.pop_all().close)
+        return response
+
+
+def _apply(
+    database: UiDatabase,
+    action: BlindCommand,
+    paid: PaidJudge,
+    runs: Runs,
+    tasks: BackgroundTasks,
+) -> BlindTests:
     listing = isinstance(action, ListTests)
     reading = listing or isinstance(action, QuoteTest)
-    starting = isinstance(action, StartTest | ResumeTest)
     if reading:
         enqueue_new(database)
-    paid_run = _approve(database, action, paid) if starting else None
     with database.read_connection() if reading else database.transaction() as db:
         modes = {m.id: m for m in read_queue(db).modes}
         mode = modes.get(action.mode)
@@ -355,15 +383,31 @@ def blind_tests(
             raise ReviewError("Unknown failure mode. Reload before continuing.")
         tests = _tests(db, modes)
         opened = None
-        quote = None
-        if isinstance(action, StartTest):
-            test = _start(db, action, mode, tests)
-            _read_in_background(database, test, paid_run, tasks)
-        elif isinstance(action, ResumeTest):
-            test = _resume(db, _open_test(action, tests))
-            _read_in_background(database, test, paid_run, tasks)
+        quote = comparison_quote = None
+        if isinstance(action, StartTest | ResumeTest):
+            if isinstance(action, StartTest):
+                test = _start(db, action, mode, tests)
+                paired = action.compare is not None
+            else:
+                stopped = _open_test(action, tests)
+                recover_costs(db, paid)
+                test = _resume(db, stopped)
+                paired = stopped.comparison is not None
+            reserve_pair(*runs)
+            first, second = runs
+            tasks.add_task(
+                read_inputs,
+                database,
+                test,
+                first or run_check,
+                (second or run_check) if paired else None,
+            )
         elif isinstance(action, QuoteTest):
-            quote = paid.quote(*_requests(db, action, modes))
+            first, second = _requests(db, action, modes)
+            if not first and not second:
+                raise ReviewError("This judge runs locally and costs nothing.")
+            quote = paid.quote(*first) if first else None
+            comparison_quote = paid.quote(*second) if second else None
         elif isinstance(action, OpenInput):
             opened = _open(db, action, _current_row(db, action, tests))
         elif isinstance(action, LabelInput):
@@ -373,8 +417,11 @@ def blind_tests(
         shown = [test for test in tests if test.judge.snapshot.criteria.mode == mode.id]
         # Checking every reserved input is slow, and an open test needs neither answer.
         idle = listing and not any(_is_open(test) for test in shown)
+        choices = candidates(db, mode) if idle else []
         return BlindTests(
-            judge=_frozen_judge(db, mode) if idle else None,
+            judge=choices[0] if choices else None,
+            alternatives=choices[1:],
+            comparison_quote=comparison_quote,
             locked=describe(db, find_cohort(db, _held(db, tests))) if idle else None,
             tests=shown,
             input=opened,

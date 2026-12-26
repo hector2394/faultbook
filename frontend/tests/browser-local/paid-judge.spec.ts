@@ -183,3 +183,59 @@ test('a price disappears with the choices it was based on', async ({
   await expect(page.getByRole('alert')).toContainText('Another save is still running')
   await expect(cost).toHaveCount(0)
 })
+
+test('two paid judges need enough budget for both quotes', async ({ workspace: { page } }) => {
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await freezePaidJudge(page)
+  await page.getByLabel('Instructions').fill('Check whether the answer includes the unit.')
+  await page.getByLabel('Reason for this revision').fill('Compare models')
+  await page.getByText('Save draft').click()
+  await page.getByText('Freeze revision').click()
+  await expect(page.getByRole('heading', { name: 'Judge #2 · Frozen' })).toBeVisible()
+  await page.getByRole('link', { name: 'Items', exact: true }).click()
+  await uploadEvidence(page, 'reserved.jsonl', reserved(1), 'Reserved test')
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await page.getByRole('button', { name: 'Blind tests', exact: true }).click()
+  await page.getByLabel('Compare with').selectOption('1')
+  await page.getByLabel('Which inputs should the result describe?').fill('Synthetic readings')
+  await page.getByLabel('How were these inputs chosen?').fill('Drawn from a synthetic list')
+  await page.getByLabel('Highest acceptable miss rate (%)').fill('20')
+  await page.getByLabel('Highest acceptable false alarm rate (%)').fill('10')
+  await page.getByLabel('Both judges may read these JSONL fields').check()
+  await page.getByLabel('I will label every input').check()
+  const seeCost = page.getByRole('button', { name: 'See the cost' })
+  const cost = page.getByRole('region', { name: 'Approve the cost' })
+  const send = cost.getByRole('button', { name: 'Approve and send' })
+  await page.route(
+    '**/api/blind-tests',
+    async (route) => {
+      const response = await route.fetch({ maxRedirects: 0 })
+      const state = await response.json()
+      await route.fulfill({
+        response,
+        json: {
+          ...state,
+          quote: { ...state.quote, maximum: 3000000 },
+          comparison_quote: { ...state.comparison_quote, maximum: 3000000 },
+        },
+      })
+    },
+    { times: 1 },
+  )
+  await seeCost.click()
+  await expect(cost).toContainText('$6.00 combined')
+  await expect(cost.getByRole('heading', { name: /^Judge #/ })).toHaveCount(2)
+  const limit = cost.getByLabel('Monthly limit (USD)')
+  await limit.fill('5')
+  await cost.getByLabel('Already spent outside faultbook this month (USD)').fill('0')
+  await cost.getByRole('button', { name: 'Save budget' }).click()
+  await expect(cost).toContainText('more than what is left this month')
+  await expect(send).toBeDisabled()
+  await cost.getByRole('button', { name: 'Cancel' }).click()
+  await seeCost.click()
+  await send.click()
+  await expect(page.getByRole('button', { name: 'Open input 1' })).toBeVisible()
+})

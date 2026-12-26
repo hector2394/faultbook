@@ -227,3 +227,52 @@ test('a failed status check can be retried without a reload', async ({ workspace
   await expect(open).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+test('two frozen judges share labels and reveal separate reports together', async ({
+  workspace: { page },
+}) => {
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await freezeJudge(page)
+  await page.getByLabel('Required text', { exact: true }).fill('8')
+  await page.getByLabel('Reason for this revision').fill('Require the reading')
+  await page.getByText('Save draft').click()
+  await page.getByText('Freeze revision').click()
+  await expect(page.getByRole('heading', { name: 'Judge #2 · Frozen' })).toBeVisible()
+  await page.getByRole('link', { name: 'Items', exact: true }).click()
+  await uploadEvidence(
+    page,
+    'reserved.jsonl',
+    ['8 metres', '8', '9'].map((result, i) => ({
+      input: `Reserved question ${i}`,
+      run: `reserved-${i}`,
+      result,
+    })),
+    'Reserved test',
+  )
+  await openBlindTests(page)
+  await page.getByLabel('Which inputs should the result describe?').fill('Synthetic readings')
+  await page.getByLabel('How were these inputs chosen?').fill('Drawn from a synthetic list')
+  await page.getByLabel('Highest acceptable miss rate (%)').fill('20')
+  await page.getByLabel('Highest acceptable false alarm rate (%)').fill('10')
+  const confirm = page.getByLabel('I will label every input')
+  await confirm.check()
+  await page.getByLabel('Compare with').selectOption('1')
+  await expect(confirm).not.toBeChecked()
+  await page.getByLabel('Both judges may read these JSONL fields').check()
+  await confirm.check()
+  await page.getByRole('button', { name: 'Start blind test' }).click()
+  await page.getByRole('button', { name: 'Open input 1' }).click()
+  const rates = page.getByRole('table', { name: 'Error rates on locked test' })
+  for (const position of [1, 2, 3]) {
+    await expect(page.getByRole('article', { name: `Input ${position} of 3` })).toBeVisible()
+    await expect(rates).toHaveCount(0)
+    await label(page, position)
+  }
+  await expect(rates).toHaveCount(2)
+  await expect(rates.nth(0).getByRole('row', { name: /^Misses/ })).toContainText('1 / 1')
+  await expect(rates.nth(1).getByRole('row', { name: /^Misses/ })).toContainText('0 / 1')
+  await checkLayout(page)
+})

@@ -1,6 +1,6 @@
 import hashlib
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
 from faultbook.judges.checks import AskModel, ModelName, Payload, Result, Snapshot
@@ -35,7 +35,7 @@ def _model(snapshot: Snapshot) -> ModelName:
 
 def _token(snapshot: Snapshot, balance: Balance, requests: list[_Request]) -> str:
     # The last call makes each approval valid once. A blind test shuffles its inputs, so sort.
-    return _digest(repr((snapshot, balance.month, balance.last_call, sorted(requests))))
+    return _digest(repr((snapshot, *balance.approval_version, sorted(requests))))
 
 
 def _describe(snapshot: Snapshot, prepared: Prepared) -> _Request | None:
@@ -55,16 +55,25 @@ class PaidRun:
         budget: Budget,
         snapshot: Snapshot,
         approved: list[_Request],
+        balance: Balance,
     ) -> None:
         self._client = client
         self._budget = budget
         self._snapshot = snapshot
         self._model: ModelName = _model(snapshot)
         self._approved = approved
+        self._balance = balance
+        self._spent = 0
         self._calls: dict[str, list[int]] = defaultdict(list)
         self._refused = ""
 
-    def __call__(self, prepared: Prepared) -> Result:
+    @property
+    def spent(self) -> int:
+        return self._spent
+
+    def __call__(
+        self, prepared: Prepared, *, before_send: Callable[[int], None] | None = None
+    ) -> Result:
         if isinstance(prepared, Result):
             return prepared
         if self._refused:
@@ -73,18 +82,24 @@ class PaidRun:
                 f"OpenAI refused to judge the previous trace ({self._refused}), "
                 "which now counts as an error. Check your instructions before you continue."
             )
-        self._hold_approved()
+        if self._approved:
+            self.reserve(None)
         body = render_request(self._snapshot, prepared)
         calls = self._calls[_digest(body)]
         # Without a client only a run that sends nothing can be approved.
         if not calls or self._client is None:
             raise ReviewError("The evidence changed after you approved the cost.")
+        if before_send:
+            before_send(calls[-1])
         self._budget.mark_sent(calls[-1])
         call = calls.pop()
+        maximum = maximum_cost(self._model, body)
+        self._spent += maximum
         try:
             reply = self._client.send(body)
         except Rejected as error:
             self._budget.release([call])
+            self._spent -= maximum
             if error.code == "context_length_exceeded":
                 return Result(status="Missing evidence", reason="Too long for this model.")
             if error.code in _REFUSALS:
@@ -93,21 +108,44 @@ class PaidRun:
             raise
         cost = charge(self._model, reply.inputs, reply.outputs)
         self._budget.settle(call, cost)
+        self._spent += cost - maximum
         if reply.model != self._model:
             raise ProviderError("OpenAI answered with a different model.")
-        if cost > maximum_cost(self._model, body):
+        if cost > maximum:
             raise ProviderError("A request cost more than its approved maximum.")
         return reply.result
 
-    def _hold_approved(self) -> None:
-        # Hold money here, not on approval, so a start that fails leaves nothing on hold.
-        held = self._budget.hold([one.maximum for one in self._approved]) if self._approved else []
+    def reserve(self, other: "PaidRun | None") -> None:
+        runs: list[PaidRun] = [self]
+        if other is not None:
+            if self is other or self._budget != other._budget:
+                raise ReviewError("Use separate runs with the same budget.")
+            if self._balance.approval_version != other._balance.approval_version:
+                raise ReviewError("Approve the current cost before sending anything.")
+            runs.append(other)
+        maximums = [request.maximum for run in runs for request in run._approved]
+        if not maximums:
+            return
+        held = self._budget.hold(maximums, approved=self._balance)
+        for run in runs:
+            count = len(run._approved)
+            run._record_holds(held[:count])
+            held = held[count:]
+
+    def _record_holds(self, held: list[int]) -> None:
         for request, call in zip(self._approved, held, strict=True):
             self._calls[request.digest].append(call)
         self._approved = []
 
     def close(self) -> None:
         self._budget.release([call for calls in self._calls.values() for call in calls])
+
+
+def reserve_pair(first: PaidRun | None, second: PaidRun | None) -> None:
+    if first is not None:
+        first.reserve(second)
+    elif second is not None:
+        second.reserve(None)
 
 
 class PaidJudge:
@@ -154,7 +192,10 @@ class PaidJudge:
             raise ReviewError("Approve the current cost before sending anything.")
         if requests:
             balance.require(sum(one.maximum for one in requests))
-        return PaidRun(self._client, self._budget, snapshot, requests)
+        return PaidRun(self._client, self._budget, snapshot, requests, balance)
+
+    def call_cost(self, call: int) -> int:
+        return self._budget.call_cost(call)
 
     def release_unsent(self) -> None:
         self._budget.release_unsent()

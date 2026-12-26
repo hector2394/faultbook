@@ -4,6 +4,7 @@ import { accessProblem, LocalApiError, type LocalApi } from '@/local/api'
 import { modes, type State } from '@/review/local/session'
 import { ModeHeader } from '../ModeHeader'
 import { CostApproval } from '../paid/CostApproval'
+import { dollars } from '../paid/money'
 import { BlindReport } from './BlindReport'
 import { LabelInput } from './LabelInput'
 import { describeLeftOut } from './leftOut'
@@ -88,7 +89,11 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
       for (const action of actions) {
         const next = await api.updateBlindTest({ ...action, mode })
         // A quote changes nothing else, so keep the form and what was typed in it.
-        setData((now) => (now && action.kind === 'quote' ? { ...now, quote: next.quote } : next))
+        setData((now) =>
+          now && action.kind === 'quote'
+            ? { ...now, quote: next.quote, comparison_quote: next.comparison_quote }
+            : next,
+        )
       }
     } catch (reason) {
       setError(problem(reason))
@@ -104,13 +109,23 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
       setError(problem(reason))
     }
   }
-  function read(action: Reading, judge: { snapshot: { settings: { rule: { check: string } } } }) {
-    if (judge.snapshot.settings.rule.check !== 'model') return run(action)
+  function read(action: Reading) {
+    const primary = action.kind === 'resume' ? open?.judge : data?.judge
+    const comparison =
+      action.kind === 'resume'
+        ? open?.comparison
+        : data?.alternatives?.find((item) => item.id === action.compare)
+    if (![primary, comparison].some((item) => item?.snapshot.settings.rule.check === 'model'))
+      return run(action)
     setWaiting(action)
     return run(
       action.kind === 'resume'
         ? { kind: 'quote', test: action.test }
-        : { kind: 'quote', digest: action.digest },
+        : {
+            kind: 'quote',
+            digest: action.digest,
+            ...(action.compare && { candidate: action.candidate, compare: action.compare }),
+          },
     )
   }
   const warning = error && (
@@ -131,14 +146,22 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
   if (!data) return warning || <p role="status">Opening blind tests…</p>
   const { judge, locked, tests, input } = data
   const past = tests.filter((test) => test !== open)
-  const cost = data.quote && waiting && (
+  const { quote, comparison_quote: secondary } = data
+  const price = quote ?? secondary
+  const primaryId = waiting?.kind === 'start' ? waiting.candidate : open?.judge.id
+  const comparisonId = waiting?.kind === 'start' ? waiting.compare : open?.comparison?.id
+  const cost = price && waiting && (
     <CostApproval
-      key={data.quote.token}
+      key={price.token}
       api={api}
-      quote={data.quote}
+      quote={price}
+      second={quote && secondary ? secondary : undefined}
+      judges={comparisonId ? [quote ? primaryId! : comparisonId, comparisonId] : undefined}
       busy={busy}
-      approve={() => run({ ...waiting, approval: data.quote?.token })}
-      cancel={() => setData({ ...data, quote: null })}
+      approve={() =>
+        run({ ...waiting, approval: quote?.token, comparison_approval: secondary?.token })
+      }
+      cancel={() => setData({ ...data, quote: null, comparison_quote: null })}
     />
   )
   return (
@@ -161,17 +184,31 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
       ) : open && open.status !== 'ready' ? (
         <section className="space-y-3 rounded-lg border p-5">
           <h2>
-            Blind test #{open.id} · {open.read} of {open.total} inputs read by the judge
+            Blind test #{open.id} ·{' '}
+            {open.comparison
+              ? `Judge #${open.judge.id} read ${open.read} of ${open.total} inputs`
+              : `${open.read} of ${open.total} inputs read by the judge`}
           </h2>
+          {open.comparison && (
+            <p>
+              Judge #{open.comparison.id} read {open.comparison_read} of {open.total} inputs
+            </p>
+          )}
           {reading ? (
-            <p role="status">You can start labeling once the judge has read every input.</p>
+            <p role="status">
+              You can start labeling once {open.comparison ? 'both judges have' : 'the judge has'}{' '}
+              read every input.
+            </p>
           ) : (
             <>
-              <p>The judge stopped early. The results so far are saved and stay hidden.</p>
+              <p>
+                {open.comparison ? 'Reading stopped early.' : 'The judge stopped early.'} The
+                results so far are saved and stay hidden.
+              </p>
               {open.problem && <p className="text-warning">{open.problem}</p>}
               <Button
                 disabled={busy || !!cost}
-                onClick={() => read({ kind: 'resume', test: open.id }, open.judge)}
+                onClick={() => read({ kind: 'resume', test: open.id })}
               >
                 Continue reading
               </Button>
@@ -184,8 +221,8 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
             Blind test #{open.id} · {open.completed} of {open.total} labeled
           </h2>
           <p>
-            The judge&apos;s results are saved and stay hidden until the last label. Opening an
-            input records that you have seen it.
+            {open.comparison ? 'Both judges’' : 'The judge’s'} results are saved and stay hidden
+            until the last label. Opening an input records that you have seen it.
           </p>
           <Button
             disabled={busy}
@@ -205,7 +242,8 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
           judge={judge}
           locked={locked}
           busy={busy || !!cost}
-          start={(action) => read(action, judge)}
+          alternatives={data.alternatives}
+          start={read}
         />
       ) : (
         <section className="space-y-3 rounded-lg border p-5">
@@ -235,7 +273,26 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
                 : `Ended after ${test.completed} of ${test.total} labels, because the rule or evidence changed.`}
             </p>
           )}
-          {test.report && <BlindReport test={{ ...test, report: test.report }} />}
+          {test.report && (!test.comparison || test.comparison_report) && (
+            <>
+              {test.comparison && (
+                <h3>
+                  Judge #{test.judge.id} · Spent {dollars(test.spent ?? 0)}
+                </h3>
+              )}
+              <BlindReport test={{ ...test, report: test.report }} />
+              {test.comparison && test.comparison_report && (
+                <>
+                  <h3>
+                    Judge #{test.comparison.id} · Spent {dollars(test.comparison_spent ?? 0)}
+                  </h3>
+                  <BlindReport
+                    test={{ ...test, judge: test.comparison, report: test.comparison_report }}
+                  />
+                </>
+              )}
+            </>
+          )}
         </section>
       ))}
     </div>

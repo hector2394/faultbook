@@ -39,6 +39,10 @@ class Balance:
     last_call: int
 
     @property
+    def approval_version(self) -> tuple[str, int]:
+        return self.month, self.last_call
+
+    @property
     def remaining(self) -> int | None:
         if self.limit is None or self.elsewhere is None:
             return None
@@ -73,9 +77,11 @@ class Budget:
                 (month, limit, elsewhere),
             )
 
-    def hold(self, maximums: Sequence[int]) -> list[int]:
+    def hold(self, maximums: Sequence[int], *, approved: Balance | None = None) -> list[int]:
         with self._transaction() as db:
             balance = self._balance(db)
+            if approved is not None and approved.approval_version != balance.approval_version:
+                raise ReviewError("Approve the current cost before sending anything.")
             balance.require(sum(maximums))
             return [
                 db.execute(
@@ -115,6 +121,17 @@ class Budget:
                 "UPDATE calls SET state='released' WHERE id=? AND state IN ('held','sent')",
                 [(call,) for call in calls],
             )
+
+    def call_cost(self, call: int) -> int:
+        with self._transaction() as db:
+            row = db.execute(
+                """SELECT CASE WHEN state IN ('sent','settled') THEN coalesce(actual,maximum)
+                               ELSE 0 END FROM calls WHERE id=? AND project=?""",
+                (call, self.project),
+            ).fetchone()
+        if row is None:
+            raise ReviewError("Cannot recover the judge's cost from this workspace budget.")
+        return row[0]
 
     def release_unsent(self) -> None:
         if not self.path.exists():

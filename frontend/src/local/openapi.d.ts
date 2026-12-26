@@ -325,6 +325,18 @@ export interface components {
         };
         /** BlindTest */
         BlindTest: {
+            comparison?: components["schemas"]["FrozenJudge"] | null;
+            /**
+             * Comparison Read
+             * @default 0
+             */
+            comparison_read: number;
+            comparison_report?: components["schemas"]["BlindReport"] | null;
+            /**
+             * Comparison Spent
+             * @default 0
+             */
+            comparison_spent: number;
             /** Completed */
             completed: number;
             /** Id */
@@ -337,6 +349,11 @@ export interface components {
             /** Read */
             read: number;
             report: components["schemas"]["BlindReport"] | null;
+            /**
+             * Spent
+             * @default 0
+             */
+            spent: number;
             /** Stale */
             stale: boolean;
             /**
@@ -349,6 +366,9 @@ export interface components {
         };
         /** BlindTests */
         BlindTests: {
+            /** Alternatives */
+            alternatives?: components["schemas"]["FrozenJudge"][];
+            comparison_quote?: components["schemas"]["Quote"] | null;
             input: components["schemas"]["BlindInput"] | null;
             judge: components["schemas"]["FrozenJudge"] | null;
             locked: components["schemas"]["LockedInputs"] | null;
@@ -1073,6 +1093,10 @@ export interface components {
          * @description Price a new test on the inputs shown, or the unread inputs of a stopped one.
          */
         QuoteTest: {
+            /** Candidate */
+            candidate?: number | null;
+            /** Compare */
+            compare?: number | null;
             /** Digest */
             digest?: string | null;
             /**
@@ -1133,6 +1157,8 @@ export interface components {
         ResumeTest: {
             /** Approval */
             approval?: string | null;
+            /** Comparison Approval */
+            comparison_approval?: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -1390,6 +1416,10 @@ export interface components {
             approvals: string[];
             /** Candidate */
             candidate: number;
+            /** Compare */
+            compare?: number | null;
+            /** Comparison Approval */
+            comparison_approval?: string | null;
             /**
              * Confirmed
              * @constant
