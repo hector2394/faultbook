@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test'
+import { checkLayout } from '../browser/checks'
 import { test, uploadEvidence } from './evidence-fixtures'
 
 test('compare saved batches, inspect a changed result and resolve repeated attempts', async ({
@@ -28,6 +29,10 @@ test('compare saved batches, inspect a changed result and resolve repeated attem
   await expect(page.getByText('"42 MWh"', { exact: true })).toBeVisible()
   await page.setViewportSize({ width: 320, height: 680 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await checkLayout(page)
+  await page.getByRole('link', { name: '"baseline"' }).click()
+  await expect(page.getByText('timeout', { exact: true }).first()).toBeVisible()
+  await page.goBack()
   await page.getByRole('link', { name: '"candidate"' }).click()
   await expect(page.getByText('42 MWh', { exact: true }).first()).toBeVisible()
   await page.goBack()

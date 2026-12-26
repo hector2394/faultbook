@@ -4,6 +4,7 @@ import { fieldStyle } from '../MappingFields'
 import type { LocalApi, RegressionState } from '../api'
 import { itemHref } from '../itemRoutes'
 import { batchName } from '../compare/CompareRuns'
+import { RunHelp } from '../RunHelp'
 import type { Pair, Send } from './Regressions'
 import { RuleForm } from './RuleForm'
 import { CheckForm } from './CheckForm'
@@ -81,6 +82,7 @@ export function PairPanel({ pair, data, send, api, project }: Props) {
           </a>
         </section>
       )}
+      <RunHelp kind="pair" id={pair.id} />
       {options.length ? (
         <form
           className="flex flex-wrap items-end gap-2"

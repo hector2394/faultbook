@@ -20,7 +20,7 @@ A regression pair checks a fix and a behavior you want to keep. For example, an 
 
 1. In **Review**, mark the first execution Fail and the second Pass. Both must have stable input and execution IDs. Use two different inputs from the same source.
 2. Open **Regression pairs** and choose **New pair**. Select the failure and passing contrast. Write the decision rule, the improvement you expect and what must keep working. Choose **Save pair**.
-3. [Import a later batch](import.md) with the same input IDs and fresh execution IDs. In the pair, select the batch and choose **Open check**. Choose an attempt if there are several.
+3. [Import a later batch](import.md) with the same input IDs and fresh execution IDs, or [run the pair locally](local-run.md). In the pair, select the batch and choose **Open check**. Choose an attempt if there are several.
 4. Inspect the new evidence and decide each outcome. Both must pass for the pair to pass. An explicit error cannot pass. Defer missing or disputed evidence. The system keeps a missing counterpart open until you supply a complete batch.
 5. Use **Revise rule** to change the requirement. Check both outcomes again. Earlier decisions remain in the history. If the original labels change or the evidence becomes restricted, the pair leaves the active collection.
 

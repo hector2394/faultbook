@@ -53,6 +53,8 @@ test('revisit a reviewed pair, export just the rule and require decisions after 
     repair: 'Include kWh.',
     preserve: 'Preserve MWh.',
   })
+  await page.getByText('Run both inputs locally').click()
+  await expect(page.getByText('--pair ' + fields.id, { exact: false })).toBeVisible()
   await uploadEvidence(page, 'later.jsonl', [
     { ...large, result: '12 MWh', run: 'd' },
     { ...small, result: '12 kWh', run: 'c' },
