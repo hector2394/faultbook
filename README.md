@@ -4,7 +4,9 @@ Can you trust the judge that grades your AI agent? faultbook is a local web app 
 
 It runs on your computer and needs no account. It calls a model only if you add an OpenAI key and approve the cost of each run.
 
-![A failed run in Review. The second lookup returned no rows, yet the agent still answered 42 MWh.](assets/review.png)
+Both runs say **42 MWh**. Only one retrieved the reading. [Follow the evidence](docs/walkthrough.md) or [watch the 30-second video](assets/review.mp4).
+
+![Fictional example. The judge passes both answers. The reviewer fails the run whose retry returned no rows. Four unusable verdicts leave the separate test inconclusive.](assets/review.gif)
 
 ## Architecture
 
