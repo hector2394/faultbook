@@ -1,6 +1,6 @@
 # Test a judge blind
 
-A blind test shows how often a frozen judge is wrong. You label inputs that nobody has seen, without knowing what the judge said about them. faultbook then compares the two.
+A blind test shows how often a frozen judge is wrong. You label inputs that nobody has seen, without knowing what the judge said about them. You can test two judges together. Both read the same inputs and you label each input once.
 
 ## Before you start
 
@@ -11,14 +11,16 @@ A blind test shows how often a frozen judge is wrong. You label inputs that nobo
 
 ## Run the test
 
-Open **Review**, then **Blind tests**.
+Open **Review**, then **Blind tests**. To compare two judges, use **Compare with** to pick an earlier version. Both versions must be frozen on the same development runs for the current rule and use different settings. Freeze the first version before saving the second.
+
+Check which fields each judge will read. If both use a paid model, the app shows two estimates and reserves their combined maximum before sending either request. A local judge costs nothing. If the app stops after sending a request, the report includes its recorded cost, or the approved maximum if the outcome is unknown. A retry needs fresh approval and may cost extra.
 
 1. Say which inputs the result should describe and how you chose them. Confirm a random draw only if you made one. Inputs imported as challenge cases rule it out. So does a reserved input that cannot be tested, because its evidence conflicts or it has neither an input ID nor a full input. The page counts those, and they affect only the next test you finish. If you import the missing details later, the input can be tested.
 2. Set the highest miss rate and false alarm rate you would accept. A miss is a failure the judge passed. A false alarm is a pass it flagged.
-3. Choose **Start blind test**. This saves the plan, then the judge reads every input before you see any of them. Its results stay hidden. If the server restarts while the judge is reading, choose **Continue reading**. With a [paid judge](paid-judge.md), the button is **See the cost** and nothing is sent until you approve it.
+3. Choose **Start blind test**. This saves the plan, then each judge reads every input before you see any of them. Results stay hidden. If the server restarts while the judge is reading, choose **Continue reading**. With a [paid judge](paid-judge.md), the button is **See the cost** and nothing is sent until you approve it.
 4. Label each input **Present**, **Absent** or **Defer**, then choose **Save final label**. You cannot change a label, skip an input or go back. You can stop and continue later.
 
-The report appears after the last label. It shows totals only and never says which inputs the judge got wrong. Those inputs are then used up, because a judge tuned on them would no longer be tested on anything new.
+After the last label, each judge gets a separate report. If one judge could not check an input, that affects only its own results. Check the number of valid examples before comparing rates. Each report shows totals only and never says which inputs the judge got wrong. Those inputs are then used up, because a judge tuned on them would no longer be tested on anything new.
 
 ## Read the report
 

@@ -107,7 +107,7 @@ export function BlindReport({ test }: { test: Test }) {
   )
 }
 
-function describeRule(rule: Types['Settings']['rule']) {
+export function describeRule(rule: Types['Settings']['rule']) {
   if (rule.check === 'contains') return `Requires “${rule.text}”`
   if (rule.check === 'length') return `At most ${rule.maximum} characters`
   if (rule.check === 'model') return `Judged by ${rule.model}`

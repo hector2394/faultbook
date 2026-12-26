@@ -23,22 +23,27 @@ class QuoteTest(_Select):
     kind: Literal["quote"]
     test: int | None = None
     digest: str | None = None
+    candidate: int | None = None
+    compare: int | None = None
 
 
 class StartTest(_Select):
     kind: Literal["start"]
     candidate: int
+    compare: int | None = None
     plan: BlindPlan
     approvals: list[str]
     digest: str
     confirmed: Literal[True]
     approval: str | None = None
+    comparison_approval: str | None = None
 
 
 class ResumeTest(_Select):
     kind: Literal["resume"]
     test: int
     approval: str | None = None
+    comparison_approval: str | None = None
 
 
 class OpenInput(_Select):
@@ -93,6 +98,11 @@ class BlindTest(Strict):
     read: int
     completed: int
     report: BlindReport | None
+    comparison: FrozenJudge | None = None
+    comparison_report: BlindReport | None = None
+    comparison_read: int = 0
+    spent: int = 0
+    comparison_spent: int = 0
 
 
 class BlindInput(Strict):
@@ -107,3 +117,5 @@ class BlindTests(Strict):
     tests: list[BlindTest]
     input: BlindInput | None
     quote: Quote | None
+    alternatives: list[FrozenJudge] = Field(default_factory=list[FrozenJudge])
+    comparison_quote: Quote | None = None

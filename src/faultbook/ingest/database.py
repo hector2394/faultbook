@@ -38,6 +38,7 @@ MIGRATIONS = (
     "023_item_reads.sql",
     "024_blind_tests.sql",
     "025_judge_problems.sql",
+    "026_paired_blind_tests.sql",
 )
 _WRITE_ATTEMPTS = 3
 
