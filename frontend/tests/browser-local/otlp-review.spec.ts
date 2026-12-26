@@ -261,6 +261,41 @@ test('long tool names and execution IDs fit a phone and expand on the first shor
   await expect(trace.getByText('Stored reading', { exact: true })).toBeHidden()
 })
 
+test('a very long span name fits the disclosure and stays readable in full', async ({
+  workspace: { page },
+}) => {
+  const name = 'execute_tool ' + 'w'.repeat(242) + '🔌' + 'w'.repeat(524288) + '-last'
+  const tool = {
+    traceId,
+    spanId,
+    name,
+    attributes: [{ key: 'gen_ai.operation.name', value: { stringValue: 'execute_tool' } }],
+  }
+  await upload(page, 'tool.jsonl', {
+    resourceSpans: [{ scopeSpans: [{ spans: [tool] }] }],
+  })
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.addStyleTag({ content: 'html { font-size: 200% } body { font-size: 0.875rem }' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  const call = page.locator('details[data-span]')
+  const summary = call.locator('summary')
+  await summary.focus()
+  await expect(summary).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('Enter')
+  const full = call.locator('pre').filter({ hasText: '-last' })
+  await expect(full).toHaveAttribute('tabindex', '0')
+  expect(await full.evaluate((box, expected) => box.textContent === expected, name)).toBe(true)
+  await full.focus()
+  await page.keyboard.press('End')
+  await expect.poll(() => full.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  await page.getByRole('button', { name: /^Fail\b/ }).click()
+  const picker = page.getByLabel('Link a tool call')
+  await picker.selectOption(spanId)
+  const title = await picker.locator('option:checked').innerText()
+  await expect(summary).toContainText(title.split(' · ')[1]!)
+  expect(title).not.toMatch(/[\uD800-\uDFFF]/u)
+})
+
 test('inspecting a saved failure moves the keyboard to the linked call', async ({
   workspace: { page },
 }) => {

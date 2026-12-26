@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { current, modes, type Mode, type Rubric } from './session'
 import { control, type Props } from './fields'
@@ -43,7 +43,7 @@ export function Editor({
     failed: value.failed.trim(),
   })
   const changed = !!mode && JSON.stringify(normalize(fields)) !== JSON.stringify(normalize(initial))
-  const affected = mode ? current(state, mode).size : 0
+  const affected = useMemo(() => (mode ? current(state, mode).size : 0), [state, mode])
   const history = state.modes.filter((item) => item.id === mode?.id)
   async function submit() {
     if (mode && !reason.trim()) return

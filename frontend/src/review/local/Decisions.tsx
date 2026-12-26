@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, Clock3, Undo2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { spanTitle } from '@/components/utils'
 import { canUseShortcut } from '@/layout/keys'
 import { reviewHref } from '@/local/itemRoutes'
 import type { Execution } from '@/local/api'
@@ -60,7 +61,7 @@ export function Decisions({
       .filter((span) => span.operation === 'tool' && span.id)
       .map((span, i) => (
         <option key={span.id} value={span.id ?? ''}>
-          {i + 1} · {span.name}
+          {i + 1} · {spanTitle(span.name)}
         </option>
       ))
   }, [trace, writing])

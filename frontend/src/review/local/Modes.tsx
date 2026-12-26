@@ -1,87 +1,53 @@
-import { itemHref } from '@/local/itemRoutes'
-import type { LocalApi } from '@/local/api'
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { accessProblem, type LocalApi } from '@/local/api'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { current, exportNotes, modes, type Label, type Mode } from './session'
+import { focusPanel, keepFocusVisible } from '@/components/utils'
+import { current, exportNotes, modes, type Mode } from './session'
 import { Editor } from './Editor'
+import { NoteBlock } from './NoteBlock'
 import { control, type Props } from './fields'
 
 const notesPerBlock = 32
 
-function keepFocusVisible(list: HTMLDivElement | null) {
-  if (!list) return
-  const observer = new ResizeObserver(() => {
-    const active = document.activeElement
-    if (active && list.contains(active)) active.scrollIntoView({ block: 'nearest' })
-  })
-  observer.observe(list)
-  // The outer pane still shrinks once the list reaches its minimum height.
-  if (list.parentElement) observer.observe(list.parentElement)
-  return () => observer.disconnect()
+function showExportError(message: HTMLParagraphElement | null) {
+  if (document.activeElement === document.body) focusPanel(message)
 }
-
-const Note = memo(function Note({
-  note,
-  project,
-  modes,
-  locked,
-  checked,
-  hidden,
-  toggle,
-}: {
-  note: Label
-  project: string
-  modes: Mode[]
-  locked: boolean
-  checked: boolean
-  hidden: boolean
-  toggle: (id: number, checked: boolean) => void
-}) {
-  return (
-    <div hidden={hidden} className="flex gap-3 border-b pb-4">
-      <input
-        type="checkbox"
-        className="mt-1 size-4 shrink-0"
-        id={'note-' + note.id}
-        checked={checked}
-        onChange={(event) => toggle(note.id, event.target.checked)}
-      />
-      <div className="min-w-0 space-y-1">
-        <a
-          className="text-xs text-link hover:underline"
-          href={itemHref(project, note.execution)}
-          onClick={(event) => {
-            if (locked) event.preventDefault()
-          }}
-        >
-          Inspect trace #{note.execution}
-        </a>
-        <label className="block cursor-pointer whitespace-pre-wrap" htmlFor={'note-' + note.id}>
-          {note.note}
-        </label>
-        {modes.map((mode) => (
-          <span
-            key={mode.id}
-            className="badge mr-1 max-w-full bg-accent whitespace-normal text-link"
-          >
-            {mode.name}
-          </span>
-        ))}
-      </div>
-    </div>
-  )
-})
 
 export function Modes(props: Props & { api: LocalApi; project: string }) {
   const { state, save, busy, dirty } = props
   const options = useMemo(() => modes(state), [state])
   const [editing, setEditing] = useState<number>()
+  const [restore, setRestore] = useState<number>()
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const list = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => keepFocusVisible(list.current), [])
+  const following = useRef(false)
+  function stopFollowing() {
+    following.current = false
+  }
+  useLayoutEffect(() => {
+    const pane = list.current!
+    const stop = keepFocusVisible(pane)
+    let frame = 0
+    // Blocks above a focused note can change height after the browser scrolls.
+    function revealNote() {
+      if (!following.current) return
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const active = document.activeElement
+        if (following.current && active && pane.contains(active))
+          active.scrollIntoView({ block: 'nearest' })
+      })
+    }
+    pane.addEventListener('contentvisibilityautostatechange', revealNote, true)
+    return () => {
+      cancelAnimationFrame(frame)
+      pane.removeEventListener('contentvisibilityautostatechange', revealNote, true)
+      stop?.()
+    }
+  }, [])
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0
   }, [filter, query])
@@ -107,11 +73,20 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
     }
     return { notes, blocks, counts }
   }, [state, options])
+  const searchNotes = useMemo(() => {
+    let texts: string[] | undefined
+    return (needle: string) => {
+      if (!needle) {
+        texts = undefined
+        return notes
+      }
+      const index = (texts ??= notes.map(({ note }) => note.note.toLowerCase()))
+      return notes.filter((_, i) => index[i]!.includes(needle))
+    }
+  }, [notes])
   const shown = useMemo(() => {
-    const needle = query.toLowerCase()
     const matches = new Set<number>()
-    for (const { note } of notes) {
-      if (needle && !note.note.toLowerCase().includes(needle)) continue
+    for (const { note } of searchNotes(query.toLowerCase())) {
       const groups = state.groups[note.id] ?? []
       if (
         filter === 'all' ||
@@ -120,7 +95,7 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
         matches.add(note.id)
     }
     return matches
-  }, [notes, state.groups, query, filter])
+  }, [searchNotes, state.groups, query, filter])
   function noteCount(id: number) {
     const count = counts.get(id) ?? 0
     return count === 1 ? '1 note' : count + ' notes'
@@ -131,7 +106,10 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
   const selection = new Set(selected)
   const checked = [...shown].filter((id) => selection.has(id))
   async function group(operation: 'add' | 'move' | 'remove') {
-    if (await save({ kind: 'group', operation, notes: checked, mode: target })) setSelected([])
+    if (await save({ kind: 'group', operation, notes: checked, mode: target })) {
+      const submitted = new Set(checked)
+      setSelected((ids) => ids.filter((id) => !submitted.has(id)))
+    }
   }
   return (
     <main className="page grid w-full gap-8 overflow-y-auto [overflow-wrap:anywhere] lg:flex-1 lg:grid-cols-[1.4fr_1fr] lg:grid-rows-[minmax(0,1fr)]">
@@ -218,7 +196,10 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
               try {
                 await exportNotes(props.api, checked, state)
               } catch (reason) {
-                setExportError(reason instanceof Error ? reason.message : 'Export failed.')
+                setExportError(
+                  accessProblem(reason) ??
+                    (reason instanceof Error ? reason.message : 'Export failed.'),
+                )
               } finally {
                 setExporting(false)
               }
@@ -227,7 +208,7 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
             {exporting ? 'Exporting…' : `Export selected (${checked.length})`}
           </Button>
           {exportError && (
-            <p role="alert" className="text-danger">
+            <p ref={showExportError} tabIndex={-1} role="alert" className="scroll-mt-2 text-danger">
               {exportError}
             </p>
           )}
@@ -244,41 +225,36 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
           hidden={!shown.size}
           role="region"
           aria-label="Failure notes"
+          onFocus={(event) => {
+            following.current = event.target !== event.currentTarget
+          }}
+          onBlur={stopFollowing}
+          onKeyDown={(event) => {
+            if (event.key !== ' ' || !(event.target instanceof HTMLInputElement)) stopFollowing()
+          }}
+          onPointerDown={stopFollowing}
+          onWheel={stopFollowing}
+          onClick={(event) => {
+            // A pointer click focuses the checkbox again after pointerdown. Space has no click count.
+            if (event.detail > 0) stopFollowing()
+            if ((editing !== undefined || busy) && event.target instanceof HTMLAnchorElement)
+              event.preventDefault()
+          }}
           className="-mx-1 space-y-4 overflow-y-auto p-1 max-lg:max-h-[50dvh] lg:min-h-32"
         >
-          {blocks.map((block, index) => {
-            const count = block.filter(({ note }) => shown.has(note.id)).length
-            // Sparse matches need their real height to keep focused rows in view.
-            const defer = count >= notesPerBlock / 2
-            return (
-              <div
-                key={index}
-                hidden={!count}
-                className="space-y-4"
-                style={
-                  defer
-                    ? {
-                        contentVisibility: 'auto',
-                        containIntrinsicBlockSize: `auto ${count * 5}rem`,
-                      }
-                    : undefined
-                }
-              >
-                {block.map(({ note, groups }) => (
-                  <Note
-                    key={note.id}
-                    note={note}
-                    modes={groups}
-                    project={props.project}
-                    locked={editing !== undefined || busy}
-                    checked={selection.has(note.id)}
-                    hidden={count > 0 && !shown.has(note.id)}
-                    toggle={toggle}
-                  />
-                ))}
-              </div>
-            )
-          })}
+          {blocks.map((block, index) => (
+            <NoteBlock
+              key={index}
+              rows={block.map(({ note, groups }) => ({
+                note,
+                groups,
+                visible: shown.has(note.id),
+                checked: selection.has(note.id),
+              }))}
+              project={props.project}
+              toggle={toggle}
+            />
+          ))}
         </div>
       </section>
       <section className="min-w-0 space-y-4 lg:overflow-y-auto lg:p-1">
@@ -288,6 +264,7 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
             mode={options.find((m) => m.id === editing)}
             close={() => {
               dirty(false)
+              setRestore(editing)
               setEditing(undefined)
             }}
           />
@@ -295,7 +272,7 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
           <>
             <div className="flex items-center justify-between">
               <h2>Failure modes</h2>
-              <Button size="sm" onClick={() => setEditing(0)}>
+              <Button size="sm" autoFocus={restore === 0} onClick={() => setEditing(0)}>
                 New mode
               </Button>
             </div>
@@ -303,7 +280,12 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
               <article key={m.id} className="space-y-2 rounded-lg border p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h2>{m.name}</h2>
-                  <Button size="sm" variant="outline" onClick={() => setEditing(m.id)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    autoFocus={restore === m.id}
+                    onClick={() => setEditing(m.id)}
+                  >
                     Edit
                   </Button>
                 </div>

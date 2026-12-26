@@ -1,5 +1,6 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { projectBusyNotice, type LocalApi } from '@/local/api'
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
+import type { LocalApi } from '@/local/api'
+import { ReadError } from '@/local/ReadError'
 import { useLocalRead } from '@/local/useLocalRead'
 import { Button } from '@/components/ui/button'
 import { TraceNavigation } from '@/trace/TraceNavigation'
@@ -28,9 +29,8 @@ type Props = {
 function Load({
   api,
   item,
-  retry,
   ...props
-}: { item: Summary; api: LocalApi; retry: () => void } & Omit<
+}: { item: Summary; api: LocalApi } & Omit<
   React.ComponentProps<typeof Decisions>,
   'trace' | 'revision'
 >) {
@@ -53,28 +53,20 @@ function Load({
         Loading evidence…
       </p>
     )
-  if (result.kind !== 'ready')
+  if (result.kind !== 'ready') {
     return (
       <div className="page space-y-3">
-        <p role="alert">
+        <ReadError {...result} focusRetry>
           {result.kind === 'over-budget'
             ? 'This trace exceeds the display limit. The original evidence is still retained.'
-            : (result.kind === 'error' && result.message) ||
-              'Trace unavailable. Reload the review queue.'}
-        </p>
-        {result.kind === 'error' && result.message === projectBusyNotice && (
-          <Button onClick={retry}>Try again</Button>
-        )}
+            : result.kind === 'missing'
+              ? 'Trace unavailable. Reload the review queue.'
+              : 'Could not load this trace. Check the import server.'}
+        </ReadError>
       </div>
     )
-  return (
-    <Decisions
-      key={label}
-      trace={result.value}
-      revision={item.revision}
-      {...props}
-    />
-  )
+  }
+  return <Decisions key={label} trace={result.value} revision={item.revision} {...props} />
 }
 
 export function Queue({
@@ -93,16 +85,16 @@ export function Queue({
   filter,
   setFilter,
 }: Props) {
-  const [attempt, setAttempt] = useState(0)
-  const { labels, counts, last } = useMemo(() => {
-    const labels = current(state, mode)
+  const { labels, counts, last, history } = useMemo(() => {
+    const history = state.history.filter((entry) => entry.mode === (mode?.id ?? 0))
+    const labels = current({ ...state, history }, mode)
     const counts = { Untouched: state.items.length - labels.size, Deferred: 0, Done: 0 }
     let last: Label | undefined
     for (const label of labels.values()) {
       counts[status(label)]++
       if (!last || label.id > last.id) last = label
     }
-    return { labels, counts, last }
+    return { labels, counts, last, history }
   }, [state, mode])
   const items = useMemo(
     () =>
@@ -183,14 +175,11 @@ export function Queue({
         <Load
           project={project}
           api={api}
-          key={active.id + ':' + active.revision + ':' + attempt}
-          retry={() => setAttempt((n) => n + 1)}
+          key={active.id + ':' + active.revision}
           item={active}
           mode={mode}
           label={labels.get(active.id)}
-          history={state.history.filter(
-            (entry) => entry.execution === active.id && entry.mode === (mode?.id ?? 0),
-          )}
+          history={history.filter((entry) => entry.execution === active.id)}
           move={(delta) => move(index + delta)}
           advance={advance}
           undo={undo}

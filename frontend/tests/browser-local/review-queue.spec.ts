@@ -42,32 +42,65 @@ test('review finishes untouched traces first and undo restores the latest decisi
   await expect(evidence).toBeFocused()
 })
 
-test('a busy queue and its only trace can each retry without reloading or saving', async ({
+for (const issue of ['a busy queue', 'a lost connection']) {
+  test(`Review and its only trace can retry after ${issue} without reloading or saving`, async ({
+    workspace: { page },
+  }) => {
+    await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8' })
+    const busy = issue === 'a busy queue'
+    const fail = (route: Route) =>
+      busy ? route.fulfill({ status: 503, json: { detail: 'project_busy' } }) : route.abort()
+    await page.route('**/api/review', fail, { times: 2 })
+    await page.route('**/api/items/*', fail, { times: 1 })
+    const requests: string[] = []
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) requests.push('reload')
+      if (request.url().endsWith('/api/review')) requests.push(request.postDataJSON().kind)
+    })
+    await page.getByRole('link', { name: 'Review', exact: true }).click()
+    const alert = page.getByRole('alert')
+    const waiting = 'Another save is still running'
+    const retry = page.getByRole('button', { name: 'Try again' })
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(alert).toContainText(busy ? waiting : 'Could not open review')
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(retry).toBeVisible()
+      await expect(retry).toBeFocused()
+      const request = page.waitForRequest('**/api/review')
+      await page.keyboard.press('Enter')
+      await request
+    }
+    await expect(page.getByRole('heading', { name: /^Trace #/ })).toBeVisible()
+    await expect(alert).toContainText(busy ? waiting : 'Could not load this trace')
+    await expect(page.getByRole('button', { name: /^Pass/ })).toHaveCount(0)
+    await expect(retry).toBeFocused()
+    await page.keyboard.press('p')
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Meter', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Pass/ })).toBeEnabled()
+    await expect(page.getByText('0 done · 0 deferred · 1 untouched')).toBeVisible()
+    expect(requests).toEqual(['open', 'open', 'open'])
+  })
+}
+
+test('an expired link or a changed project needs fresh access before retrying', async ({
   workspace: { page },
 }) => {
   await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8' })
-  const busy = (route: Route) => route.fulfill({ status: 503, json: { detail: 'project_busy' } })
-  await page.route('**/api/review', busy, { times: 1 })
-  await page.route('**/api/items/*', busy, { times: 1 })
-  const requests: string[] = []
-  page.on('request', (request) => {
-    if (request.isNavigationRequest()) requests.push('reload')
-    if (request.url().endsWith('/api/review')) requests.push(request.postDataJSON().kind)
-  })
-  await page.getByRole('link', { name: 'Review', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('Another save is still running')
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  const review = page.getByRole('link', { name: 'Review', exact: true })
   const retry = page.getByRole('button', { name: 'Try again' })
-  await retry.click()
-  await expect(page.getByRole('heading', { name: /^Trace #/ })).toBeVisible()
-  await expect(page.getByRole('alert')).toContainText('Another save is still running')
+  await page.route('**/api/review', (route) => route.fulfill({ status: 401 }), { times: 1 })
+  await review.click()
+  await expect(page.getByRole('alert')).toContainText('Open the private access link')
+  await expect(retry).toHaveCount(0)
+  await page.getByRole('link', { name: 'Back to Items' }).click()
+  await page.route('**/api/items/*', (route) =>
+    route.fulfill({ status: 409, json: { detail: 'project_changed' } }),
+  )
+  await review.click()
+  await expect(page.getByRole('alert')).toContainText('project changed')
+  await expect(retry).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Pass/ })).toHaveCount(0)
-  await page.keyboard.press('p')
-  await retry.click()
-  await expect(page.getByText('Meter', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Pass/ })).toBeEnabled()
-  await expect(page.getByText('0 done · 0 deferred · 1 untouched')).toBeVisible()
-  expect(requests).toEqual(['open', 'open'])
 })
 
 test('moving past a stalled trace cancels its request and only enables the new verdict', async ({
