@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, Clock3, Undo2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { canUseShortcut } from '@/layout/keys'
 import { reviewHref } from '@/local/itemRoutes'
 import type { Execution } from '@/local/api'
 import { ExecutionDetail } from '@/local/ItemsPage'
+import { PanelJump } from '../PanelJump'
 import type { Label, Mode, Save } from './session'
 
 type Props = {
@@ -21,6 +22,7 @@ type Props = {
   canUndo: boolean
   dirty: (value: boolean) => void
   busy: boolean
+  error: string
 }
 
 export function Decisions({
@@ -37,24 +39,48 @@ export function Decisions({
   canUndo,
   dirty,
   busy,
+  error,
 }: Props) {
   const blocked = trace.conflicting !== false
   const evidence = useRef<HTMLDivElement>(null)
-  const calls = trace.trace?.spans.filter((span) => span.operation === 'tool' && span.id) ?? []
   function inspect(id: string) {
     const details = evidence.current?.querySelectorAll<HTMLDetailsElement>('details[data-span]')
     const linked = Array.from(details ?? []).find((d) => d.dataset.span === id)
     if (linked) {
       linked.open = true
-      linked.scrollIntoView({ block: 'center' })
+      const summary = linked.querySelector('summary')
+      summary?.focus({ preventScroll: true })
+      summary?.scrollIntoView({ block: 'center' })
     }
   }
   const [writing, setWriting] = useState(false)
+  const callOptions = useMemo(() => {
+    if (!writing || !trace.trace) return []
+    return trace.trace.spans
+      .filter((span) => span.operation === 'tool' && span.id)
+      .map((span, i) => (
+        <option key={span.id} value={span.id ?? ''}>
+          {i + 1} · {span.name}
+        </option>
+      ))
+  }, [trace, writing])
   const [note, setNote] = useState(label?.note ?? '')
   const [call, setCall] = useState(label?.call ?? '')
   const [reason, setReason] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   const reasonInput = useRef<HTMLInputElement>(null)
+  const alert = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (error) alert.current?.scrollIntoView({ block: 'nearest' })
+  }, [error])
+  function discard() {
+    document.getElementById('review-panel')?.focus({ preventScroll: true })
+    setWriting(false)
+    setReason('')
+    setNote(label?.note ?? '')
+    setCall(label?.call ?? '')
+    dirty(false)
+  }
   function fail() {
     setWriting(true)
     dirty(true)
@@ -91,16 +117,23 @@ export function Decisions({
       advance()
     }
   }
-  useEffect(() => {
+  // Long traces can paint before passive effects register the first shortcut.
+  useLayoutEffect(() => {
     function key(event: KeyboardEvent) {
       if (!canUseShortcut(event) || event.metaKey || event.ctrlKey || busy) return
       const k = event.key.toLowerCase()
       if (k === 'e') {
         const spans = Array.from(evidence.current?.querySelectorAll('details') ?? [])
+        const active = document.activeElement?.closest('details')
         const open = spans.some((span) => !span.open)
         spans.forEach((span) => {
           span.open = open
         })
+        if (active && evidence.current?.contains(active)) {
+          const summary = active.querySelector('summary')
+          summary?.focus({ preventScroll: true })
+          summary?.scrollIntoView({ block: 'nearest' })
+        }
       } else if (k === 'j' || k === 'arrowright') move(1)
       else if (k === 'k' || k === 'arrowleft') move(-1)
       else if (k === 'u' && canUndo && !writing) undo()
@@ -120,20 +153,25 @@ export function Decisions({
     <div className="review-grid">
       <div
         ref={evidence}
-        className="min-w-0 space-y-4 overflow-y-auto p-5 sm:p-8 lg:px-12"
+        id="evidence"
+        className="min-w-0 space-y-2 overflow-y-auto px-4 py-2 [overflow-wrap:anywhere] sm:px-6 lg:space-y-4 lg:px-8 lg:py-6"
         tabIndex={0}
         role="region"
-        aria-label="Trace evidence"
+        aria-label="Execution details"
       >
-        <ExecutionDetail item={trace} />
+        <PanelJump to="review-panel">Jump to decision</PanelJump>
+        <ExecutionDetail item={trace} inQueue />
       </div>
       <aside
+        id="review-panel"
+        tabIndex={-1}
         aria-label="Review decision"
-        className="min-w-0 space-y-5 overflow-y-auto border-t bg-muted p-5 [overflow-wrap:anywhere] lg:border-l lg:border-t-0"
+        className="min-w-0 space-y-5 overflow-y-auto border-t bg-muted p-[20px] [overflow-wrap:anywhere] lg:border-l lg:border-t-0"
       >
         <div className="space-y-2">
-          <div className="text-xs font-medium text-secondary">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs font-medium text-secondary">
             {mode ? 'Failure mode · Revision ' + mode.revision : 'Outcome · First pass'}
+            <PanelJump to="evidence">Back to evidence</PanelJump>
           </div>
           <h2>{mode?.name ?? 'Did the user get a usable answer?'}</h2>
           {mode && (
@@ -188,8 +226,9 @@ export function Decisions({
             </label>
           )}
           {!writing ? (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="flex flex-wrap gap-2 [&>button]:whitespace-nowrap [&>button]:px-2">
               <Button
+                className="flex-1"
                 disabled={blocked}
                 variant="outline"
                 onClick={() => decide(mode ? 'Present' : 'Pass')}
@@ -198,6 +237,7 @@ export function Decisions({
                 {mode ? 'Present' : 'Pass'} <kbd>P</kbd>
               </Button>
               <Button
+                className="flex-1"
                 disabled={blocked}
                 variant="outline"
                 onClick={() => (mode ? decide('Absent') : fail())}
@@ -206,13 +246,18 @@ export function Decisions({
                 {mode ? 'Absent' : 'Fail'} <kbd>F</kbd>
               </Button>
               <Button
-                className="col-span-2"
+                className="w-full"
                 variant="ghost"
                 onClick={() => decide(mode ? 'Unreviewed' : 'Defer')}
               >
                 <Clock3 />
                 {mode ? 'Unreviewed' : 'Defer'} <kbd>D</kbd>
               </Button>
+              {reason.trim() && (
+                <Button className="w-full" variant="ghost" onClick={discard}>
+                  Discard
+                </Button>
+              )}
             </div>
           ) : (
             <>
@@ -235,7 +280,7 @@ export function Decisions({
                   }}
                 />
               </label>
-              {calls.length > 0 && (
+              {callOptions.length > 0 && (
                 <select
                   aria-label="Link a tool call"
                   className="w-full rounded-md border bg-background p-2"
@@ -243,30 +288,23 @@ export function Decisions({
                   onChange={(event) => setCall(event.target.value)}
                 >
                   <option value="">No linked call</option>
-                  {calls.map((c, i) => (
-                    <option key={c.id} value={c.id ?? ''}>
-                      {i + 1} · {c.name}
-                    </option>
-                  ))}
+                  {callOptions}
                 </select>
               )}
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button disabled={!note.trim() || (!!label && !reason.trim())} onClick={() => decide('Fail')}>
                   Save failure
                 </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setWriting(false)
-                    dirty(reason.trim().length > 0)
-                    setNote(label?.note ?? '')
-                    setCall(label?.call ?? '')
-                  }}
-                >
+                <Button variant="ghost" onClick={discard}>
                   Discard
                 </Button>
               </div>
             </>
+          )}
+          {error && (
+            <p ref={alert} role="alert" className="text-sm text-danger">
+              {error}
+            </p>
           )}
           <Button variant="ghost" size="sm" disabled={!canUndo || writing} onClick={undo}>
             <Undo2 />
