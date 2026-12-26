@@ -292,6 +292,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/regressions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Regression Cases */
+        post: operations["regression_cases_api_regressions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/review": {
         parameters: {
             query?: never;
@@ -565,6 +582,19 @@ export interface components {
             /** Valid */
             valid: number;
         };
+        /** CreatePair */
+        CreatePair: {
+            /** Contrast */
+            contrast: number;
+            /** Failure */
+            failure: number;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "create";
+            rule: components["schemas"]["RegressionRule"];
+        };
         /** Criteria */
         Criteria: {
             /** Definition */
@@ -612,6 +642,8 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** @enum {string} */
+        Decision: "Pass" | "Fail" | "Defer";
         /** Define */
         Define: {
             fields: components["schemas"]["Rubric"];
@@ -750,6 +782,36 @@ export interface components {
             text: string;
             /** Truncated */
             truncated: boolean;
+        };
+        /** Example */
+        Example: {
+            /** Execution */
+            execution: string;
+            /** Input Id */
+            input_id: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: number;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "Pass" | "Fail";
+            /** Source */
+            source: string;
+        };
+        /** ExportPair */
+        ExportPair: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "export";
+            /** Pair */
+            pair: string;
+            /** Revision */
+            revision: number;
         };
         /** FieldConflict */
         FieldConflict: {
@@ -1003,6 +1065,14 @@ export interface components {
             /** Maximum */
             maximum: number;
         };
+        /** ListPairs */
+        ListPairs: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "list";
+        };
         /** ListTests */
         ListTests: {
             /**
@@ -1159,6 +1229,39 @@ export interface components {
             /** Input Id */
             input_id: string | null;
         };
+        /** PairExport */
+        PairExport: {
+            /** Id */
+            id: string;
+            /** Preserve */
+            preserve: string;
+            /** Repair */
+            repair: string;
+            /** Revision */
+            revision: number;
+            /** Rule */
+            rule: string;
+            /**
+             * Selection
+             * @constant
+             */
+            selection: "challenge";
+        };
+        /** PairPreview */
+        PairPreview: {
+            /** Batch */
+            batch: string;
+            /** Contrast */
+            contrast: components["schemas"]["Attempt"][];
+            /** Failure */
+            failure: components["schemas"]["Attempt"][];
+            /** Pair */
+            pair: string;
+            /** Revision */
+            revision: number;
+            /** Token */
+            token: string;
+        };
         /** Payload */
         Payload: {
             evidence: components["schemas"]["Evidence"];
@@ -1207,6 +1310,20 @@ export interface components {
             /** Rubric */
             rubric: number;
             settings: components["schemas"]["Settings"];
+        };
+        /** PreviewPair */
+        PreviewPair: {
+            /** Batch */
+            batch: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "preview";
+            /** Pair */
+            pair: string;
+            /** Revision */
+            revision: number;
         };
         /** ProblemResponse */
         ProblemResponse: {
@@ -1303,6 +1420,80 @@ export interface components {
             split: components["schemas"]["Split"];
             status: components["schemas"]["JobStatus"];
             summary?: components["schemas"]["Summary"] | null;
+        };
+        /** RecordCheck */
+        RecordCheck: {
+            /** Batch */
+            batch: string;
+            /** Contrast */
+            contrast: string;
+            /** Failure */
+            failure: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "record";
+            /** Pair */
+            pair: string;
+            preserve: components["schemas"]["Decision"];
+            repair: components["schemas"]["Decision"];
+            /** Revision */
+            revision: number;
+            /** Token */
+            token: string;
+        };
+        /** RegressionCheck */
+        RegressionCheck: {
+            /** Batch */
+            batch: string;
+            /** Contrast */
+            contrast: string;
+            /** Current */
+            current: boolean;
+            /** Failure */
+            failure: string;
+            preserve: components["schemas"]["Decision"];
+            repair: components["schemas"]["Decision"];
+            result: components["schemas"]["Decision"];
+            /** Revision */
+            revision: number;
+        };
+        /** RegressionPair */
+        RegressionPair: {
+            /** Batches */
+            batches: string[];
+            /** Checks */
+            checks: components["schemas"]["RegressionCheck"][];
+            contrast: components["schemas"]["Example"];
+            failure: components["schemas"]["Example"];
+            /** Id */
+            id: string;
+            /** Previous */
+            previous: components["schemas"]["RegressionRule"][];
+            /** Revision */
+            revision: number;
+            rule: components["schemas"]["RegressionRule"];
+        };
+        /** RegressionRule */
+        RegressionRule: {
+            /** Preserve */
+            preserve: string;
+            /** Repair */
+            repair: string;
+            /** Rule */
+            rule: string;
+        };
+        /** RegressionState */
+        RegressionState: {
+            /** Batches */
+            batches: components["schemas"]["SavedBatch"][];
+            /** Examples */
+            examples: components["schemas"]["Example"][];
+            export?: components["schemas"]["PairExport"] | null;
+            /** Pairs */
+            pairs: components["schemas"]["RegressionPair"][];
+            preview?: components["schemas"]["PairPreview"] | null;
         };
         /** Result */
         Result: {
@@ -1409,6 +1600,19 @@ export interface components {
             modes: components["schemas"]["Mode"][];
             /** Version */
             version: number;
+        };
+        /** RevisePair */
+        RevisePair: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "revise";
+            /** Pair */
+            pair: string;
+            /** Revision */
+            revision: number;
+            rule: components["schemas"]["RegressionRule"];
         };
         /** Rubric */
         Rubric: {
@@ -3468,6 +3672,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JudgeState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    regression_cases_api_regressions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListPairs"] | components["schemas"]["CreatePair"] | components["schemas"]["RevisePair"] | components["schemas"]["ExportPair"] | components["schemas"]["PreviewPair"] | components["schemas"]["RecordCheck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegressionState"];
                 };
             };
             /** @description Unauthorized */

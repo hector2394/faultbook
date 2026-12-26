@@ -53,6 +53,8 @@ from faultbook.judges.paid.judge import PaidJudge
 from faultbook.judges.paid.models import BudgetCommand, BudgetState
 from faultbook.judges.paid.openai import OpenAI
 from faultbook.judges.session import judge
+from faultbook.regressions.models import RegressionCommand, RegressionState
+from faultbook.regressions.session import regressions
 from faultbook.review.models import Command, ReviewState
 from faultbook.review.session import ReviewError, review
 
@@ -166,6 +168,14 @@ def _routes(project: Project, scope: str, paid: PaidJudge) -> APIRouter:
             raise HTTPException(409, str(error)) from None
         except DetailUnavailable:
             raise HTTPException(413, "item_evidence_unavailable") from None
+
+    @router.post("/regressions", max_body_size=_MAX_SETTINGS_BYTES)
+    def regression_cases(action: RegressionCommand) -> RegressionState:
+        try:
+            with project.ui_database.transaction() as db:
+                return regressions(db, action)
+        except ReviewError as error:
+            raise HTTPException(409, str(error)) from None
 
     @router.get("/batches")
     def available_batches() -> list[SavedBatch]:
