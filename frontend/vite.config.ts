@@ -11,7 +11,7 @@ if (!version) throw new Error('Missing version in pyproject.toml')
 export default defineConfig({
   base: './',
   define: { __VERSION__: JSON.stringify(version) },
-  build: { manifest: 'manifest.json' },
+  build: { manifest: 'manifest.json', license: { fileName: 'licenses.md' } },
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   test: { include: ['tests/**/*.test.{ts,tsx}'], allowOnly: false },

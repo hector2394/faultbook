@@ -71,8 +71,9 @@ def stage_source(frontend: Path, target: Path) -> dict[str, Path]:
             _copy_file(path, target / key.split("/", 1)[1])
     package = target / "src/faultbook"
     build = {f"static/{name}": path for name, path in frontend_files(frontend).items()}
-    for name in ("geist.txt", "geist-mono.txt"):
-        build[f"font_licenses/{name}"] = ROOT / "frontend/licenses" / name
+    # Vite's licenses.md leaves out packages used only in CSS, such as Tailwind.
+    for name in ("geist.txt", "geist-mono.txt", "tailwindcss.txt"):
+        build[f"licenses/{name}"] = ROOT / "frontend/licenses" / name
     for name, path in build.items():
         _copy_file(path, package / name)
     snapshot = package / "demo-v1.sqlite3"
