@@ -254,12 +254,18 @@ def _cost(
 
 def summarize_trace(fragments: Iterable[Fragment]) -> TraceSummary:
     """Fold one source and trace after staging. Never join on span ID alone."""
+    return summarize_measured(
+        (row, len(canonical([row.raw, row.envelope, row.resource, row.scope]))) for row in fragments
+    )
+
+
+def summarize_measured(fragments: Iterable[tuple[Fragment, int]]) -> TraceSummary:
     spans: dict[str | int, list[Fragment]] = defaultdict(list)
     logs: dict[str | int, list[Fragment]] = defaultdict(list)
     scope: tuple[str, str | None] | None = None
     size = 0
-    for index, row in enumerate(fragments):
-        size += len(canonical([row.raw, row.envelope, row.resource, row.scope]))
+    for index, (row, length) in enumerate(fragments):
+        size += length
         if index >= MAX_TRACE_FRAGMENTS or size > MAX_TRACE_BYTES:
             raise ValueError("OTLP trace exceeds summary limit")
         if scope is None:

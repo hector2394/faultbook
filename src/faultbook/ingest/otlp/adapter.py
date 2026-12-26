@@ -22,7 +22,7 @@ from faultbook.ingest.otlp.reader import (
     decode_fragment,
     read_fragments,
 )
-from faultbook.ingest.otlp.summary import TraceSummary, summarize_trace
+from faultbook.ingest.otlp.summary import TraceSummary, summarize_measured
 from faultbook.ingest.otlp.values import (
     ARGUMENTS,
     INPUT,
@@ -57,22 +57,26 @@ class RecordTypes[T](Protocol):
     def Outcome(self) -> Callable[..., object]: ...
 
 
-def _original(row: Fragment) -> Fields:
+def _observation(signal: str, source: str, raw: Fields, context: ScopeContext) -> Fields:
+    return {
+        signal: raw,
+        "source": source,
+        "resource": context.resource,
+        "scope": context.scope,
+        "envelope": context.envelope,
+    }
+
+
+def _original(row: Fragment) -> tuple[str, Fields, int]:
     # Each observation keeps its own raw encoding. Only normalized fields compete.
     signal = "log" if row.is_log else "span"
-    original: Fields = {
-        signal: row.raw,
-        "source": row.source,
-        "resource": row.resource,
-        "scope": row.scope,
-        "envelope": row.envelope,
-    }
+    original = _observation(signal, row.source, row.raw, row.context)
     # Storage keeps span locations separately. Unlinked logs also need them on readback.
     if row.is_log:
         original["line"] = row.line
         original["pointer"] = row.pointer
-    digest = sha256(canonical(original).encode()).hexdigest()
-    return {_PREFIX[signal] + digest: original}
+    encoded = canonical(original).encode()
+    return _PREFIX[signal] + sha256(encoded).hexdigest(), original, len(encoded)
 
 
 def _signals(row: Fragment, kind: Operation) -> Fields:
@@ -111,6 +115,7 @@ def _step(row: Fragment, records: RecordTypes[object]) -> object:
                 value=fields[RESULT],
                 truncated="truncated" in flags,
             )
+    key, original, _ = _original(row)
     return records.Step(
         step_id=row.span_id,
         parent_id=row.parent_id,
@@ -119,7 +124,7 @@ def _step(row: Fragment, records: RecordTypes[object]) -> object:
         end_ns=row.end_ns,
         status=row.status,
         signals=signals,
-        attributes=_original(row),
+        attributes={key: original},
         parts=parts,
         outcome=outcome,
     )
@@ -185,7 +190,7 @@ def reader[T](records: RecordTypes[T], *, source: str) -> Callable[[Path], Itera
     return read
 
 
-def _restore(source: str, step_id: Value, key: str, original: Fields) -> Fragment:
+def _restore(source: str, step_id: Value, key: str, original: Fields) -> tuple[Fragment, int]:
     if original.get("source") != source:
         raise ValueError("Mismatched OTLP source")
     is_log = key.startswith(_PREFIX["log"])
@@ -210,9 +215,10 @@ def _restore(source: str, step_id: Value, key: str, original: Fields) -> Fragmen
         raw=as_object(original.get("log" if is_log else "span")),
         context=context,
     )
-    if (row.span_id is not None and row.span_id != step_id) or key not in _original(row):
+    expected, _, length = _original(row)
+    if (row.span_id is not None and row.span_id != step_id) or key != expected:
         raise ValueError("Invalid stored OTLP observation")
-    return row
+    return row, length
 
 
 def summarize_stored(
@@ -220,13 +226,23 @@ def summarize_stored(
 ) -> TraceSummary:
     """Read one item's original observations after storage has grouped all contributing files."""
 
-    def observations() -> Iterator[Fragment]:
+    def observations() -> Iterator[tuple[Fragment, int]]:
+        overhead = None
         prefixes = tuple(_PREFIX.values())
         for path, value in facts:
             match path:
                 case ("steps", step_id, "attributes", str(key)) if key.startswith(prefixes):
-                    yield _with_system_context(_restore(source, step_id, key, as_object(value)))
+                    row, length = _restore(source, step_id, key, as_object(value))
                 case _:
                     continue
+            if row.is_log:
+                size = len(canonical([row.raw, row.envelope, row.resource, row.scope]))
+            else:
+                # Spans share the same source and field names. Logs have variable locations.
+                if overhead is None:
+                    empty = _observation("span", source, {}, ScopeContext({}, {}, {}, {}))
+                    overhead = len(canonical(empty)) - len("[{},{},{},{}]")
+                size = length - overhead
+            yield _with_system_context(row), size
 
-    return summarize_trace(observations())
+    return summarize_measured(observations())
