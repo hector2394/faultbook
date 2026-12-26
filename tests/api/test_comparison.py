@@ -4,6 +4,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from faultbook.ingest.project import Project
+from faultbook.judges.blind.cohort import find_cohort
 from tests.api.test_ingest import MAPPING, ROW, client, put
 
 
@@ -79,6 +80,39 @@ def test_completion_is_matched_by_input_across_selected_batches(tmp_path: Path) 
         saved(ui, "v3", *series("c", set())[:3])
         assert compare(ui, a, b) == original
         assert [b["versions"]["model"] for b in ui.get("/api/batches").json()] == ["v1", "v2", "v3"]
+
+
+def test_filtered_totals_exclude_reruns_from_future_blind_tests(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        a = saved(ui, "before", run("hidden", "a", error="timeout"))
+        b = saved(ui, "after", run("hidden", "b"))
+        saved(ui, "other", run("unrelated", "c"))
+        for _ in range(2):
+            report = compare(ui, a, b, filter="regressed")
+            assert report["rows"] == [] and report["counts"]["recovered"] == 1
+        saved(ui, "blind", run("hidden", "d"), run("unrelated", "e"), split="test")
+        with project.ui_database.read_connection() as db:
+            cohort = find_cohort(db, set())
+            assert cohort.seen == 1 and len(cohort.runs) == 1
+            ((item,),) = db.execute("SELECT item_id FROM group_events WHERE kind='exposure'")
+            assert item is None
+
+
+def test_off_page_and_unpaired_inputs_are_seen_only_on_a_valid_comparison(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        a = saved(ui, "before", *(run(i, f"a{i}") for i in range(26)))
+        b = saved(ui, "after", *(run(i, f"b{i}") for i in range(27)))
+        invalid = {"before": a, "after": b, "choices": [{"side": "after", "key": "0" * 32}]}
+        assert ui.post("/api/compare", json=invalid).status_code == 409
+        with project.ui_database.read_connection() as db:
+            assert not db.execute("SELECT id FROM input_groups WHERE exposed").fetchall()
+        report = compare(ui, a, b)
+        assert len(report["rows"]) == 25 and report["counts"]["unpaired"] == 1
+        saved(ui, "blind", run(25, "rerun"), run(26, "only-after"), split="test")
+        with project.ui_database.read_connection() as db:
+            assert find_cohort(db, set()).seen == 2
 
 
 def test_multiple_attempts_need_explicit_selection_and_do_not_hide_missing_results(

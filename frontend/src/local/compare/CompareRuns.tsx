@@ -50,6 +50,10 @@ export function CompareRuns({ api, project, spec, update }: Props) {
         Match development executions by input ID within one source. A completed response can still
         be wrong. Check the review labels and evidence.
       </p>
+      <p>
+        Choosing both batches excludes every input in the totals from future blind tests, even
+        when a filter or another page hides it.
+      </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <BatchMenu
           label="Before"

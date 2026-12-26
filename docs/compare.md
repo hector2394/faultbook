@@ -22,6 +22,8 @@ The two fictional batches below each contain two completed requests. The total h
 
 ## Which attempts count
 
+Choosing both batches marks every input in the totals as seen, including unpaired inputs and rows on other pages. Filters only change which rows you see. Keep any inputs you plan to use for a blind test in a separate test batch from the start.
+
 Use a permanent ID for the input and a fresh execution ID for each attempt. A numeric ID and a string containing the same digits are distinct. File order and similar prompt text never establish a match. If several attempts qualify, select one on each side. Those choices last until you change batches or reload the page.
 
 Only pairs with distinct executions and a response or explicit error on both sides enter the completion counts. Mark a skipped JSONL result with a mapped **Missing outcome** boolean. An absent counterpart, a missing result, a repeated execution and unresolved evidence stay separate. With OpenTelemetry, Faultbook checks the last model call in a single recorded turn. An incomplete turn cannot establish success.

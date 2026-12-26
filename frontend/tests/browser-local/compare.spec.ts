@@ -19,6 +19,7 @@ test('compare saved batches, inspect a changed result and resolve repeated attem
     { ...meter, run: 'candidate', result: '42 MWh', calls: ['connect', '42 MWh'] },
   ])
   await page.getByRole('link', { name: 'Compare', exact: true }).click()
+  await expect(page.getByText(/every input in the totals/i)).toBeVisible()
   await page.getByRole('combobox', { name: 'Before', exact: true }).selectOption({ index: 1 })
   await page.getByRole('combobox', { name: 'After', exact: true }).selectOption({ index: 1 })
   await expect(page.getByRole('button', { name: 'Unresolved 1' })).toBeVisible()

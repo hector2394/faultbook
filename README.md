@@ -18,7 +18,7 @@ It runs on your computer and needs no account. The built-in model judge requires
 - **Importer**: reads OpenTelemetry spans and logs or ordinary JSONL, and recognizes runs it has already seen.
 - **Split guard**: keeps test and audit runs out of view, including reruns of the same question.
 - **Local project**: a SQLite database plus the original files, stored in a folder only you can read.
-- **Compare** matches saved runs by input ID and shows where the recorded evidence first changed.
+- **Compare** matches saved runs by input ID and shows where the recorded evidence first changed. Every input in the totals stays out of future blind tests.
 - **Review**: shows one run at a time and saves your pass or fail, your note and your failure modes.
 - **Judges**: test every development run for required text, answer length or tool errors, or ask an OpenAI model. See [what the live check covered](docs/paid-judge.md#limits). Results stay hidden until you have labeled every run of the same question.
 - **Blind tests**: compare a frozen judge with your labels on inputs nobody has seen, and report how often it was wrong.

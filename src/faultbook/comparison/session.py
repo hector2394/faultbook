@@ -26,6 +26,7 @@ from faultbook.comparison.models import (
 from faultbook.ingest.jsonl import ADAPTER
 from faultbook.ingest.otlp.summary import SpanEvidence
 from faultbook.ingest.otlp.values import RESULT
+from faultbook.ingest.policy import expose_totals
 from faultbook.ingest.records import canonical
 from faultbook.review.session import ReviewError
 
@@ -95,6 +96,7 @@ def compare(db: sqlite3.Connection, spec: Compare) -> Comparison:
                 )
             )
         total += 1
+    expose_totals(db, {run.group for batch in (left, right) for run in batch.values()})
     return Comparison(
         counts={key: counts[key] for key in get_args(Change.__value__)},
         comparable=sum(
