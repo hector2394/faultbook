@@ -1,4 +1,3 @@
-from math import ceil
 from typing import NamedTuple
 
 from faultbook.judges.checks import ModelName
@@ -11,6 +10,12 @@ class Price(NamedTuple):
 
     input: int
     output: int
+
+    def amount(self, inputs: int, outputs: int) -> int:
+        return (inputs * self.input + outputs * self.output + 99) // 100
+
+    def describe(self) -> str:
+        return f"${self.input / 100:.2f} in, ${self.output / 100:.2f} out per million tokens"
 
 
 PRICES: dict[ModelName, Price] = {
@@ -25,4 +30,4 @@ def charge(model: ModelName, inputs: int, outputs: int) -> int:
     if model == "gpt-5.4-2026-03-05" and inputs > LONG_PROMPT:
         # OpenAI bills longer prompts at twice the input and 1.5 times the output price.
         price = Price(price.input * 2, price.output * 3 // 2)
-    return ceil((inputs * price.input + outputs * price.output) / 100)
+    return price.amount(inputs, outputs)

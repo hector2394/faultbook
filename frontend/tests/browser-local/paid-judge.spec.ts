@@ -25,9 +25,7 @@ async function confirmInputs(page: Page) {
 }
 
 async function freezePaidJudge(page: Page) {
-  await page
-    .getByRole('combobox', { name: /^Check/ })
-    .selectOption({ label: 'OpenAI model (paid)' })
+  await page.getByRole('combobox', { name: /^Check/ }).selectOption({ label: 'Model judge' })
   await page.getByLabel('Approve selected JSONL fields').check()
   await page.getByLabel('Reason for this revision').fill('Let a model read the units')
   await page.getByRole('button', { name: 'Save draft' }).click()
@@ -40,14 +38,46 @@ const reserved = (key: number) => ({
   result: '8 metres',
 })
 
+test('a configured free model previews the selected evidence and requires approval', async ({
+  workspace: { page },
+}) => {
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await page.getByRole('combobox', { name: /^Check/ }).selectOption({ label: 'Model judge' })
+  await page.getByRole('combobox', { name: 'Model', exact: true }).selectOption({
+    label: 'Workstation · lab/meter:3 · No charge',
+  })
+  await expect(page.getByText('Destination http://127.0.0.1:8000/verdict')).toBeVisible()
+  await page.getByLabel('Approve selected JSONL fields').check()
+  await page.getByRole('button', { name: 'Preview exact request' }).click()
+  await expect(page.getByText('"model": "lab/meter:3"').first()).toBeVisible()
+  await expect(page.getByText('"answer": "8 metres"').first()).toBeVisible()
+  await page.getByLabel('Reason for this revision').fill('Test the local judge')
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await page.getByRole('button', { name: 'Freeze revision' }).click()
+  await page.getByRole('button', { name: 'See the cost for 1 development trace' }).click()
+  const approval = page.getByRole('region', { name: 'Approve the cost' })
+  await expect(approval).toContainText('1 request · no charge')
+  await expect(approval).toContainText('http://127.0.0.1:8000/verdict')
+  await expect(approval).not.toContainText('OpenAI')
+  await expect(approval.getByLabel('Monthly limit (USD)')).toHaveCount(0)
+  await checkLayout(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await checkLayout(page)
+  await approval.getByRole('button', { name: 'Approve and send' }).click()
+  await expect(
+    page.getByRole('heading', { name: /Run 1 · Judge #1 · complete · 1\/1/ }),
+  ).toBeVisible()
+})
+
 test('a paid judge sends nothing until its cost is approved', async ({ workspace: { page } }) => {
   await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
   await page.getByRole('link', { name: 'Review', exact: true }).click()
   await createMode(page)
   await page.getByRole('button', { name: 'Judges', exact: true }).click()
-  await page
-    .getByRole('combobox', { name: /^Check/ })
-    .selectOption({ label: 'OpenAI model (paid)' })
+  await page.getByRole('combobox', { name: /^Check/ }).selectOption({ label: 'Model judge' })
   await page.getByLabel('Approve selected JSONL fields').check()
   await page.getByRole('button', { name: 'Preview exact request' }).click()
   await expect(page.getByText('"model": "gpt-5.4-mini-2026-03-17"').first()).toBeVisible()

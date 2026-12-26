@@ -418,9 +418,11 @@ def _apply(
         # Checking every reserved input is slow, and an open test needs neither answer.
         idle = listing and not any(_is_open(test) for test in shown)
         choices = candidates(db, mode) if idle else []
+        if choices and not paid.available(choices[0].snapshot.settings.rule):
+            choices = []
         return BlindTests(
             judge=choices[0] if choices else None,
-            alternatives=choices[1:],
+            alternatives=[j for j in choices[1:] if paid.available(j.snapshot.settings.rule)],
             comparison_quote=comparison_quote,
             locked=describe(db, find_cohort(db, _held(db, tests))) if idle else None,
             tests=shown,

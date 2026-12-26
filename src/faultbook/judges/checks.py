@@ -7,7 +7,7 @@ from faultbook.ingest.records import Json
 from faultbook.review.models import Text
 
 type EvidenceField = Literal["input", "answer", "tool_errors", "tool_results"]
-type ModelName = Literal["gpt-5.4-mini-2026-03-17", "gpt-5.4-2026-03-05"]
+type ModelName = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[!-~]+$")]
 _PLACEHOLDER = re.compile(r"{(input|answer|tool_errors)}")
 
 
@@ -41,9 +41,17 @@ class ToolErrors(Strict):
     allowed: int = Field(ge=0, le=31)
 
 
+class ModelTarget(Strict):
+    name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}$")
+    protocol: str = Field(min_length=1, max_length=32)
+    destination: str = Field(min_length=1, max_length=1024)
+
+
 class AskModel(Strict):
     check: Literal["model"]
     model: ModelName
+    # Older revisions identify the built-in service by model alone.
+    target: ModelTarget | None = None
 
 
 Rule = Annotated[Contains | Length | ToolErrors | AskModel, Field(discriminator="check")]

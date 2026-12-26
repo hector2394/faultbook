@@ -14,7 +14,7 @@ _TASK = (
     "Answer Fail if the failure mode is present and Pass if it is not. "
     "Give the reason first, in one or two sentences."
 )
-_ANSWER = {
+ANSWER_SCHEMA = {
     "type": "object",
     "properties": {
         "reason": {"type": "string"},
@@ -25,28 +25,35 @@ _ANSWER = {
 }
 
 
+def instructions(snapshot: Snapshot) -> str:
+    rubric = snapshot.criteria.model_dump(include={"definition", "rule", "passed", "failed"})
+    return "\n\n".join(
+        (_TASK, json.dumps(rubric, ensure_ascii=False), snapshot.settings.instructions)
+    )
+
+
+def evidence(payload: Payload) -> str:
+    return json.dumps(payload.model_dump(mode="json")["evidence"], ensure_ascii=False)
+
+
 def render_request(snapshot: Snapshot, payload: Payload) -> str:
     rule = snapshot.settings.rule
     if not isinstance(rule, AskModel):
         raise TypeError("Expected a model judge")
-    rubric = snapshot.criteria.model_dump(include={"definition", "rule", "passed", "failed"})
-    evidence = payload.model_dump(mode="json")["evidence"]
     return json.dumps(
         {
             "model": rule.model,
-            "instructions": "\n\n".join(
-                (_TASK, json.dumps(rubric, ensure_ascii=False), snapshot.settings.instructions)
-            ),
-            "input": json.dumps(evidence, ensure_ascii=False),
+            "instructions": instructions(snapshot),
+            "input": evidence(payload),
             "text": {
                 "format": {
                     "type": "json_schema",
                     "name": "verdict",
                     "strict": True,
-                    "schema": _ANSWER,
+                    "schema": ANSWER_SCHEMA,
                 }
             },
-            "reasoning": {"effort": "none"},
+            **({"reasoning": {"effort": "none"}} if rule.target is None else {}),
             "max_output_tokens": MAX_OUTPUT_TOKENS,
             "tools": [],
             "store": False,
@@ -60,5 +67,9 @@ def maximum_cost(model: ModelName, body: str) -> int:
     return charge(model, len(body.encode()) + _FORMAT_TOKENS, MAX_OUTPUT_TOKENS)
 
 
+def likely_tokens(body: str) -> tuple[int, int]:
+    return len(body.encode()) // _LIKELY_BYTES_PER_TOKEN, _LIKELY_OUTPUT_TOKENS
+
+
 def likely_cost(model: ModelName, body: str) -> int:
-    return charge(model, len(body.encode()) // _LIKELY_BYTES_PER_TOKEN, _LIKELY_OUTPUT_TOKENS)
+    return charge(model, *likely_tokens(body))

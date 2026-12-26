@@ -49,6 +49,7 @@ from faultbook.judges.paid.budget import Budget
 from faultbook.judges.paid.judge import PaidJudge
 from faultbook.judges.paid.models import BudgetCommand, BudgetState
 from faultbook.judges.paid.openai import OpenAI
+from faultbook.judges.paid.provider import Provider
 from faultbook.judges.session import judge
 from faultbook.review.models import Command, ReviewState
 from faultbook.review.session import ReviewError, review
@@ -66,13 +67,17 @@ def create_app(
     access_token: str,
     frontend: Path | None = None,
     openai: OpenAI | None = None,
+    providers: tuple[Provider, ...] | None = None,
 ) -> FastAPI:
     if not access_token:
         raise ValueError("A local access capability is required")
     expected_host = urlsplit(origin).netloc
     expected_access = access_token.encode("utf-8")
     scope = project.ui_scope()
-    paid = PaidJudge(openai, Budget(project.directory.parent / "budget.sqlite3", scope))
+    budget = Budget(project.directory.parent / "budget.sqlite3", scope)
+    if providers is None and openai is None:
+        openai = OpenAI("")
+    paid = PaidJudge(openai, budget, *(providers or ()))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:

@@ -2,7 +2,7 @@
 
 Can you trust the judge that grades your AI agent? faultbook is a local web app for finding out. You import your agent's runs, label what went wrong, group the failures into named failure modes, then compare an automated check with your own labels before you rely on it. In a [blind test](docs/blind-tests.md), you can compare two frozen judges on the same unseen inputs and label each input once.
 
-It runs on your computer and needs no account. It calls a model only if you add an OpenAI key and approve the cost of each run.
+It runs on your computer and needs no account. Use offline checks, run a judge on your own machine or connect a [model service](docs/model-services.md). You approve the destination, evidence and cost before faultbook sends a request.
 
 [Try the demo](https://hector2394.github.io/faultbook/) in your browser, with fictional data and nothing to install.
 
@@ -12,18 +12,18 @@ It runs on your computer and needs no account. It calls a model only if you add 
 
 ## Architecture
 
-![Trace files pass through the importer into a private local project, and the browser app reads evidence and saves labels there. Judges and blind tests can send approved requests to OpenAI.](assets/architecture.svg)
+![Trace files pass through the importer into a private project. Judges and blind tests can send approved requests to a local or remote service.](assets/architecture.svg)
 
 - **Importer**: reads OpenTelemetry spans and logs or ordinary JSONL, and recognizes runs it has already seen.
 - **Split guard**: keeps test and audit runs out of view, including reruns of the same question.
 - **Local project**: a SQLite database plus the original files, stored in a folder only you can read.
 - **Review**: shows one run at a time and saves your pass or fail, your note and your failure modes.
-- **Judges**: test every development run for required text, answer length or tool errors, or ask an OpenAI model. See [what the live check covered](docs/paid-judge.md#limits). Results stay hidden until you have labeled every run of the same question.
+- **Judges** check required text, answer length or tool errors. You can also [ask a model](docs/paid-judge.md) or use your own scoring software. Results stay hidden until you have labeled every run of the same question.
 - **Blind tests**: compare a frozen judge with your labels on inputs nobody has seen, and report how often it was wrong.
 
 ## Run locally
 
-You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
+You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/). The released wheel below includes the built-in OpenAI judges. For additional services, [run from a checkout](docs/development.md#run-the-app-from-a-checkout).
 
 ```sh
 uv tool install https://github.com/hector2394/faultbook/releases/download/v1.0.0/faultbook-1.0.0-py3-none-any.whl
@@ -52,7 +52,8 @@ The guides cover [importing your own runs](docs/import.md), [reviewing them](doc
 | `--project` | No | Opens or creates a project by name. The default is `default`. |
 | `--home` | No | Stores projects in another private folder. |
 | `FAULTBOOK_HOME` | No | Same as `--home`, and also used by Python imports. The default is `~/faultbook`. |
-| `OPENAI_API_KEY` | No | Lets a judge ask an OpenAI model. faultbook reads it at startup and never saves it. |
+| `OPENAI_API_KEY` | No | Enables the built-in OpenAI judges. |
+| `FAULTBOOK_MODELS` | No | Path to a local [TOML file](docs/model-services.md) with additional services, models and rates. Restart after editing it. |
 | `--port` | No | Uses another local port when the default is busy. |
 | `--read-only` | No | Shows a fictional run and judge report, and never opens your projects. |
 
@@ -62,7 +63,7 @@ The guides cover [importing your own runs](docs/import.md), [reviewing them](doc
 src/faultbook/       # Python package
   ingest/            # readers, replay detection, splits and storage
   review/            # labels and failure modes
-  judges/            # local checks, paid model judges and blind tests
+  judges/            # offline checks, model services and blind tests
   stats/             # error rates and intervals
   api/               # local web service
 frontend/            # React app and a static demo with fictional data

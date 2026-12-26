@@ -1,19 +1,17 @@
 import hashlib
+import hmac
+import secrets
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
-from faultbook.judges.checks import AskModel, ModelName, Payload, Result, Snapshot
+from faultbook.judges.checks import AskModel, Payload, Result, Rule, Snapshot
 from faultbook.judges.paid.budget import Balance, Budget
-from faultbook.judges.paid.models import BudgetCommand, BudgetState, Quote, SetBudget
-from faultbook.judges.paid.openai import HOST, OpenAI, ProviderError, Rejected
-from faultbook.judges.paid.prices import charge
-from faultbook.judges.paid.request import likely_cost, maximum_cost, render_request
+from faultbook.judges.paid.models import BudgetCommand, BudgetState, ModelOption, Quote, SetBudget
+from faultbook.judges.paid.provider import Provider, ProviderError, Rejected
 from faultbook.review.session import ReviewError
 
 type Prepared = Payload | Result
-# OpenAI asks not to send the same input again after one of these.
-_REFUSALS = {"invalid_prompt", "bio_policy", "misalignment_policy_violation"}
 
 
 class _Request(NamedTuple):
@@ -26,24 +24,36 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _model(snapshot: Snapshot) -> ModelName:
-    rule = snapshot.settings.rule
-    if not isinstance(rule, AskModel):
-        raise ReviewError("This judge runs locally and costs nothing.")
-    return rule.model
+class _Selection(NamedTuple):
+    option: ModelOption
+    provider: Provider
+
+    def describe(
+        self, snapshot: Snapshot, prepared: Iterable[Prepared]
+    ) -> tuple[list[_Request], int]:
+        requests: list[_Request] = []
+        skipped = 0
+        for item in prepared:
+            if isinstance(item, Result):
+                skipped += 1
+                continue
+            body = self.provider.render(snapshot, item)
+            estimate = self.provider.estimate(self.option.rule.model, body)
+            requests.append(_Request(_digest(body), *estimate))
+        return requests, skipped
 
 
-def _token(snapshot: Snapshot, balance: Balance, requests: list[_Request]) -> str:
-    # The last call makes each approval valid once. A blind test shuffles its inputs, so sort.
-    return _digest(repr((snapshot, *balance.approval_version, sorted(requests))))
-
-
-def _describe(snapshot: Snapshot, prepared: Prepared) -> _Request | None:
-    if isinstance(prepared, Result):
-        return None
-    model = _model(snapshot)
-    body = render_request(snapshot, prepared)
-    return _Request(_digest(body), likely_cost(model, body), maximum_cost(model, body))
+def _token(
+    session: bytes,
+    snapshot: Snapshot,
+    option: ModelOption,
+    project: str,
+    balance: Balance,
+    requests: list[_Request],
+) -> str:
+    # A blind test shuffles its inputs, so sort requests before binding them to the destination.
+    terms = snapshot, option, project, balance.approval_version, sorted(requests)
+    return hmac.digest(session, repr(terms).encode(), "sha256").hex()
 
 
 class PaidRun:
@@ -51,20 +61,20 @@ class PaidRun:
 
     def __init__(
         self,
-        client: OpenAI | None,
+        selection: _Selection,
         budget: Budget,
         snapshot: Snapshot,
         approved: list[_Request],
         balance: Balance,
     ) -> None:
-        self._client = client
+        self._provider = selection.provider
         self._budget = budget
         self._snapshot = snapshot
-        self._model: ModelName = _model(snapshot)
+        self._model = selection.option.rule.model
         self._approved = approved
         self._balance = balance
         self._spent = 0
-        self._calls: dict[str, list[int]] = defaultdict(list)
+        self._calls: dict[str, list[tuple[int, int]]] = defaultdict(list)
         self._refused = ""
 
     @property
@@ -79,38 +89,42 @@ class PaidRun:
         if self._refused:
             # The cause may be the instructions, so ask before sending the remaining inputs.
             raise ReviewError(
-                f"OpenAI refused to judge the previous trace ({self._refused}), "
+                f"The service refused to judge the previous trace ({self._refused}), "
                 "which now counts as an error. Check your instructions before you continue."
             )
         if self._approved:
             self.reserve(None)
-        body = render_request(self._snapshot, prepared)
+        body = self._provider.render(self._snapshot, prepared)
         calls = self._calls[_digest(body)]
-        # Without a client only a run that sends nothing can be approved.
-        if not calls or self._client is None:
+        if not calls:
             raise ReviewError("The evidence changed after you approved the cost.")
-        if before_send:
-            before_send(calls[-1])
-        self._budget.mark_sent(calls[-1])
-        call = calls.pop()
-        maximum = maximum_cost(self._model, body)
+        call, maximum = calls[-1]
+        if call:
+            if before_send:
+                before_send(call)
+            self._budget.mark_sent(call)
+        calls.pop()
         self._spent += maximum
         try:
-            reply = self._client.send(body)
+            reply = self._provider.send(body)
         except Rejected as error:
-            self._budget.release([call])
+            if call:
+                self._budget.release([call])
             self._spent -= maximum
-            if error.code == "context_length_exceeded":
+            if error.too_long:
                 return Result(status="Missing evidence", reason="Too long for this model.")
-            if error.code in _REFUSALS:
-                self._refused = error.code
-                return Result(status="Check error", reason="OpenAI refused to judge this trace.")
+            if error.refused:
+                self._refused = error.refused
+                return Result(
+                    status="Check error", reason="The service refused to judge this trace."
+                )
             raise
-        cost = charge(self._model, reply.inputs, reply.outputs)
-        self._budget.settle(call, cost)
+        cost = self._provider.charge(self._model, reply)
+        if call:
+            self._budget.settle(call, cost)
         self._spent += cost - maximum
         if reply.model != self._model:
-            raise ProviderError("OpenAI answered with a different model.")
+            raise ProviderError("The service answered with a different model.")
         if cost > maximum:
             raise ProviderError("A request cost more than its approved maximum.")
         return reply.result
@@ -134,11 +148,12 @@ class PaidRun:
 
     def _record_holds(self, held: list[int]) -> None:
         for request, call in zip(self._approved, held, strict=True):
-            self._calls[request.digest].append(call)
+            self._calls[request.digest].append((call, request.maximum))
         self._approved = []
 
     def close(self) -> None:
-        self._budget.release([call for calls in self._calls.values() for call in calls])
+        if held := [call for calls in self._calls.values() for call, _ in calls if call]:
+            self._budget.release(held)
 
 
 def reserve_pair(first: PaidRun | None, second: PaidRun | None) -> None:
@@ -149,16 +164,42 @@ def reserve_pair(first: PaidRun | None, second: PaidRun | None) -> None:
 
 
 class PaidJudge:
-    def __init__(self, client: OpenAI | None, budget: Budget) -> None:
-        self._client = client
+    def __init__(self, client: Provider | None, budget: Budget, *additional: Provider) -> None:
+        self._models = [
+            _Selection(option, provider)
+            for provider in (client, *additional)
+            if provider is not None
+            for option in provider.models
+        ]
         self._budget = budget
+
+        # A restart can change the account without changing the model or destination.
+        self._session = secrets.token_bytes()
+
+    @property
+    def models(self) -> list[ModelOption]:
+        return [model.option for model in self._models]
+
+    def available(self, rule: Rule) -> bool:
+        return not isinstance(rule, AskModel) or any(m.option.rule == rule for m in self._models)
+
+    def _select(self, rule: Rule) -> _Selection:
+        if not isinstance(rule, AskModel):
+            raise ReviewError("This judge runs locally and costs nothing.")
+        for model in self._models:
+            if model.option.rule == rule:
+                return model
+        raise ReviewError("Model or destination unavailable. Choose a model and save a new draft.")
+
+    def preview(self, snapshot: Snapshot, payload: Payload) -> str:
+        return self._select(snapshot.settings.rule).provider.render(snapshot, payload)
 
     def update_budget(self, action: BudgetCommand) -> BudgetState:
         if isinstance(action, SetBudget):
             self._budget.set_month(action.month, action.limit, action.elsewhere)
         balance = self._budget.read()
         return BudgetState(
-            has_key=self._client is not None,
+            has_key=any(o.rule.target is None and not o.missing_key for o in self.models),
             month=balance.month,
             limit=balance.limit,
             elsewhere=balance.elsewhere,
@@ -168,31 +209,40 @@ class PaidJudge:
         )
 
     def quote(self, snapshot: Snapshot, prepared: Iterable[Prepared]) -> Quote:
-        described = [_describe(snapshot, one) for one in prepared]
-        requests = [one for one in described if one]
+        selection = self._select(snapshot.settings.rule)
+        option = selection.option
+        requests, skipped = selection.describe(snapshot, prepared)
         return Quote(
-            model=_model(snapshot),
-            destination=HOST,
+            model=option.rule.model,
+            destination=option.destination,
+            notice=option.notice,
+            cost_basis=option.cost_basis,
+            missing_key=option.missing_key,
             fields=snapshot.settings.fields,
             requests=len(requests),
-            skipped=len(described) - len(requests),
+            skipped=skipped,
             likely=sum(one.likely for one in requests),
             maximum=sum(one.maximum for one in requests),
-            token=_token(snapshot, self._budget.read(), requests),
+            token=_token(
+                self._session, snapshot, option, self._budget.project, self._budget.read(), requests
+            ),
         )
 
     def approve(
         self, snapshot: Snapshot, prepared: Iterable[Prepared], token: str | None
     ) -> PaidRun:
-        requests = [one for item in prepared if (one := _describe(snapshot, item))]
-        if requests and self._client is None:
-            raise ReviewError("Set OPENAI_API_KEY and restart faultbook to use a paid judge.")
+        selection = self._select(snapshot.settings.rule)
+        requests, _ = selection.describe(snapshot, prepared)
+        option = selection.option
+        if requests and option.missing_key:
+            raise ReviewError(f"Set {option.missing_key} and restart faultbook to use this model.")
         balance = self._budget.read()
-        if token != _token(snapshot, balance, requests):
+        if token != _token(
+            self._session, snapshot, option, self._budget.project, balance, requests
+        ):
             raise ReviewError("Approve the current cost before sending anything.")
-        if requests:
-            balance.require(sum(one.maximum for one in requests))
-        return PaidRun(self._client, self._budget, snapshot, requests, balance)
+        balance.require(sum(one.maximum for one in requests))
+        return PaidRun(selection, self._budget, snapshot, requests, balance)
 
     def call_cost(self, call: int) -> int:
         return self._budget.call_cost(call)

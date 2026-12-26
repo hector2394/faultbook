@@ -31,7 +31,7 @@ export function Judges(props: Props) {
     <main className="page w-full space-y-6 overflow-y-auto [overflow-wrap:anywhere]">
       <ModeHeader
         title="Judges"
-        about="Development only · Packaged checks run on this computer · Model judges send evidence to OpenAI and cost money"
+        about="Development only · Packaged checks run here. Model judges need your approval before sending evidence."
         options={options}
         mode={mode}
         select={props.select}
@@ -78,7 +78,7 @@ function Editor({
   const items = state.items.filter((t) => data?.eligible.includes(t.id))
   const item = items.find((t) => t.id === selected) ?? items[0]
   const running = data?.runs.some((run) => run.status === 'running')
-  const paid = latest?.snapshot.settings.rule.check === 'model'
+  const model = latest?.snapshot.settings.rule.check === 'model'
   useEffect(() => {
     let live = true
     let timer: number
@@ -173,12 +173,13 @@ function Editor({
           </h2>
           {latest?.stale && (
             <p className="text-warning">
-              Stale revision. Check the rubric and evidence, then save a new draft.
+              Stale revision. Check the rubric, evidence and destination, then save a new draft.
             </p>
           )}
           <fieldset className="min-w-0 space-y-4" disabled={locked}>
             <Configuration
               value={settings}
+              models={data.models}
               change={(next) => {
                 if (next.fields !== settings.fields) setApproved([])
                 setDraft(next)
@@ -240,17 +241,18 @@ function Editor({
               )}
               {latest && !dirty && !latest.stale && (
                 <Button
+                  className="h-auto min-h-9 max-w-full whitespace-normal py-2"
                   disabled={!items.length}
                   onClick={() =>
                     submit({
-                      kind: !latest.frozen ? 'freeze' : paid ? 'quote' : 'run',
+                      kind: !latest.frozen ? 'freeze' : model ? 'quote' : 'run',
                       candidate: latest.id,
                       batch: data.batch,
                     })
                   }
                 >
                   {latest.frozen
-                    ? (paid ? 'See the cost for ' : 'Run on ') +
+                    ? (model ? 'See the cost for ' : 'Run on ') +
                       items.length +
                       ' development ' +
                       (items.length === 1 ? 'trace' : 'traces')

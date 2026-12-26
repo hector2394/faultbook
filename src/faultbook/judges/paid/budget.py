@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS calls (
     actual INTEGER CHECK (actual >= 0),
     state TEXT NOT NULL CHECK (state IN ('held','sent','settled','released'))
 ) STRICT;
+CREATE TABLE IF NOT EXISTS free_runs (
+    singleton INTEGER PRIMARY KEY CHECK (singleton=1),
+    version INTEGER NOT NULL
+) STRICT;
 """
 
 
@@ -37,10 +41,11 @@ class Balance:
     spent: int
     held: int
     last_call: int
+    free_runs: int
 
     @property
-    def approval_version(self) -> tuple[str, int]:
-        return self.month, self.last_call
+    def approval_version(self) -> tuple[str, int, int]:
+        return self.month, self.last_call, self.free_runs
 
     @property
     def remaining(self) -> int | None:
@@ -49,6 +54,8 @@ class Balance:
         return self.limit - self.elsewhere - self.spent - self.held
 
     def require(self, maximum: int) -> None:
+        if maximum == 0:
+            return
         if self.remaining is None:
             raise ReviewError("Set this month's budget first.")
         if maximum > self.remaining:
@@ -83,12 +90,20 @@ class Budget:
             if approved is not None and approved.approval_version != balance.approval_version:
                 raise ReviewError("Approve the current cost before sending anything.")
             balance.require(sum(maximums))
+            if maximums and not any(maximums):
+                # Free requests consume approval once without creating a fictitious charge.
+                db.execute(
+                    """INSERT INTO free_runs VALUES(1,1) ON CONFLICT(singleton)
+                       DO UPDATE SET version=version+1"""
+                )
             return [
                 db.execute(
                     """INSERT INTO calls(project,month,maximum,state)
                        VALUES(?,?,?,'held') RETURNING id""",
                     (self.project, balance.month, maximum),
                 ).fetchone()[0]
+                if maximum
+                else 0
                 for maximum in maximums
             ]
 
@@ -155,8 +170,9 @@ class Budget:
             (month,),
         ).fetchone()
         last = db.execute("SELECT coalesce(max(id),0) FROM calls").fetchone()[0]
+        free = db.execute("SELECT coalesce(max(version),0) FROM free_runs").fetchone()[0]
         limit, elsewhere = limits or (None, None)
-        return Balance(month, limit, elsewhere, spent, held, last)
+        return Balance(month, limit, elsewhere, spent, held, last, free)
 
     @contextmanager
     def _transaction(self) -> Generator[sqlite3.Connection]:

@@ -23,11 +23,31 @@ const fieldNames: Record<Types['Quote']['fields'][number], string> = {
   tool_results: 'tool calls and results',
 }
 
+function budgetWarning(budget: Types['BudgetState'] | undefined, maximum: number) {
+  if (!maximum) return
+  if (!budget) return 'Reading the budget…'
+  if (budget.remaining === null) return 'Set a monthly budget to continue.'
+  if (budget.remaining >= maximum) return
+  return (
+    'This could cost more than what is left this month.' +
+    (budget.held
+      ? ` ${dollars(budget.held)} is on hold for another paid run. If faultbook closed during that run, open its project again to free the money.`
+      : '')
+  )
+}
+
 export function CostApproval({ api, quote, second, judges, busy, approve, cancel }: Props) {
   const [budget, setBudget] = useState<Types['BudgetState']>()
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const panel = useRef<HTMLElement>(null)
+  const quotes = second ? [quote, second] : [quote]
+  const maximum = quote.maximum + (second?.maximum ?? 0)
+  const sending = quotes.filter((item) => item.requests > 0)
+  const missingKey = sending.find((item) => item.missing_key)?.missing_key
+  const missing = missingKey
+    ? `Set ${missingKey} in the terminal and restart faultbook to send these requests.`
+    : budgetWarning(budget, maximum)
   function update(request: Promise<Types['BudgetState']>) {
     return request
       .then((next) => {
@@ -42,26 +62,11 @@ export function CostApproval({ api, quote, second, judges, busy, approve, cancel
       )
   }
   useEffect(() => {
-    void update(api.updateBudget({ kind: 'read' }))
+    if (maximum) void update(api.updateBudget({ kind: 'read' }))
     // A new price can follow a budget change made in another tab.
-  }, [api, quote])
+  }, [api, quote, maximum])
   // The panel opens below the button that asked for it, often off screen.
   useEffect(() => panel.current?.focus(), [])
-  const quotes = second ? [quote, second] : [quote]
-  const maximum = quote.maximum + (second?.maximum ?? 0)
-  const free = quotes.every((item) => item.requests === 0)
-  const missing = !budget
-    ? 'Reading the budget…'
-    : !budget.has_key
-      ? 'Set OPENAI_API_KEY in the terminal and restart faultbook to send these requests.'
-      : budget.remaining === null
-        ? 'Set a monthly budget to continue.'
-        : budget.remaining < maximum
-          ? 'This could cost more than what is left this month.' +
-            (budget.held
-              ? ` ${dollars(budget.held)} is on hold for another paid run. If faultbook closed during that run, open its project again to free the money.`
-              : '')
-          : undefined
   return (
     <section
       ref={panel}
@@ -73,9 +78,9 @@ export function CostApproval({ api, quote, second, judges, busy, approve, cancel
       {quotes.map((item, index) => (
         <Price key={item.token} quote={item} judge={judges?.[index]} />
       ))}
-      {!free && (
+      {sending.length > 0 && (
         <>
-          {budget && (
+          {maximum > 0 && budget && (
             <BudgetForm
               key={`${budget.month} ${budget.limit} ${budget.elsewhere}`}
               budget={budget}
@@ -98,8 +103,8 @@ export function CostApproval({ api, quote, second, judges, busy, approve, cancel
         </>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || saving || (!free && !!(missing || error))} onClick={approve}>
-          {free ? 'Record the results' : 'Approve and send'}
+        <Button disabled={busy || saving || !!(missing || error)} onClick={approve}>
+          {sending.length ? 'Approve and send' : 'Record the results'}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={cancel}>
           Cancel
@@ -115,8 +120,9 @@ function Price({ quote, judge }: { quote: Types['Quote']; judge?: number }) {
     <div className="space-y-3">
       <h2>
         {judge && `Judge #${judge} · `}
-        {quote.requests} paid {quote.requests === 1 ? 'request' : 'requests'} · at most{' '}
-        {dollars(quote.maximum)}
+        {quote.requests} {quote.maximum > 0 && 'paid '}
+        {quote.requests === 1 ? 'request' : 'requests'} ·{' '}
+        {quote.maximum > 0 ? `at most ${dollars(quote.maximum)}` : 'no charge'}
       </h2>
       {quote.requests === 0 ? (
         <p>
@@ -125,16 +131,17 @@ function Price({ quote, judge }: { quote: Types['Quote']; judge?: number }) {
       ) : (
         <>
           <p>
-            Probably about {dollars(quote.likely)}. Nothing has been sent yet. The maximum assumes
-            one token per byte and the longest possible answer.
+            {quote.maximum > 0 && `Probably about ${dollars(quote.likely)}. `}
+            Nothing has been sent yet. {quote.cost_basis}
+          </p>
+          <p className="[overflow-wrap:anywhere]">
+            <strong>{quote.model}</strong> at <code>{quote.destination}</code>
           </p>
           <p>
-            faultbook will send the{' '}
-            {quote.fields.map((field) => fieldNames[field]).join(' and the ')} of each trace to{' '}
-            {quote.destination} for {quote.model} to judge. Each request also carries the failure
-            mode&apos;s definition, decision rule and two approved examples, and your instructions.
-            It asks OpenAI not to store them, but OpenAI may keep abuse monitoring logs for up to 30
-            days.
+            Each request includes the{' '}
+            {quote.fields.map((field) => fieldNames[field]).join(' and the ')} from one trace, the
+            failure mode&apos;s definition, decision rule and two approved examples, and your
+            instructions. {quote.notice}
           </p>
           {quote.skipped > 0 && (
             <p className="text-secondary">

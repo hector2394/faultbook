@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from faultbook.judges.checks import EvidenceField, ModelName, Strict
+from faultbook.judges.checks import AskModel, EvidenceField, ModelName, Strict
 
 type Amount = Annotated[int, Field(ge=0, le=1_000_000_000_000)]
 
@@ -33,9 +33,20 @@ class BudgetState(Strict):
     remaining: int | None
 
 
-class Quote(Strict):
-    model: ModelName
+class Delivery(Strict):
     destination: str
+    notice: str
+    cost_basis: str
+    missing_key: str | None
+
+
+class ModelOption(Delivery):
+    rule: AskModel
+    label: str
+
+
+class Quote(Delivery):
+    model: ModelName
     fields: list[EvidenceField]
     requests: int
     skipped: int

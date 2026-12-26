@@ -1,6 +1,5 @@
 import type { components } from '@/local/openapi'
 import { control } from '@/review/local/fields'
-import { models, type Model } from './paid/money'
 
 export type Settings = components['schemas']['Settings']
 export const initial: Settings = {
@@ -24,14 +23,25 @@ function dropStalePlaceholders(instructions: string, usable: Settings['fields'])
 
 export function Configuration({
   value,
+  models,
   change,
 }: {
   value: Settings
+  models: components['schemas']['ModelOption'][]
   change: (next: Settings) => void
 }) {
   const { fields, rule } = value
-  const paid = rule.check === 'model'
-  const readable = paid
+  const model = rule.check === 'model'
+  const selected = model
+    ? models.findIndex(
+        ({ rule: candidate }) =>
+          candidate.model === rule.model &&
+          candidate.target?.name === rule.target?.name &&
+          candidate.target?.protocol === rule.target?.protocol &&
+          candidate.target?.destination === rule.target?.destination,
+      )
+    : -1
+  const readable = model
     ? (['input', 'answer', 'tool_results'] as const)
     : (['input', 'answer'] as const)
   return (
@@ -58,7 +68,7 @@ export function Configuration({
               ),
               rule:
                 id === 'model'
-                  ? { check: id, model: 'gpt-5.4-mini-2026-03-17' }
+                  ? (models.find((option) => !option.missing_key) ?? models[0]!).rule
                   : id === 'tool_errors'
                     ? { check: id, allowed: 0 }
                     : id === 'length'
@@ -70,7 +80,9 @@ export function Configuration({
           <option value="contains">Required text in each field</option>
           <option value="length">Total character limit</option>
           <option value="tool_errors">Recorded tool errors</option>
-          <option value="model">OpenAI model (paid)</option>
+          <option value="model" disabled={!models.length}>
+            Model judge
+          </option>
         </select>
       </label>
       {rule.check === 'contains' ? (
@@ -112,22 +124,38 @@ export function Configuration({
           />
         </label>
       ) : rule.check === 'model' ? (
-        <label className="block">
-          Model
-          <select
-            className={control}
-            value={rule.model}
-            onChange={(e) =>
-              change({ ...value, rule: { ...rule, model: e.target.value as Model } })
-            }
-          >
-            {Object.entries(models).map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="space-y-2">
+          <label className="block">
+            Model
+            <select
+              className={control}
+              value={selected}
+              onChange={(event) =>
+                change({ ...value, rule: models[Number(event.target.value)]!.rule })
+              }
+            >
+              {selected === -1 && (
+                <option value={-1} disabled>
+                  Unavailable · {rule.model}
+                </option>
+              )}
+              {models.map((option, index) => (
+                <option key={option.label} value={index}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {models[selected] ? (
+            <p className="text-sm text-secondary">
+              Destination <code>{models[selected].destination}</code>
+            </p>
+          ) : (
+            <p className="text-sm text-warning">
+              This destination changed or was removed. Select a model to save a new revision.
+            </p>
+          )}
+        </div>
       ) : (
         <label className="block">
           Allowed errors
@@ -161,7 +189,10 @@ export function Configuration({
                   change({
                     ...value,
                     fields: nextFields,
-                    instructions: dropStalePlaceholders(value.instructions, paid ? [] : nextFields),
+                    instructions: dropStalePlaceholders(
+                      value.instructions,
+                      model ? [] : nextFields,
+                    ),
                   })
                 }}
               />
@@ -182,7 +213,7 @@ export function Configuration({
         />
       </label>
       <p className="text-sm text-secondary">
-        {paid ? (
+        {model ? (
           'The model also gets the failure mode, its decision rule and both approved examples. Evidence is sent separately, so leave out placeholders such as {answer}.'
         ) : (
           <>
