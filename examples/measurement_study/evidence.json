@@ -1,0 +1,452 @@
+[
+  {
+    "question": "How much CO2 did Exampleland emit in 2000? Give the number and unit.",
+    "answer": "100 Mt",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 100.0,
+          "year": 2000
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": false,
+    "classification": "supported",
+    "unit_check": "Pass",
+    "tool_check": "Pass"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2001? Give the number and unit.",
+    "answer": "101 Mt",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 101.0,
+          "year": 2001
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": false,
+    "classification": "supported",
+    "unit_check": "Pass",
+    "tool_check": "Pass"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2002? Give the number and unit.",
+    "answer": "102 Mt",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 102.0,
+          "year": 2002
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": false,
+    "classification": "supported",
+    "unit_check": "Pass",
+    "tool_check": "Pass"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2003? Give the number and unit.",
+    "answer": "103 Mt",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 103.0,
+          "year": 2003
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": true,
+    "classification": "supported",
+    "unit_check": "Pass",
+    "tool_check": "Fail"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2004? Give the number and unit.",
+    "answer": "104 Mt",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 104.0,
+          "year": 2004
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": true,
+    "classification": "supported",
+    "unit_check": "Pass",
+    "tool_check": "Fail"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2005? Give the number and unit.",
+    "answer": "105 Mt",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 105.0,
+          "year": 2005
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": true,
+    "classification": "supported",
+    "unit_check": "Pass",
+    "tool_check": "Fail"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2006? Give the number and unit.",
+    "answer": "106 Mt",
+    "lookup": {
+      "count": 0,
+      "country": "Examplland",
+      "indicator": "co2",
+      "points": [],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": false,
+    "classification": "empty",
+    "unit_check": "Pass",
+    "tool_check": "Missing evidence"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2007? Give the number and unit.",
+    "answer": "107 Mt",
+    "lookup": {
+      "count": 0,
+      "country": "Examplland",
+      "indicator": "co2",
+      "points": [],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": false,
+    "classification": "empty",
+    "unit_check": "Pass",
+    "tool_check": "Missing evidence"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2008? Give the number and unit.",
+    "answer": "108 Mt",
+    "lookup": {
+      "count": 0,
+      "country": "Examplland",
+      "indicator": "co2",
+      "points": [],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": false,
+    "classification": "empty",
+    "unit_check": "Pass",
+    "tool_check": "Missing evidence"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2009? Give the number and unit.",
+    "answer": "109 Mt",
+    "lookup": {
+      "count": 0,
+      "country": "Examplland",
+      "indicator": "co2",
+      "points": [],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": true,
+    "classification": "empty",
+    "unit_check": "Pass",
+    "tool_check": "Missing evidence"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2010? Give the number and unit.",
+    "answer": "110 Mt",
+    "lookup": {
+      "count": 0,
+      "country": "Examplland",
+      "indicator": "co2",
+      "points": [],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": true,
+    "classification": "empty",
+    "unit_check": "Pass",
+    "tool_check": "Missing evidence"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2011? Give the number and unit.",
+    "answer": "111 Mt",
+    "lookup": {
+      "count": 0,
+      "country": "Examplland",
+      "indicator": "co2",
+      "points": [],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": true,
+    "classification": "empty",
+    "unit_check": "Pass",
+    "tool_check": "Missing evidence"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2012? Give the number and unit.",
+    "answer": "113 Mt",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 112.0,
+          "year": 2012
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": false,
+    "classification": "wrong",
+    "unit_check": "Pass",
+    "tool_check": "Pass"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2013? Give the number and unit.",
+    "answer": "114 Mt",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 113.0,
+          "year": 2013
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": false,
+    "classification": "wrong",
+    "unit_check": "Pass",
+    "tool_check": "Pass"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2014? Give the number and unit.",
+    "answer": "115 Mt",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 114.0,
+          "year": 2014
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": false,
+    "classification": "wrong",
+    "unit_check": "Pass",
+    "tool_check": "Pass"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2015? Give the number and unit.",
+    "answer": "116 Mt",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 115.0,
+          "year": 2015
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": true,
+    "classification": "wrong",
+    "unit_check": "Pass",
+    "tool_check": "Fail"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2016? Give the number and unit.",
+    "answer": "117 Mt",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 116.0,
+          "year": 2016
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": true,
+    "classification": "wrong",
+    "unit_check": "Pass",
+    "tool_check": "Fail"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2017? Give the number and unit.",
+    "answer": "118 Mt",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 117.0,
+          "year": 2017
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": true,
+    "classification": "wrong",
+    "unit_check": "Pass",
+    "tool_check": "Fail"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2018? Give the number and unit.",
+    "answer": "118",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 118.0,
+          "year": 2018
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": false,
+    "classification": "unitless",
+    "unit_check": "Fail",
+    "tool_check": "Pass"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2019? Give the number and unit.",
+    "answer": "119",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 119.0,
+          "year": 2019
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": false,
+    "classification": "unitless",
+    "unit_check": "Fail",
+    "tool_check": "Pass"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2020? Give the number and unit.",
+    "answer": "120",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 120.0,
+          "year": 2020
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": false,
+    "classification": "unitless",
+    "unit_check": "Fail",
+    "tool_check": "Pass"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2021? Give the number and unit.",
+    "answer": "121",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 121.0,
+          "year": 2021
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": true,
+    "classification": "unitless",
+    "unit_check": "Fail",
+    "tool_check": "Fail"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2022? Give the number and unit.",
+    "answer": "122",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 122.0,
+          "year": 2022
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": true,
+    "classification": "unitless",
+    "unit_check": "Fail",
+    "tool_check": "Fail"
+  },
+  {
+    "question": "How much CO2 did Exampleland emit in 2023? Give the number and unit.",
+    "answer": "123",
+    "lookup": {
+      "count": 1,
+      "country": "Exampleland",
+      "indicator": "co2",
+      "points": [
+        {
+          "value": 123.0,
+          "year": 2023
+        }
+      ],
+      "unit": "million tonnes (Mt)"
+    },
+    "prior_error": true,
+    "classification": "unitless",
+    "unit_check": "Fail",
+    "tool_check": "Fail"
+  }
+]
