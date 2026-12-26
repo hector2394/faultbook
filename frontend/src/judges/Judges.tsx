@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { accessProblem, LocalApiError, type LocalApi } from '@/local/api'
 import { LongText } from '@/local/evidence/LongText'
@@ -75,7 +75,18 @@ function Editor({
   const authorized =
     !sources.length ||
     JSON.stringify(approved ?? latest?.snapshot.approvals) === JSON.stringify(approvals)
-  const items = state.items.filter((t) => data?.eligible.includes(t.id))
+  const { items, choices } = useMemo(() => {
+    const eligible = new Set(data?.eligible)
+    const items = state.items.filter((trace) => eligible.has(trace.id))
+    const choices = state.items.map((trace, index) =>
+      eligible.has(trace.id) ? (
+        <option key={trace.id} value={trace.id}>
+          Trace #{index + 1} · Evidence v{trace.revision}
+        </option>
+      ) : null,
+    )
+    return { items, choices }
+  }, [data?.eligible, state.items])
   const item = items.find((t) => t.id === selected) ?? items[0]
   const running = data?.runs.some((run) => run.status === 'running')
   const paid = latest?.snapshot.settings.rule.check === 'model'
@@ -319,11 +330,7 @@ function Editor({
                   setPreview('')
                 }}
               >
-                {items.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    Trace #{state.items.indexOf(t) + 1} · Evidence v{t.revision}
-                  </option>
-                ))}
+                {choices}
               </select>
               <Button
                 variant="outline"
