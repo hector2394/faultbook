@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect } from '@playwright/test'
 import { checkLayout } from '../browser/checks'
 import { test, uploadEvidence } from './evidence-fixtures'
@@ -41,4 +42,42 @@ test('compare saved batches, inspect a changed result and resolve repeated attem
     'true',
   )
   await expect(page.getByRole('button', { name: 'Regressed 1' })).toBeVisible()
+})
+
+test('open both calls at the first changed tool result using the fictional walkthrough', async ({
+  workspace: { page },
+}) => {
+  const traces = await readFile(
+    new URL('../../../examples/quickstart/spans.jsonl', import.meta.url),
+    'utf8',
+  )
+  for (const [index, raw] of traces.trim().split('\n').entries()) {
+    const trace = JSON.parse(raw)
+    const first = trace.resourceSpans[0].scopeSpans[0].spans[0]
+    first.attributes.push({ key: 'case_study.question_id', value: { stringValue: 'delta' } })
+    await page.getByRole('link', { name: 'Import', exact: true }).click()
+    if (index) await page.getByRole('button', { name: 'Import another file' }).click()
+    await page.getByRole('textbox', { name: /^Source/ }).fill('fictional-delta')
+    await page.getByLabel('Execution file', { exact: true }).setInputFiles({
+      name: 'run-' + index + '.jsonl',
+      mimeType: 'application/x-ndjson',
+      buffer: Buffer.from(JSON.stringify(trace)),
+    })
+    await page.getByRole('button', { name: 'Check file format' }).click()
+    await page.getByRole('button', { name: 'Confirm import' }).click()
+    await expect(page.getByRole('heading', { name: 'Import complete' })).toBeVisible()
+  }
+  await page.getByRole('link', { name: 'Compare', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Before', exact: true }).selectOption({ index: 1 })
+  await page.getByRole('combobox', { name: 'After', exact: true }).selectOption({ index: 1 })
+  await page.getByText('Compare recorded evidence').click()
+  await expect(page.getByText('First changed tool result at position 2')).toBeVisible()
+  const calls = page.locator('details[open][data-span]')
+  await expect(calls).toHaveCount(2)
+  await expect(calls.getByText('Result', { exact: true })).toHaveCount(2)
+  await expect(calls.getByText('Arguments', { exact: true })).toHaveCount(2)
+  await expect(calls.first()).toContainText('42')
+  await expect(calls.last()).toContainText('"rows":[]')
+  await page.setViewportSize({ width: 320, height: 680 })
+  await checkLayout(page)
 })

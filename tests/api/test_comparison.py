@@ -191,6 +191,8 @@ def test_otlp_recovers_a_failed_model_and_shows_changed_tool_result(tmp_path: Pa
                     "endTimeUnixNano": "27",
                     "attributes": [
                         {"key": "gen_ai.tool.name", "value": {"stringValue": "count"}},
+                        {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": '{"n":4}'}},
+                        {"key": "private.unmapped", "value": {"stringValue": "never-display"}},
                         {"key": "gen_ai.tool.call.result", "value": {"stringValue": str(i + 3)}},
                     ],
                 }
@@ -220,3 +222,7 @@ def test_otlp_recovers_a_failed_model_and_shows_changed_tool_result(tmp_path: Pa
         assert diff["kind"] == "tool" and diff["position"] == 1
         assert json.loads(diff["before"])["result"] == "3"
         assert json.loads(diff["after"])["result"] == "4"
+        for side in ("before_call", "after_call"):
+            assert diff[side]["name"] == "execute_tool count"
+            assert json.loads(diff[side]["fields"]["gen_ai.tool.call.arguments"]) == {"n": 4}
+            assert "never-display" not in str(diff[side])

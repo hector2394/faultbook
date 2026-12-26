@@ -1,10 +1,11 @@
 import sqlite3
 from collections import Counter
+from dataclasses import dataclass, field
 from itertools import zip_longest
 from typing import get_args
 
 from faultbook.api.evidence_projection import evidence_path, safe_text
-from faultbook.api.trace import resolved_trace
+from faultbook.api.trace import preview_call, resolved_trace
 from faultbook.comparison.batches import (
     Batch,
     Run,
@@ -23,6 +24,7 @@ from faultbook.comparison.models import (
     Pair,
 )
 from faultbook.ingest.jsonl import ADAPTER
+from faultbook.ingest.otlp.summary import SpanEvidence
 from faultbook.ingest.otlp.values import RESULT
 from faultbook.ingest.records import canonical
 from faultbook.review.session import ReviewError
@@ -106,7 +108,13 @@ def compare(db: sqlite3.Connection, spec: Compare) -> Comparison:
     )
 
 
-def _results(db: sqlite3.Connection, batch: Batch, run: Run) -> list[str] | None:
+@dataclass(frozen=True)
+class Entry:
+    value: str
+    call: SpanEvidence | None = field(default=None, compare=False)
+
+
+def _results(db: sqlite3.Connection, batch: Batch, run: Run) -> list[Entry] | None:
     item = observed_item(db, batch.number, run.item)
     if item is None:
         return None
@@ -121,7 +129,7 @@ def _results(db: sqlite3.Connection, batch: Batch, run: Run) -> list[str] | None
                 if position in parts:
                     return None
                 parts[position] = canonical(value["value"])
-        return [parts[i] for i in sorted(parts)]
+        return [Entry(parts[i]) for i in sorted(parts)]
     _, spans, conflicts = resolved_trace(item)
     tools = [span for span, _ in spans if span.operation == "tool"]
     if conflicts is not False or any(
@@ -130,12 +138,15 @@ def _results(db: sqlite3.Connection, batch: Batch, run: Run) -> list[str] | None
     ):
         return None
     return [
-        canonical(
-            {
-                "tool": span.fields.get("gen_ai.tool.name"),
-                "result": span.fields.get(RESULT),
-                "failed": "failed" in span.tool_flags,
-            }
+        Entry(
+            canonical(
+                {
+                    "tool": span.fields.get("gen_ai.tool.name", span.name),
+                    "result": span.fields.get(RESULT),
+                    "failed": "failed" in span.tool_flags,
+                }
+            ),
+            span,
         )
         for span in tools
     ]
@@ -162,10 +173,17 @@ def inspect(db: sqlite3.Connection, spec: InspectPair) -> Difference:
         return Difference(kind="unavailable")
     for position, (x, y) in enumerate(zip_longest(a, b), 1):
         if x != y:
+            first, short_x = preview_call(x.call) if x and x.call else (None, False)
+            second, short_y = preview_call(y.call) if y and y.call else (None, False)
             return Difference(
                 kind="evidence" if before.adapter == ADAPTER else "tool",
                 position=position,
-                before=safe_text(x, limit=4096) if x is not None else None,
-                after=safe_text(y, limit=4096) if y is not None else None,
+                before=safe_text(x.value, limit=4096) if x else None,
+                after=safe_text(y.value, limit=4096) if y else None,
+                before_call=first,
+                after_call=second,
+                shortened=short_x
+                or short_y
+                or any(entry and not entry.call and len(entry.value) > 4096 for entry in (x, y)),
             )
     return Difference(kind="unchanged")

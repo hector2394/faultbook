@@ -727,8 +727,10 @@ export interface components {
         Difference: {
             /** After */
             after?: string | null;
+            after_call?: components["schemas"]["TraceSpan"] | null;
             /** Before */
             before?: string | null;
+            before_call?: components["schemas"]["TraceSpan"] | null;
             /**
              * Kind
              * @enum {string}
@@ -736,6 +738,11 @@ export interface components {
             kind: "tool" | "evidence" | "unavailable" | "unchanged";
             /** Position */
             position?: number | null;
+            /**
+             * Shortened
+             * @default false
+             */
+            shortened: boolean;
         };
         Evidence: {
             [key: string]: string | number | components["schemas"]["ToolResult"][];

@@ -2,6 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from faultbook.api.models import TraceSpan
 from faultbook.ingest.item_search import OutcomeState
 
 BatchKey = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
@@ -79,3 +80,6 @@ class Difference(BaseModel):
     position: int | None = None
     before: str | None = None
     after: str | None = None
+    before_call: TraceSpan | None = None
+    after_call: TraceSpan | None = None
+    shortened: bool = False

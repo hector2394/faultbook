@@ -26,4 +26,10 @@ Use a permanent ID for the input and a fresh execution ID for each attempt. A nu
 
 Only pairs with distinct executions and a response or explicit error on both sides enter the completion counts. Mark a skipped JSONL result with a mapped **Missing outcome** boolean. An absent counterpart, a missing result, a repeated execution and unresolved evidence stay separate. With OpenTelemetry, Faultbook checks the last model call in a single recorded turn. An incomplete turn cannot establish success.
 
-The first difference compares ordered entries by position within each file. For a trace, it compares recorded tool results and failure status. An inserted call can shift all following entries. Open the links to inspect additional evidence from later exports of either execution. Human labels describe the current execution and can change after another review.
+The first difference compares ordered entries by position within each file. An inserted call can shift all following entries. Open the execution links to inspect additional evidence from later exports. Human labels describe the current execution and can change after another review.
+
+## OpenTelemetry
+
+The importer reads the stable input ID from the `case_study.question_id` attribute and uses the trace ID for the execution. A conversation ID alone cannot pair two runs. Keep the same question ID across exports and use a new trace ID per attempt.
+
+Expand **Compare recorded evidence** to open both calls at the first change in tool name, result or failure status. Check the arguments and results together. A change to arguments alone can leave a result unchanged. Missing or truncated tool evidence can prevent a comparison.
