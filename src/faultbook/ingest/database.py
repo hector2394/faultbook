@@ -2,13 +2,18 @@ import os
 import sqlite3
 import stat
 from collections.abc import Callable, Generator
-from contextlib import closing, contextmanager, suppress
+from contextlib import AbstractContextManager, closing, contextmanager, suppress
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 from time import sleep
 
-from faultbook._workspace import NON_OWNER_ACCESS, check_access_list, ensure_workspace
+from faultbook._workspace import (
+    NON_OWNER_ACCESS,
+    WorkspaceError,
+    check_access_list,
+    ensure_workspace,
+)
 from faultbook.ingest import input_protection, replays
 from faultbook.ingest.remapping import remap_groups_v3
 
@@ -53,14 +58,28 @@ class UiDatabase:
     scope: str
 
     @contextmanager
+    def worker(self, *, interactive: bool = False) -> Generator["UiDatabase"]:
+        """Keep prepared statements for one job, with a new transaction for each input."""
+        identity = self.path.lstat()
+        with _writer(self.path) as writer, read_connection(self.path) as reader:
+            if not interactive:
+                writer.execute("PRAGMA synchronous = NORMAL")
+            yield _Worker(self.path, self.scope, identity, writer, reader)
+
+    def _connection(
+        self, *, write: bool, timeout: float = 5.0
+    ) -> AbstractContextManager[sqlite3.Connection]:
+        return _writer(self.path, timeout=timeout) if write else read_connection(self.path)
+
+    @contextmanager
     def transaction(self, *, timeout: float = 5.0) -> Generator[sqlite3.Connection]:
-        with transaction(self.path, timeout=timeout) as db:
+        with self._connection(write=True, timeout=timeout) as db, _write(db):
             self._require_scope(db)
             yield db
 
     @contextmanager
     def read_connection(self) -> Generator[sqlite3.Connection]:
-        with read_connection(self.path) as db:
+        with self._connection(write=False) as db:
             # Pin the identity check and the following reads to one SQLite snapshot.
             db.execute("BEGIN")
             self._require_scope(db)
@@ -70,6 +89,29 @@ class UiDatabase:
         row = db.execute("SELECT scope FROM ui_scope WHERE singleton = 1").fetchone()
         if row is None or row[0] != self.scope:
             raise ProjectChanged("Local project changed")
+
+
+@dataclass(frozen=True)
+class _Worker(UiDatabase):
+    identity: os.stat_result
+    writer: sqlite3.Connection
+    reader: sqlite3.Connection
+
+    @contextmanager
+    def _connection(self, *, write: bool, timeout: float = 5.0) -> Generator[sqlite3.Connection]:
+        check_project(self.path)
+        if not os.path.samestat(self.identity, self.path.lstat()):
+            raise ProjectChanged("Local project changed")
+        db = self.writer if write else self.reader
+        db.row_factory = None
+        if write:
+            db.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+        try:
+            yield db
+        finally:
+            # Release the read snapshot or roll back an interrupted write before the next input.
+            if db.in_transaction:
+                db.execute("ROLLBACK")
 
 
 def prepare_project(name: str, home: Path) -> Path:
@@ -95,8 +137,14 @@ def prepare_project(name: str, home: Path) -> Path:
 
 def _check_sidecars(database: Path) -> None:
     for suffix in ("-wal", "-shm"):
+        path = database.with_name(f"{database.name}{suffix}")
         with suppress(FileNotFoundError):
-            _check_private(database.with_name(f"{database.name}{suffix}"))
+            try:
+                _check_private(path)
+            except WorkspaceError:
+                # The last connection can close between lstat and the access list lookup.
+                path.lstat()
+                raise
 
 
 def _enable_wal(database: Path) -> None:
@@ -115,6 +163,9 @@ def _enable_wal(database: Path) -> None:
 
 def _check_private(path: Path, *, directory: bool = False) -> None:
     info = path.lstat()
+    if info.st_nlink == 0:
+        # SQLite unlinked a sidecar during lookup. Check whatever now owns the path.
+        info = path.lstat()
     valid_type = (
         stat.S_ISDIR(info.st_mode)
         if directory
@@ -134,15 +185,27 @@ def check_project(database: Path) -> None:
 
 
 @contextmanager
-def transaction(database: Path, *, timeout: float = 5.0) -> Generator[sqlite3.Connection]:
+def _writer(database: Path, *, timeout: float = 5.0) -> Generator[sqlite3.Connection]:
     check_project(database)
     with closing(sqlite3.connect(database, autocommit=True, timeout=timeout)) as db:
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("PRAGMA trusted_schema = OFF")
-        db.execute("PRAGMA synchronous = NORMAL")
-        db.execute("BEGIN IMMEDIATE")
+        # A concurrent reader can keep the WAL open after a reviewer saves.
+        db.execute("PRAGMA synchronous = FULL")
         yield db
-        db.execute("COMMIT")
+
+
+@contextmanager
+def _write(db: sqlite3.Connection) -> Generator[None]:
+    db.execute("BEGIN IMMEDIATE")
+    yield
+    db.execute("COMMIT")
+
+
+@contextmanager
+def transaction(database: Path, *, timeout: float = 5.0) -> Generator[sqlite3.Connection]:
+    with _writer(database, timeout=timeout) as db, _write(db):
+        yield db
 
 
 def retry_write(write: Callable[[], None]) -> None:
