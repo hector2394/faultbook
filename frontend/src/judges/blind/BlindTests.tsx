@@ -240,6 +240,7 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
         </section>
       ) : locked.available ? (
         <StartForm
+          plan={api.planBlindTest}
           judge={judge}
           locked={locked}
           busy={busy || !!cost}

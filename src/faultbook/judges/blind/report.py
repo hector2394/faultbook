@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 from faultbook.judges.checks import Strict
 from faultbook.review.models import Text
-from faultbook.stats.intervals import Assessment, Proportion, exact
+from faultbook.stats.intervals import Assessment, Proportion, exact, minimum_class_size
 from faultbook.stats.scoring import Calibration, Counts, HumanEstimate, Observation, Sample
 
 
@@ -139,4 +139,28 @@ def shared_report(first: tuple[Observation, ...], second: tuple[Observation, ...
         deferred=_overlap(deferred),
         misses=_overlap(misses),
         false_alarms=_overlap(alarms),
+    )
+
+
+class PlanningLimits(Strict):
+    miss_limit: float = Field(ge=0, le=1)
+    false_alarm_limit: float = Field(ge=0, le=1)
+    available: int = Field(ge=0, le=2**53 - 1)
+
+
+class SamplePlan(BaseModel):
+    failures: int | Literal["infinite", "too_large"]
+    passes: int | Literal["infinite", "too_large"]
+    fits: bool
+
+
+def plan_sample(limits: PlanningLimits) -> SamplePlan:
+    failures = minimum_class_size(limits.miss_limit)
+    passes = minimum_class_size(limits.false_alarm_limit)
+    return SamplePlan(
+        failures=failures,
+        passes=passes,
+        fits=isinstance(failures, int)
+        and isinstance(passes, int)
+        and failures + passes <= limits.available,
     )

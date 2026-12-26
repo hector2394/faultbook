@@ -21,6 +21,9 @@ const judge = {
 function renderForm(leftOut: { seen: number; held: number; unusable: number }) {
   return renderToStaticMarkup(
     <StartForm
+      plan={async () => {
+        throw new Error('Empty limits do not request a plan')
+      }}
       judge={judge}
       locked={{
         available: 5,

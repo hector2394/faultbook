@@ -7,7 +7,9 @@ A blind test shows how often a frozen judge is wrong. You label inputs that nobo
 - Freeze a judge in **Judges**, and freeze it again if your development runs have changed. See [Run local checks](judges.md).
 - Import the inputs as **Reserved test**. Each needs an input ID, or its full input, so that reruns of the same question stay together. faultbook tests one run per input, the first one you imported.
 - Set inputs aside for each failure mode. An input can be used in one blind test only.
-- Decide how many inputs you need. Even a judge with no errors needs 17 real failures to meet a 20% miss limit, and 36 to meet a 10% limit. False alarms need the same number of passes.
+- Enter your miss and false alarm limits to see the smallest sample that could meet both, even with zero errors. The calculation uses the [same two-sided exact interval](statistics.md) as the report. It reads no reserved labels.
+
+At 5% for both limits, the judge needs at least 72 failures and 72 passes. A batch of 100 cannot meet both limits. With 144 inputs you could still have too few failures. A 0% limit cannot be established with a finite sample. You can proceed for descriptive results, but this consumes the inputs. Plan the draw before looking at any labels.
 
 ## Run the test
 

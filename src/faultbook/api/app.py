@@ -45,6 +45,7 @@ from faultbook.ingest.ui_jobs import SamplingSelectionConflict, StaleJob
 from faultbook.ingest.ui_mappings import SavedMappingStale
 from faultbook.judges.blind.models import BlindCommand, BlindTests
 from faultbook.judges.blind.predictions import recover_costs
+from faultbook.judges.blind.report import PlanningLimits, SamplePlan, plan_sample
 from faultbook.judges.blind.session import blind_tests
 from faultbook.judges.jobs import interrupt_pending
 from faultbook.judges.models import JudgeCommand, JudgeState
@@ -145,6 +146,10 @@ def _routes(project: Project, scope: str, paid: PaidJudge) -> APIRouter:
             return judge(project.ui_database, action, tasks, paid)
         except ReviewError as error:
             raise HTTPException(409, str(error)) from None
+
+    @router.post("/blind-tests/plan", max_body_size=_MAX_SETTINGS_BYTES)
+    def sample_size(limits: PlanningLimits) -> SamplePlan:
+        return plan_sample(limits)
 
     @router.post("/blind-tests", max_body_size=_MAX_SETTINGS_BYTES)
     def update_blind_test(action: BlindCommand, tasks: BackgroundTasks) -> BlindTests:

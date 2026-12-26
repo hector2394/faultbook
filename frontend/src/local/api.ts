@@ -311,6 +311,8 @@ export function createLocalApi(project: string, token: string) {
     inspect: (spec: Schemas['InspectPair']) =>
       postJson<Schemas['Difference']>('/compare/evidence', spec),
     updateBudget,
+    planBlindTest: (limits: Schemas['PlanningLimits']) =>
+      postJson<Schemas['SamplePlan']>('/blind-tests/plan', limits),
     updateBlindTest,
     updateJudge,
     updateReview,
