@@ -140,21 +140,32 @@ def reply_text(fields: Fields) -> str | None:
     return message_text(messages)
 
 
-def requested_call_ids(fields: Fields) -> list[str | int | None] | None:
+type ToolRequest = tuple[str | int | None, str | None]
+
+
+def _request(call: Value) -> ToolRequest:
+    if not isinstance(call, dict):
+        return None, None
+    function = call.get("function")
+    name = function.get("name") if isinstance(function, dict) else call.get("name")
+    return identity(call, "id", "call_id"), name if isinstance(name, str) and name.strip() else None
+
+
+def requested_calls(fields: Fields) -> list[ToolRequest] | None:
     """Keep one slot per requested call, including calls without IDs."""
     messages = fields.get(OUTPUT)
     if not isinstance(messages, list):
         return None
-    requested: list[str | int | None] = []
+    requested: list[ToolRequest] = []
     for message in messages:
         if not isinstance(message, dict):
             continue
         calls = message.get("tool_calls")
         if isinstance(calls, list):
-            requested.extend(identity(c, "id") if isinstance(c, dict) else None for c in calls)
+            requested.extend(_request(call) for call in calls)
         for part in message_parts({**message, "tool_calls": None}):
             if isinstance(part, dict) and part.get("type") in _TOOL_CALLS:
-                requested.append(identity(part, "id", "call_id"))
+                requested.append(_request(part))
     return requested
 
 

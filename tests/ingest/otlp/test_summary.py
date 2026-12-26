@@ -15,7 +15,7 @@ from faultbook.ingest.otlp.genai import (
     initial_input,
 )
 from faultbook.ingest.otlp.reader import Fragment, read_fragments
-from faultbook.ingest.otlp.summary import summarize_trace
+from faultbook.ingest.otlp.summary import recorded_tools, summarize_trace
 from faultbook.ingest.otlp.values import INPUT, OUTPUT, RESULT, Fields, Value
 
 FIXTURES = Path(__file__).with_name("fixtures")
@@ -80,6 +80,31 @@ def test_no_span_no_matching_id_or_different_trace_and_source() -> None:
     for wrong in (replace(reply, trace_id="f" * 32), replace(reply, source="other")):
         with pytest.raises(ValueError, match="one source and trace"):
             summarize_trace([model, wrong])
+
+
+def test_name_only_requests_cannot_reuse_a_tool_identified_by_another_request() -> None:
+    model, _ = _file("spans.jsonl")
+    call: Fields = {"function": {"name": "lookup"}}
+    reply: Fields = {"role": "assistant", "tool_calls": [call, {**call, "id": "second"}]}
+    requested = replace(model, attributes={OUTPUT: [reply]})
+    first = replace(
+        model,
+        span_id="a" * 16,
+        start_ns=60,
+        raw={"name": "execute_tool lookup"},
+        attributes={RESULT: "one"},
+    )
+    second = replace(
+        first,
+        span_id="b" * 16,
+        start_ns=70,
+        attributes={RESULT: "two", "gen_ai.tool.call.id": "second"},
+    )
+    complete = summarize_trace([requested, first, second])
+    assert recorded_tools(list(complete.spans), ordered=True) == list(complete.spans[1:])
+    unrelated = replace(first, raw={"name": "execute_tool unrelated"})
+    partial = summarize_trace([requested, unrelated, second])
+    assert recorded_tools(list(partial.spans), ordered=True) is None
 
 
 def test_tool_calls_include_failures_and_missing_results_but_skip_merged_spans() -> None:

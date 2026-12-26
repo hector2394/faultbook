@@ -262,7 +262,9 @@ def test_otlp_recovers_a_failed_model_and_shows_changed_tool_result(tmp_path: Pa
             assert "never-display" not in str(diff[side])
 
 
-@mark.parametrize("gap", ["missing call", "unfinished", "wrong call ID", "tied starts"])
+@mark.parametrize(
+    "gap", ["missing call", "unfinished", "wrong call ID", "wrong name without ID", "tied starts"]
+)
 def test_incomplete_or_unordered_tools_never_identify_a_first_difference(
     tmp_path: Path, gap: str
 ) -> None:
@@ -287,6 +289,19 @@ def test_incomplete_or_unordered_tools_never_identify_a_first_difference(
                     for attr in first["attributes"]:
                         if attr["key"] == "gen_ai.tool.call.id":
                             attr["value"] = {"stringValue": "other"}
+                elif gap == "wrong name without ID":
+                    reply = next(
+                        a["value"]
+                        for a in spans[0]["attributes"]
+                        if a["key"] == "gen_ai.output.messages"
+                    )
+                    messages = json.loads(reply["stringValue"])
+                    messages[0]["parts"][0].pop("id")
+                    reply["stringValue"] = json.dumps(messages)
+                    first["name"] = "execute_tool unrelated"
+                    for attr in first["attributes"]:
+                        if attr["key"] == "gen_ai.tool.name":
+                            attr["value"] = {"stringValue": "unrelated"}
                 else:
                     second["startTimeUnixNano"] = first["startTimeUnixNano"]
             receipt = ui.post("/api/imports", json={"source": "meter"}).raise_for_status().json()

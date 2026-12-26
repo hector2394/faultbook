@@ -36,4 +36,4 @@ The importer reads the stable input ID from the `case_study.question_id` attribu
 
 Expand **Compare recorded evidence** to open both calls at the first change in tool name, result or failure status. Check the arguments and results together. A change to arguments alone can leave a result unchanged.
 
-Faultbook withholds the first difference if a requested call is missing, the recorded IDs cannot account for the requests, a result is absent or truncated, or the start times cannot establish the order. Open each execution to check the original evidence. An export that omits both the request and its result can leave a gap that Faultbook cannot detect.
+Faultbook checks tool requests against the recorded calls by ID. If an ID is absent, the tool names must match. A single call can only satisfy one request. Faultbook withholds the first difference if a requested call is missing, a result is absent or truncated, or the start times cannot establish the order. Open each execution to check the original evidence. An export that omits both the request and its result can leave a gap that Faultbook cannot detect.
