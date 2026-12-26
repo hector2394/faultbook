@@ -33,16 +33,20 @@ class Fact:
 
 
 def read_facts(db: sqlite3.Connection, item: int) -> Iterator[Fact]:
+    sources: dict[int, list[int]] = {}
+    for fact, batch in db.execute(
+        """SELECT DISTINCT c.fact_id, f.batch_id FROM facts t
+           JOIN contributions c ON c.fact_id = t.id
+           JOIN fragments f ON f.id = c.fragment_id
+           WHERE t.item_id = ? ORDER BY c.fact_id, f.batch_id""",
+        (item,),
+    ):
+        sources.setdefault(fact, []).append(batch)
     for key, value, first, fact in db.execute(
         "SELECT field, value, first_batch, id FROM facts WHERE item_id = ? ORDER BY field, digest",
         (item,),
     ):
-        sources = db.execute(
-            """SELECT DISTINCT f.batch_id FROM contributions c
-               JOIN fragments f ON f.id = c.fragment_id WHERE c.fact_id = ? ORDER BY f.batch_id""",
-            (fact,),
-        )
-        yield Fact(tuple(json.loads(key)), json.loads(value), first, tuple(b for (b,) in sources))
+        yield Fact(tuple(json.loads(key)), json.loads(value), first, tuple(sources.pop(fact, [])))
 
 
 def stage(db: sqlite3.Connection, batch: int, item: int, row: Record, digest: str) -> None:
