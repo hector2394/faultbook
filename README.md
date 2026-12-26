@@ -8,6 +8,8 @@ It runs on your computer and needs no account. It calls a model only if you add 
 
 ![A failed run in Review. The second lookup returned no rows, yet the agent still answered 42 MWh.](assets/review.png)
 
+[Read the ADK case study](docs/case-study.md). A tool returned **112 Mt**, the agent answered **113 Mt**, and both checks passed. See which failures the checks caught in 24 scripted runs and reproduce the results locally.
+
 ## Architecture
 
 ![Trace files pass through the importer into a private local project, and the browser app reads evidence and saves labels there. Judges and blind tests can send approved requests to OpenAI.](assets/architecture.svg)
@@ -24,8 +26,8 @@ It runs on your computer and needs no account. It calls a model only if you add 
 You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 
 ```sh
-uv tool install https://github.com/hector2394/faultbook/releases/download/v0.3.0/faultbook-0.3.0-py3-none-any.whl
-curl -LO https://raw.githubusercontent.com/hector2394/faultbook/v0.3.0/examples/quickstart/spans.jsonl
+uv tool install https://github.com/hector2394/faultbook/releases/download/v1.0.0/faultbook-1.0.0-py3-none-any.whl
+curl -LO https://raw.githubusercontent.com/hector2394/faultbook/v1.0.0/examples/quickstart/spans.jsonl
 faultbook ui --project demo
 ```
 
