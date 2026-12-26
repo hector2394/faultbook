@@ -10,7 +10,7 @@ from faultbook.api.models import (
 )
 from faultbook.api.trace import trace_of
 from faultbook.ingest.evidence import Fact
-from faultbook.ingest.project import Item, Project
+from faultbook.ingest.project import Item, Project, read_and_expose
 from faultbook.ingest.records import Json, canonical
 from faultbook.ingest.ui_evidence import (
     EvidenceUnavailable,
@@ -29,7 +29,7 @@ def list_items(project: Project) -> Items:
 
 def read_item(project: Project, scope: str, key: str) -> DevelopmentItem | None:
     number = _legacy_number(scope, key)
-    with project.ui_database.read_connection() as db:
+    with project.ui_database.transaction() as db:
         try:
             if number is None:
                 number = visible_item(db, key).id
@@ -37,7 +37,7 @@ def read_item(project: Project, scope: str, key: str) -> DevelopmentItem | None:
                 key = item_key(db, number)
         except EvidenceUnavailable:
             return None
-    item = project.read_for_display(number)
+        item = read_and_expose(db, number, bounded=True)
     return present_item(item, key) if item is not None else None
 
 

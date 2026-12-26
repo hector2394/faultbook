@@ -5,6 +5,7 @@ from typing import Literal
 
 from faultbook.ingest import policy
 from faultbook.ingest.database import UiDatabase
+from faultbook.ingest.evidence import ITEM_CONFLICT
 from faultbook.ingest.ui_evidence import withheld_step_decision
 
 _PAGE_SIZE = 25
@@ -33,7 +34,7 @@ class ItemPage:
 
 
 # Keep the preview independent of trace size. Never choose between disputed values.
-_SUMMARIES = """
+_SUMMARIES = f"""
 WITH previews AS (
 SELECT k.key, i.id, i.group_id, i.revision, substr(i.source,1,512) AS source,
        CASE WHEN length(CAST(i.execution_id AS BLOB)) <= :budget
@@ -46,10 +47,7 @@ SELECT k.key, i.id, i.group_id, i.revision, substr(i.source,1,512) AS source,
         LEFT JOIN current_resolutions r ON r.item_id=f.item_id AND r.field=f.field
         WHERE f.item_id=i.id AND f.field='["outcome"]'
           AND (r.fact_id IS NULL OR r.fact_id=f.id)) AS outcome,
-       -- The field index rules out conflicts before we inspect large values and resolutions.
-       CASE WHEN EXISTS (
-           SELECT 1 FROM facts WHERE item_id=i.id GROUP BY field HAVING count(*)>1
-       ) THEN i.conflicting ELSE 0 END OR EXISTS (
+       {ITEM_CONFLICT} OR EXISTS (
            SELECT 1 FROM current_resolutions r
            WHERE r.item_id=i.id AND withheld_step(r.field)
        ) AS conflict,

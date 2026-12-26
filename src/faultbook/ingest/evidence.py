@@ -19,6 +19,12 @@ from faultbook.ingest.records import (
 
 type Field = tuple[list[Json], Json]
 
+# Only repeated fields can conflict. Separate counts let SQLite use both covering indexes.
+ITEM_CONFLICT = """CASE WHEN
+    (SELECT count(*) FROM facts WHERE item_id=i.id)
+    > (SELECT count(DISTINCT field) FROM facts WHERE item_id=i.id)
+THEN i.conflicting ELSE 0 END"""
+
 
 @dataclass(frozen=True)
 class Fact:
@@ -50,24 +56,30 @@ def read_facts(db: sqlite3.Connection, item: int) -> Iterator[Fact]:
 
 
 def stage(db: sqlite3.Connection, batch: int, item: int, row: Record, digest: str) -> None:
-    fragment: int = db.execute(
-        "INSERT INTO fragments(batch_id, item_id, line, pointer) VALUES (?,?,?,?) RETURNING id",
+    fragment = db.execute(
+        "INSERT INTO fragments(batch_id, item_id, line, pointer) VALUES (?,?,?,?)",
         (batch, item, row.location.line, row.location.pointer),
-    ).fetchone()[0]
+    ).lastrowid
     for path, value in fields(row, digest):
         key = canonical(path)
         encoded = canonical(value)
         token = hashlib.sha256(encoded.encode()).hexdigest()
-        db.execute(
+        inserted = db.execute(
             """INSERT INTO facts(item_id, field, value, digest, first_batch) VALUES (?,?,?,?,?)
                ON CONFLICT(item_id, field, digest) DO NOTHING""",
             (item, key, encoded, token, batch),
         )
+        fact = inserted.lastrowid
+        if not inserted.rowcount:
+            # A repeated value must link to the original fact.
+            fact = db.execute(
+                "SELECT id FROM facts WHERE item_id = ? AND field = ? AND digest = ?",
+                (item, key, token),
+            ).fetchone()[0]
         db.execute(
-            """INSERT INTO contributions(fragment_id, fact_id)
-               SELECT ?, id FROM facts WHERE item_id = ? AND field = ? AND digest = ?
+            """INSERT INTO contributions(fragment_id, fact_id) VALUES (?, ?)
                ON CONFLICT(fragment_id, fact_id) DO NOTHING""",
-            (fragment, item, key, token),
+            (fragment, fact),
         )
 
 
