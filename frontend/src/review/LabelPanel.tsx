@@ -58,7 +58,7 @@ function Reset({ onReset }: { onReset: () => void }) {
         <DialogDescription className="my-4 text-secondary">
           Clear all practice labels, notes and undo history in this tab. The reports stay unchanged.
         </DialogDescription>
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <DialogClose asChild>
             <Button variant="outline">Cancel</Button>
           </DialogClose>
