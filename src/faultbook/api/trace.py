@@ -130,21 +130,27 @@ def trace_of(item: Item) -> tuple[TraceEvidence | None, bool | None]:
     return evidence, conflicting
 
 
+def _span(view: _Projection, span: SpanEvidence, reviewed: Fields | None = None) -> TraceSpan:
+    return view.span(
+        key=span.span_id,
+        name=span.name,
+        operation=span.operation,
+        fields=span.fields,
+        conflicts=span.conflicts,
+        tool_flags=span.tool_flags,
+        reviewed=reviewed,
+    )
+
+
+def preview_call(span: SpanEvidence) -> tuple[TraceSpan, bool]:
+    view = _Projection(False, 4096)
+    return _span(view, span), view.truncated
+
+
 def _present(
     view: _Projection, trace: TraceSummary, projected: list[tuple[SpanEvidence, Fields]]
 ) -> TraceEvidence:
-    spans = [
-        view.span(
-            key=span.span_id,
-            name=span.name,
-            operation=span.operation,
-            fields=span.fields,
-            conflicts=span.conflicts,
-            tool_flags=span.tool_flags,
-            reviewed=reviewed,
-        )
-        for span, reviewed in projected[:_MAX_SPANS]
-    ]
+    spans = [_span(view, span, reviewed) for span, reviewed in projected[:_MAX_SPANS]]
     logs = [
         view.span(key=log.span_id, name=None, operation="log", fields=log.attributes, conflicts={})
         for log in trace.unlinked_logs[:_MAX_LOGS]

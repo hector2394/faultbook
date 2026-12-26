@@ -15,6 +15,8 @@ If the service restarts during an import, upload the file again unless the recei
 
 ### Mapping
 
+If the file already contains a grader’s decisions, [map external verdicts](external-verdicts.md) to keep them hidden until review ends.
+
 Map **Ordered evidence** to an array to read its entries in order. **Private metadata (optional)** keeps extra fields in the project without showing their values. Its paths cannot overlap other mapped fields.
 
 After a successful development import, the app can offer the same mapping for that source. Review the fields and confirm the response again, or choose **Use a new mapping** to start with a blank form. The app checks every row before you can save. When a mapping cannot be reused, the receipt says why.

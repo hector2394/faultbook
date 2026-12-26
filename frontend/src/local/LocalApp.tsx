@@ -1,3 +1,7 @@
+import { Help } from '@/layout/Help'
+import { ImportedVerdicts } from './ImportedVerdicts'
+import { Regressions } from './regressions/Regressions'
+import { CompareRuns } from './compare/CompareRuns'
 import { Workspace } from '@/review/local/Workspace'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ThemeMenu } from '@/layout/ThemeMenu'
@@ -11,9 +15,26 @@ import { readLocalRoute } from './itemRoutes'
 import { ExecutionPage, DemoItems } from './ItemsPage'
 import { ItemBrowser, initialSearch } from './ItemBrowser'
 
+type Comparison = React.ComponentProps<typeof CompareRuns>['spec']
+
+const sections = {
+  compare: 'Compare',
+  regressions: 'Regression pairs',
+  verdicts: 'Verdicts',
+} as const
+
+const titles: Partial<Record<ReturnType<typeof readLocalRoute>['kind'], string>> = {
+  ...sections,
+  compare: 'Compare runs',
+  verdicts: 'Imported verdicts',
+  import: 'Import',
+  report: 'Judge report',
+}
+
 export function LocalApp(connection: WorkspaceConnection) {
   const { api, project, mode } = connection
   const [hash, setHash] = useState(window.location.hash)
+  const [comparison, setComparison] = useState<Comparison>()
   const [query, setQuery] = useState(initialSearch)
   const [returnTo, setReturnTo] = useState<string>()
   const reviewLocked = useRef(false)
@@ -51,13 +72,7 @@ export function LocalApp(connection: WorkspaceConnection) {
 
   useEffect(() => {
     const title =
-      hash === '#/review' && mode === 'local'
-        ? 'Review'
-        : route.kind === 'import'
-          ? 'Import'
-          : route.kind === 'report'
-            ? 'Judge report'
-            : 'Items'
+      hash === '#/review' && mode === 'local' ? 'Review' : (titles[route.kind] ?? 'Items')
     document.title = title + (mode === 'read-only' ? ' · Read-only demo' : '') + ' · faultbook'
   }, [hash, mode, route.kind])
 
@@ -89,6 +104,16 @@ export function LocalApp(connection: WorkspaceConnection) {
                 Import
               </a>
             )}
+            {mode === 'local' &&
+              Object.entries(sections).map(([kind, label]) => (
+                <a
+                  key={kind}
+                  aria-current={route.kind === kind ? 'page' : undefined}
+                  href={'#/' + kind}
+                >
+                  {label}
+                </a>
+              ))}
             {mode === 'read-only' && (
               <a aria-current={route.kind === 'report' ? 'page' : undefined} href="#/report">
                 Judge report
@@ -99,6 +124,7 @@ export function LocalApp(connection: WorkspaceConnection) {
           <span className="ml-auto text-xs text-secondary max-sm:min-w-min max-sm:flex-1 max-sm:text-right">
             {mode === 'read-only' ? 'Read-only demo' : 'Local project'}
           </span>
+          {mode === 'local' && <Help area="local" />}
           <ThemeMenu />
         </div>
       </header>
@@ -130,6 +156,15 @@ export function LocalApp(connection: WorkspaceConnection) {
           ))}
         {mode === 'read-only' && route.kind === 'report' && <DemoReport api={api} />}
         {mode === 'local' && route.kind === 'import' && <ImportPage api={api} project={project} />}
+        {mode === 'local' && route.kind === 'compare' && (
+          <CompareRuns api={api} project={project} spec={comparison} update={setComparison} />
+        )}
+        {mode === 'local' && route.kind === 'regressions' && (
+          <Regressions api={api} project={project} />
+        )}
+        {mode === 'local' && route.kind === 'verdicts' && (
+          <ImportedVerdicts api={api} project={project} />
+        )}
         {route.kind === 'execution' && (
           <ExecutionPage key={route.id} {...connection} id={route.id} />
         )}

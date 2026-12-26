@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { mappingFields, previewPointers } from './mapping'
+import { evidenceFields, gradeFields, previewPointers } from './mapping'
 
 export const fieldStyle = 'w-full rounded-md border bg-background px-3 py-2'
 
@@ -37,7 +37,7 @@ export function MappingFields({
         ))}
       </datalist>
       <div className="grid gap-3 sm:grid-cols-2">
-        {mappingFields.map(([key, label]) => (
+        {evidenceFields.map(([key, label]) => (
           <label key={key} className="grid gap-1">
             {label}
             <input
@@ -51,6 +51,28 @@ export function MappingFields({
           </label>
         ))}
       </div>
+      <details>
+        <summary className="cursor-pointer">External judge (optional)</summary>
+        <p className="my-2 text-sm text-secondary">
+          Map a boolean or Pass/Fail verdict for the whole answer. Include input and execution IDs
+          above. Keep these paths separate from all evidence and metadata. A missing grade stays
+          ungraded. Open Verdicts after completing Review.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {gradeFields.map(([key, label]) => (
+            <label key={key} className="grid gap-1">
+              {label}
+              <input
+                className={fieldStyle + ' font-mono'}
+                name={key}
+                list="local-mapping-paths"
+                maxLength={4096}
+                placeholder={key === 'external_verdict' ? '/gradingResult/pass' : '/field'}
+              />
+            </label>
+          ))}
+        </div>
+      </details>
       {fields.length > 0 && (
         <details>
           <summary className="cursor-pointer">Private metadata (optional)</summary>

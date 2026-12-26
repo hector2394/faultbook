@@ -13,6 +13,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url))
 const host = '127.0.0.1'
 
 type RecoveryService = {
+  home: string
   origin: string
   access: () => string
   restart: () => Promise<void>
@@ -128,6 +129,7 @@ export const test = base.extend<{ recovery: RecoveryService }>({
       const origin = 'http://' + host + ':' + port
       current = await startService(home, port, origin)
       await use({
+        home,
         origin,
         access() {
           if (!current) throw new Error('No active recovery service')

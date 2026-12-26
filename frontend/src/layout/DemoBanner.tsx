@@ -1,11 +1,12 @@
 import { href } from './navigation'
+import { Help } from './Help'
 
 declare const __VERSION__: string
 
 const repository = 'https://github.com/hector2394/faultbook'
 const wheel = `${repository}/releases/download/v${__VERSION__}/faultbook-${__VERSION__}-py3-none-any.whl`
 
-export function DemoBanner() {
+export function DemoBanner({ practicing }: { practicing: boolean }) {
   return (
     <aside
       aria-label="About this demo"
@@ -15,13 +16,17 @@ export function DemoBanner() {
         <strong className="font-medium text-foreground">
           Can you trust the judge that grades your AI agent?
         </strong>{' '}
-        faultbook compares the judge&apos;s verdicts with yours.{' '}
+        <a className="text-link underline font-medium" href={href('review', 'evidence', 'try-001')}>
+          Try two runs yourself
+        </a>
+        .{' '}
         <a className="text-link underline" href={href('review', 'evidence', 'dev-042')}>
           See an answer the judge passed without evidence.
         </a>
       </p>
       <p className="mt-1 text-xs">
-        All data here is fictional. On GitHub Pages, GitHub records visitors&apos; IP addresses.
+        All data here is fictional. On GitHub Pages, GitHub records visitors&apos; IP addresses.{' '}
+        <Help area="demo" practicing={practicing} />
       </p>
       <details className="mt-1">
         <summary className="cursor-pointer text-link">Install or read the code</summary>

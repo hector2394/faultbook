@@ -44,3 +44,46 @@ def test_quickstart_file_supports_the_readme_walkthrough(tmp_path: Path) -> None
         mode = ui.post(URL, json=define).raise_for_status().json()["modes"][0]
         judges = ui.post(JUDGES, json={**INSPECT, "mode": mode["id"]}).raise_for_status().json()
         assert len(judges["eligible"]) == 2
+
+
+def test_saved_runs_guide_explains_equal_totals(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        for name in ("before.jsonl", "after.jsonl"):
+            settings = {
+                "source": "meter",
+                "template": {
+                    "input_id": "sample",
+                    "run": "sample-1",
+                    "input": "Question",
+                    "result": "Answer",
+                    "calls": ["example"],
+                },
+                "mapping": {
+                    "input": "/input",
+                    "input_id": "/input_id",
+                    "execution_id": "/run",
+                    "response": "/result",
+                    "error": "/error",
+                    "evidence": "/calls",
+                    "response_confirmed": True,
+                },
+            }
+            route = (
+                "/api/imports/"
+                + ui.post("/api/imports", json=settings).raise_for_status().json()["id"]
+            )
+            ui.put(
+                route + "/file",
+                content=(_SPANS.parent / name).read_bytes(),
+                headers={"Content-Type": "application/octet-stream", "X-Filename": name},
+            ).raise_for_status()
+            ui.post(route + "/confirm").raise_for_status()
+        first, second = ui.get("/api/batches").json()
+        result = ui.post("/api/compare", json={"before": first["id"], "after": second["id"]}).json()
+        assert result["before_completed"] == result["after_completed"] == 2
+        assert result["comparable"] == 3
+        assert {row["input_id"]: row["change"] for row in result["rows"]} == {
+            '"meter"': "recovered",
+            '"count"': "regressed",
+            '"unit"': "both_completed",
+        }

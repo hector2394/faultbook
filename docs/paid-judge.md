@@ -19,7 +19,7 @@ This works without a key and costs nothing.
 
 1. Open **Review**, then **Judges**, and choose a failure mode.
 2. Under **Check**, select **OpenAI model (paid)** and choose a model.
-3. Select the evidence the model may read. **Tool calls and results** includes each call's arguments and full result. If the model asked for a call that the trace does not record, that is **Missing evidence**.
+3. Select the evidence the model may read. **Tool calls and results** includes each call's arguments and full result. If a requested call is missing or the recorded ID or tool name contradicts the request, the judge records **Missing evidence** and sends nothing for that trace.
 4. Choose a development trace, then **Preview exact request**.
 
 The request holds the failure mode, its decision rule, your two approved examples, your instructions and the selected evidence. References, notes, labels and reserved inputs are left out. A [blind test](blind-tests.md) sends the selected evidence of its reserved inputs, after a separate approval.

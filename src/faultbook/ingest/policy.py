@@ -88,6 +88,17 @@ def retire(db: sqlite3.Connection, group: int, reason: str) -> None:
         _retire(db, member, reason)
 
 
+def expose_totals(db: sqlite3.Connection, groups: set[int]) -> None:
+    """Protect inputs counted in a summary without claiming anyone opened their runs."""
+    for (group,) in db.execute(
+        """UPDATE input_groups SET exposed=1 WHERE NOT exposed AND policy_id IN (
+               SELECT policy_id FROM input_groups WHERE id IN (SELECT value FROM json_each(?))
+           ) RETURNING id""",
+        (canonical([*groups]),),
+    ):
+        record_event(db, group, "exposure", "comparison totals")
+
+
 def expose(
     db: sqlite3.Connection,
     group: int,

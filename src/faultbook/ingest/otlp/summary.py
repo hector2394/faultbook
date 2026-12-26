@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -14,9 +14,12 @@ from faultbook.ingest.otlp.genai import (
     OUTPUT_TOKENS,
     TOOL_FIELDS,
     Operation,
+    ToolRequest,
     complete_messages,
+    identity,
     observed,
     operation,
+    requested_calls,
     tool_result,
 )
 from faultbook.ingest.otlp.reader import Fragment
@@ -51,6 +54,63 @@ class SpanEvidence:
             if self.span_id
             else canonical([self.name, self.parent_id, self.status, self.end_ns, self.fields]),
         )
+
+
+def _covers_requests(tools: list[SpanEvidence], requests: list[ToolRequest]) -> bool:
+    by_id: dict[str | int, str | None] = {}
+    without_id: Counter[str] = Counter()
+    for span in tools:
+        key = identity(span.fields, "gen_ai.tool.call.id")
+        name = span.fields.get("gen_ai.tool.name")
+        if not isinstance(name, str):
+            name = span.name.removeprefix("execute_tool ") if span.name else None
+        if key is not None:
+            if key in by_id:
+                return False
+            by_id[key] = name
+        elif name:
+            without_id[name] += 1
+
+    # Match explicit IDs first so a name-only request cannot use the same span twice.
+    by_name: Counter[str] = Counter()
+    for key, name in requests:
+        if key is not None and key in by_id:
+            recorded = by_id.pop(key)
+            if name and recorded and recorded != name:
+                return False
+        elif not name:
+            return False
+        elif key is None:
+            by_name[name] += 1
+        elif without_id[name]:
+            without_id[name] -= 1
+        else:
+            return False
+    return by_name <= without_id + Counter(name for name in by_id.values() if name)
+
+
+def recorded_tools(spans: list[SpanEvidence], *, ordered: bool) -> list[SpanEvidence] | None:
+    tools = [span for span in spans if span.operation == "tool"]
+    asked = [requested_calls(span.fields) for span in spans if span.operation == "model"]
+    # Only complete replies can establish that no tool calls were requested.
+    if not tools and (not asked or None in asked):
+        return None
+    requests = [request for calls in asked if calls for request in calls]
+    if len(requests) > len(tools) or any(
+        "truncated" in span.tool_flags
+        or (RESULT not in span.fields and "failed" not in span.tool_flags)
+        for span in tools
+    ):
+        return None
+    if ordered:
+        starts = {span.start_ns for span in tools}
+        if None in starts or len(starts) != len(tools):
+            return None
+        if any(RESULT not in span.fields or "missing" in span.tool_flags for span in tools):
+            return None
+    if not _covers_requests(tools, requests):
+        return None
+    return tools
 
 
 @dataclass(frozen=True)

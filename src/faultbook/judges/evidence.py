@@ -11,8 +11,8 @@ from faultbook.ingest import policy
 from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.jsonl.mapping import ADAPTER, load_mapping
 from faultbook.ingest.jsonl.pointers import Problem
-from faultbook.ingest.otlp.genai import count_tool_calls, message_text, reply_text
-from faultbook.ingest.otlp.summary import SpanEvidence
+from faultbook.ingest.otlp.genai import message_text, reply_text
+from faultbook.ingest.otlp.summary import SpanEvidence, recorded_tools
 from faultbook.ingest.otlp.values import ARGUMENTS, INPUT, RESULT, Fields
 from faultbook.ingest.project import Item, read_development_item
 from faultbook.ingest.records import Json
@@ -127,7 +127,7 @@ def _text(
             return None
         value = value.get("value")
     if name == "input" and isinstance(value, list) and not mapped:
-        calls = _turn(spans)
+        calls = model_turn(spans)
         first = calls and calls[0].fields.get(INPUT) == value
         value = message_text(value, "user") if first else None
     # Never stringify mapped containers: later keys can include labels or references.
@@ -136,13 +136,13 @@ def _text(
 
 def _final_text(spans: list[SpanEvidence]) -> str | None:
     """Return what the last model call wrote. A run that ends in a tool call has no answer."""
-    calls = _turn(spans)
+    calls = model_turn(spans)
     if not calls or calls[-1].status == "error":
         return None
     return reply_text(calls[-1].fields)
 
 
-def _turn(spans: list[SpanEvidence]) -> list[SpanEvidence]:
+def model_turn(spans: list[SpanEvidence]) -> list[SpanEvidence]:
     """Return the model calls of a run, or none if a side call could pass for the agent."""
     calls = [span for span in spans if span.operation == "model"]
     ordered = all(call.start_ns is not None for call in calls)
@@ -213,18 +213,8 @@ def _read_evidence(
 
 
 def _tool_results(spans: list[SpanEvidence]) -> list[ToolResult] | None:
-    tools = [span for span in spans if span.operation == "tool"]
-    asked = [count_tool_calls(span.fields) for span in spans if span.operation == "model"]
-    if sum(count or 0 for count in asked) > len(tools):
-        return None
-    # Without any tool call on record, only complete replies show that there were none.
-    if not tools and (not asked or None in asked):
-        return None
-    if any(
-        "truncated" in span.tool_flags
-        or (RESULT not in span.fields and "failed" not in span.tool_flags)
-        for span in tools
-    ):
+    tools = recorded_tools(spans, ordered=False)
+    if tools is None:
         return None
     return [
         ToolResult(

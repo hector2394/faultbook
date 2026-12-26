@@ -207,6 +207,9 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
           >
             {exporting ? 'Exporting…' : `Export selected (${checked.length})`}
           </Button>
+          <a className="text-link underline" href="#/regressions">
+            Build a regression pair
+          </a>
           {exportError && (
             <p ref={showExportError} tabIndex={-1} role="alert" className="scroll-mt-2 text-danger">
               {exportError}

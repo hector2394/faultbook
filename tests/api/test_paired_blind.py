@@ -67,10 +67,10 @@ def score(ui: TestClient) -> dict[str, Any]:
         opened = send(ui, kind="open", test=1, position=position)
         assert "Hidden reference" not in json.dumps(opened)
         before = opened["tests"][0]
-        assert before["report"] is before["comparison_report"] is None
+        assert before["report"] is before["comparison_report"] is before["shared"] is None
         test = label(ui, position, decide)["tests"][0]
         if position == 1:
-            assert test["report"] is test["comparison_report"] is None
+            assert test["report"] is test["comparison_report"] is test["shared"] is None
     assert test["report"]["false_alarms"]["rate"] == {"count": 0, "total": 1}
     assert test["comparison_report"]["false_alarms"]["rate"] == {"count": 1, "total": 1}
     for report in (test["report"], test["comparison_report"]):
@@ -87,11 +87,16 @@ def test_local_pair_shares_labels_and_requires_both_fields(tmp_path: Path) -> No
         refuse(ui, **{**action, "approvals": action["approvals"][::-1]})
         send(ui, **action)
         test = score(ui)
+        assert test["shared"]["coverage"]["both"] == 2
+        assert test["shared"]["misses"]["neither"] == 1
+        assert test["shared"]["false_alarms"]["second_only"] == 1
+        assert "Hidden reference" not in json.dumps(test["shared"])
         assert test["comparison"]["id"] == action["compare"]
         assert test["read"] == test["comparison_read"] == 2
         assert test["spent"] == test["comparison_spent"] == 0
     with client(Project("trial", home=tmp_path)) as ui:
         saved = send(ui, kind="list")["tests"][0]
+        assert saved["shared"] == test["shared"]
         assert saved["report"] == test["report"]
         assert saved["comparison_report"] == test["comparison_report"]
 
@@ -245,6 +250,8 @@ def test_one_judge_error_does_not_remove_the_other_result(
         assert test["report"]["counts"]["valid"] == 2
         assert test["comparison_report"]["counts"]["errors"] == 2
         assert test["comparison_report"]["counts"]["valid"] == 0
+        assert test["shared"]["coverage"]["first_only"] == 2
+        assert test["shared"]["misses"]["total"] == test["shared"]["false_alarms"]["total"] == 0
 
 
 @pytest.mark.parametrize("stop_at", [1, 3])

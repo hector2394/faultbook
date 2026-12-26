@@ -6,8 +6,27 @@ from faultbook.judges.checks import Result
 from faultbook.judges.evidence import Trace
 from faultbook.judges.models import Prediction, Reveal, Run
 from faultbook.review.exposure import BlindSnapshot, blind_snapshots
-from faultbook.review.models import Decide, Mode, Undo
+from faultbook.review.models import Decide, Mode, ReviewState, Undo
 from faultbook.review.session import ReviewError, read_changes
+
+
+def decisions_by_group(review: ReviewState, traces: dict[str, Trace]) -> dict[int, list[int]]:
+    modes = {0: 0, **{m.id: m.revision for m in review.modes}}
+    labels = {
+        (label.execution, label.mode): label
+        for label in review.history
+        if not label.reversed
+        and label.revision == traces[label.execution].revision
+        and modes.get(label.mode) == label.rubric
+    }
+    groups: dict[int, list[int]] = defaultdict(list)
+    for trace in traces.values():
+        for mode in modes:
+            label = labels.get((trace.key, mode))
+            groups[trace.group].append(
+                label.id if label and label.value not in ("Defer", "Unreviewed") else 0
+            )
+    return groups
 
 
 @dataclass

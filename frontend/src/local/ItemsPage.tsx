@@ -7,6 +7,7 @@ import { EvidenceHistoryPanel } from './evidence/EvidenceHistory'
 import { ReadError } from './ReadError'
 import { useLocalRead } from './useLocalRead'
 import { TraceEvidence } from './TraceEvidence'
+import { RunHelp } from './RunHelp'
 
 export function DemoItems({ api, project }: { api: ItemReadApi; project: string }) {
   const result = useLocalRead(api.listItems)
@@ -195,6 +196,9 @@ export function ExecutionPage({ api, id, project, mode }: WorkspaceConnection & 
               <a className="text-link underline" href={reviewHref(project, result.value.id)}>
                 Review evidence
               </a>
+              {result.value.input != null &&
+                !result.value.unresolved &&
+                result.value.conflicting === false && <RunHelp kind="item" id={result.value.id} />}
               <EvidenceHistoryPanel api={api} project={project} id={result.value.id} />
             </>
           )}

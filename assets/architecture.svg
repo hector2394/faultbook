@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1540 470" width="1540" height="470"
      font-family="Manrope, 'Helvetica Neue', Arial, sans-serif" role="img"
-     aria-label="Trace files pass through the faultbook importer into a private local project, and the browser app reads evidence and saves labels there. Judges and blind tests can send approved requests to OpenAI">
+     aria-label="Trace files and results from a confirmed local command enter the private project through the importer. The browser reads evidence and saves reviews there. Judges and blind tests can send approved requests to OpenAI.">
   <defs>
     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M0,1 L9,5 L0,9 z" fill="#004372"/>
@@ -34,20 +34,20 @@
 
   <!-- lanes -->
   <rect class="lanebox" x="40" y="40" width="200" height="320" rx="12"/>
-  <text class="lane" x="58" y="66">YOUR FILES</text>
+  <text class="lane" x="58" y="66">RUN SOURCES</text>
   <rect class="lanebox" x="320" y="40" width="220" height="320" rx="12"/>
   <text class="lane" x="338" y="66">IMPORT</text>
   <rect class="lanebox" x="620" y="40" width="220" height="320" rx="12"/>
   <text class="lane" x="638" y="66">LOCAL PROJECT</text>
   <rect class="lanebox" x="930" y="40" width="270" height="320" rx="12"/>
   <text class="lane" x="948" y="66">BROWSER APP</text>
-  <!-- your files -->
+  <!-- run sources -->
   <rect class="card" x="58" y="96" width="164" height="48" rx="8"/>
-  <text class="name" x="140" y="125" text-anchor="middle">OTLP spans</text>
+  <text class="name" x="140" y="125" text-anchor="middle">OTLP spans and logs</text>
   <rect class="card" x="58" y="186" width="164" height="48" rx="8"/>
-  <text class="name" x="140" y="215" text-anchor="middle">OTLP logs</text>
+  <text class="name" x="140" y="215" text-anchor="middle">JSONL files</text>
   <rect class="card" x="58" y="276" width="164" height="48" rx="8"/>
-  <text class="name" x="140" y="305" text-anchor="middle">JSONL</text>
+  <text class="name" x="140" y="305" text-anchor="middle">Local command</text>
   <!-- import -->
   <rect class="card-a" x="338" y="141" width="184" height="48" rx="8"/>
   <text class="name" x="430" y="170" text-anchor="middle">Importer</text>
@@ -66,11 +66,11 @@
   <text class="name" x="730" y="305" text-anchor="middle">Original files</text>
   <!-- browser app -->
   <rect class="card" x="948" y="84" width="234" height="48" rx="8"/>
-  <text class="name" x="1065" y="113" text-anchor="middle">Items</text>
+  <text class="name" x="1065" y="113" text-anchor="middle">Items and comparisons</text>
   <rect class="card-a" x="948" y="148" width="234" height="48" rx="8"/>
-  <text class="name" x="1065" y="177" text-anchor="middle">Review</text>
+  <text class="name" x="1065" y="177" text-anchor="middle">Review and regression pairs</text>
   <rect class="card" x="948" y="212" width="234" height="48" rx="8"/>
-  <text class="name" x="1065" y="241" text-anchor="middle">Judges</text>
+  <text class="name" x="1065" y="241" text-anchor="middle">Judges and imported verdicts</text>
   <rect class="card" x="948" y="276" width="234" height="48" rx="8"/>
   <text class="name" x="1065" y="305" text-anchor="middle">Blind tests</text>
   <!-- optional provider -->
@@ -91,10 +91,13 @@
   <text class="edge" x="884" y="96" text-anchor="middle">evidence</text>
   <path class="line" d="M884,172 V236 H948"/>
   <path class="line" d="M884,236 V300 H948"/>
-  <path class="line" d="M1065,360 V410 H600 V190 H638"/>
+  <path class="line-soft" d="M730,360 V410 H140 V324"/>
+  <rect fill="#F5F5F5" x="306" y="400" width="248" height="20" rx="5"/>
+  <text class="edge" x="430" y="414" text-anchor="middle">confirmed development inputs</text>
+  <path class="line" d="M1065,360 V410 H812 V360"/>
   <path class="line-soft" d="M1182,236 H1348"/>
   <path class="line-soft" style="marker-end:none" d="M1182,300 H1216 V236"/>
   <text class="edge" x="1268" y="226" text-anchor="middle">approved requests</text>
-  <rect fill="#F5F5F5" x="826" y="400" width="196" height="20" rx="5"/>
-  <text class="edge" x="924" y="414" text-anchor="middle">labels, results and reports</text>
+  <rect fill="#F5F5F5" x="841" y="400" width="196" height="20" rx="5"/>
+  <text class="edge" x="939" y="414" text-anchor="middle">labels, results and reports</text>
 </svg>

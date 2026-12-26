@@ -324,6 +324,7 @@ _LOOKUP: Json = {"function": {"name": "lookup", "arguments": "{}"}}
 _ASKS: Json = {"role": "assistant", "content": None, "tool_calls": [_LOOKUP]}
 _ASKS_TWICE: Json = {"role": "assistant", "tool_calls": [_LOOKUP, _LOOKUP]}
 _ASKS_IN_PARTS: Json = {"role": "assistant", "parts": [{"type": "tool_call", "name": "lookup"}]}
+_OTHER: Json = {"role": "assistant", "function_call": {"name": "other"}}
 _SAYS: Json = {"role": "assistant", "content": "8 metres"}
 
 
@@ -334,10 +335,19 @@ _SAYS: Json = {"role": "assistant", "content": "8 metres"}
         ([_model_call(1, _ASKS), tool_span(2, "8"), _model_call(3, _SAYS)], 1),
         ([_model_call(1, _ASKS), _model_call(3, _SAYS)], None),
         ([_model_call(1, _ASKS_IN_PARTS), _model_call(3, _SAYS)], None),
+        ([_model_call(1, _OTHER), tool_span(2, "8")], None),
         ([_model_call(1, _ASKS_TWICE), tool_span(2, "8"), _model_call(3, _SAYS)], None),
         ([_model_call(1)], None),
     ],
-    ids=["no calls", "recorded", "unrecorded", "unrecorded parts", "one of two", "no messages"],
+    ids=[
+        "no calls",
+        "recorded",
+        "unrecorded",
+        "unrecorded parts",
+        "unrelated tool",
+        "one of two",
+        "no messages",
+    ],
 )
 def test_unrecorded_tool_calls_are_never_sent_as_no_calls(
     tmp_path: Path, stub: Stub, spans: list[dict[str, Json]], results: int | None
@@ -349,7 +359,9 @@ def test_unrecorded_tool_calls_are_never_sent_as_no_calls(
         set_budget(ui)
         price = quote(ui, action)
         assert price["requests"] == (results is not None)
-        ui.post(JUDGES, json={**action, "kind": "run", "approval": price["token"]})
+        ui.post(
+            JUDGES, json={**action, "kind": "run", "approval": price["token"]}
+        ).raise_for_status()
         sent = [len(json.loads(request["input"])["tool_results"]) for request in stub.requests]
         assert sent == ([] if results is None else [results])
 
@@ -581,3 +593,15 @@ def test_missing_evidence_is_recorded_without_a_key_or_a_budget(tmp_path: Path) 
         assert ui.post(JUDGES, json=INSPECT).json()["runs"][0]["status"] == "complete"
         decide(ui, item)
         assert reveal(ui, item["id"])["result"]["status"] == "Missing evidence"
+
+
+def test_previous_tool_evidence_must_be_frozen_again(tmp_path: Path, stub: Stub) -> None:
+    project = Project("trial", home=tmp_path)
+    with paid_client(project, stub) as ui:
+        setup(ui, ROW)
+        freeze(ui, {**SETTINGS, "fields": ["tool_results"]})
+    with project.ui_database.transaction() as db:
+        db.execute("UPDATE judge_revisions SET snapshot=json_set(snapshot,'$.check_version',1)")
+    with paid_client(project, stub) as ui:
+        (candidate,) = ui.post(JUDGES, json=INSPECT).raise_for_status().json()["candidates"]
+        assert candidate["stale"] and not stub.requests

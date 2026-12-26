@@ -42,7 +42,14 @@ export async function holdNext(page: Page, path: string) {
   return release
 }
 
-type Row = { input: string; result: string; run?: string; input_id?: string }
+type Row = {
+  input: string
+  result?: string
+  run?: string
+  input_id?: string
+  error?: string
+  calls?: string[]
+}
 const template = '{"input":"example","result":"example","run":"example","input_id":"example"}'
 
 export async function uploadEvidence(
@@ -70,6 +77,10 @@ export async function uploadEvidence(
   await page.getByRole('textbox', { name: /^Synthetic JSON template/ }).fill(template)
   await page.getByLabel('Input', { exact: true }).fill('/input')
   await page.getByLabel('Actual response', { exact: true }).fill('/result')
+  if (all.some((r) => r.error))
+    await page.getByLabel('Execution error', { exact: true }).fill('/error')
+  if (all.some((r) => r.calls))
+    await page.getByLabel('Ordered evidence', { exact: true }).fill('/calls')
   if (all[0]?.run) await page.getByLabel('Execution ID', { exact: true }).fill('/run')
   if (all[0]?.input_id) await page.getByLabel('Input ID', { exact: true }).fill('/input_id')
   await page.getByLabel('Confirm actual response', { exact: true }).check()
