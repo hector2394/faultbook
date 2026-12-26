@@ -34,4 +34,6 @@ The first difference compares ordered entries by position within each file. An i
 
 The importer reads the stable input ID from the `case_study.question_id` attribute and uses the trace ID for the execution. A conversation ID alone cannot pair two runs. Keep the same question ID across exports and use a new trace ID per attempt.
 
-Expand **Compare recorded evidence** to open both calls at the first change in tool name, result or failure status. Check the arguments and results together. A change to arguments alone can leave a result unchanged. Missing or truncated tool evidence can prevent a comparison.
+Expand **Compare recorded evidence** to open both calls at the first change in tool name, result or failure status. Check the arguments and results together. A change to arguments alone can leave a result unchanged.
+
+Faultbook withholds the first difference if a requested call is missing, the recorded IDs cannot account for the requests, a result is absent or truncated, or the start times cannot establish the order. Open each execution to check the original evidence. An export that omits both the request and its result can leave a gap that Faultbook cannot detect.

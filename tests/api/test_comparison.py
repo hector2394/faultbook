@@ -1,7 +1,9 @@
+import json
 from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
+from pytest import mark
 
 from faultbook.ingest.project import Project
 from faultbook.judges.blind.cohort import find_cohort
@@ -199,8 +201,6 @@ def test_without_ids_prompts_never_match_and_human_fail_is_not_a_crash(tmp_path:
 
 
 def test_otlp_recovers_a_failed_model_and_shows_changed_tool_result(tmp_path: Path) -> None:
-    import json
-
     fixtures = Path(__file__).parent.parent / "ingest" / "otlp" / "fixtures"
 
     with client(Project("trial", home=tmp_path)) as ui:
@@ -260,3 +260,47 @@ def test_otlp_recovers_a_failed_model_and_shows_changed_tool_result(tmp_path: Pa
             assert diff[side]["name"] == "execute_tool count"
             assert json.loads(diff[side]["fields"]["gen_ai.tool.call.arguments"]) == {"n": 4}
             assert "never-display" not in str(diff[side])
+
+
+@mark.parametrize("gap", ["missing call", "unfinished", "wrong call ID", "tied starts"])
+def test_incomplete_or_unordered_tools_never_identify_a_first_difference(
+    tmp_path: Path, gap: str
+) -> None:
+    fixture = Path(__file__).parents[2] / "examples/quickstart/spans.jsonl"
+    with client(Project("trial", home=tmp_path)) as ui:
+        for i, raw in enumerate(fixture.read_text().splitlines()):
+            data = json.loads(raw)
+            spans = data["resourceSpans"][0]["scopeSpans"][0]["spans"]
+            spans[0]["attributes"].append(
+                {"key": "case_study.question_id", "value": {"stringValue": "meter"}}
+            )
+            if i:
+                first, second = spans[1], spans[3]
+                if gap == "missing call":
+                    spans.remove(first)
+                elif gap == "unfinished":
+                    first.pop("endTimeUnixNano")
+                    first["attributes"] = [
+                        a for a in first["attributes"] if a["key"] != "gen_ai.tool.call.result"
+                    ]
+                elif gap == "wrong call ID":
+                    for attr in first["attributes"]:
+                        if attr["key"] == "gen_ai.tool.call.id":
+                            attr["value"] = {"stringValue": "other"}
+                else:
+                    second["startTimeUnixNano"] = first["startTimeUnixNano"]
+            receipt = ui.post("/api/imports", json={"source": "meter"}).raise_for_status().json()
+            route = "/api/imports/" + receipt["id"]
+            assert put(ui, route, data, name=f"run{i}.jsonl").json()["status"] == "ready"
+            ui.post(route + "/confirm").raise_for_status()
+        a, b = ui.get("/api/batches").json()
+        (row,) = compare(ui, a["id"], b["id"])["rows"]
+        keys = {
+            "before": a["id"],
+            "after": b["id"],
+            "left": row["before"][0]["key"],
+            "right": row["after"][0]["key"],
+        }
+        diff = ui.post("/api/compare/evidence", json=keys).raise_for_status().json()
+        assert diff["kind"] == "unavailable"
+        assert diff["position"] is diff["before_call"] is diff["after_call"] is None

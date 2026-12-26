@@ -11,8 +11,8 @@ from faultbook.ingest import policy
 from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.jsonl.mapping import ADAPTER, load_mapping
 from faultbook.ingest.jsonl.pointers import Problem
-from faultbook.ingest.otlp.genai import count_tool_calls, message_text, reply_text
-from faultbook.ingest.otlp.summary import SpanEvidence
+from faultbook.ingest.otlp.genai import message_text, reply_text
+from faultbook.ingest.otlp.summary import SpanEvidence, recorded_tools
 from faultbook.ingest.otlp.values import ARGUMENTS, INPUT, RESULT, Fields
 from faultbook.ingest.project import Item, read_development_item
 from faultbook.ingest.records import Json
@@ -227,18 +227,8 @@ def _read_evidence(
 
 
 def _tool_results(spans: list[SpanEvidence]) -> list[ToolResult] | None:
-    tools = [span for span in spans if span.operation == "tool"]
-    asked = [count_tool_calls(span.fields) for span in spans if span.operation == "model"]
-    if sum(count or 0 for count in asked) > len(tools):
-        return None
-    # Without any tool call on record, only complete replies show that there were none.
-    if not tools and (not asked or None in asked):
-        return None
-    if any(
-        "truncated" in span.tool_flags
-        or (RESULT not in span.fields and "failed" not in span.tool_flags)
-        for span in tools
-    ):
+    tools = recorded_tools(spans, ordered=False)
+    if tools is None:
         return None
     return [
         ToolResult(

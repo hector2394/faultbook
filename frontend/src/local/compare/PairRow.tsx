@@ -107,7 +107,12 @@ function FirstDifference({
     )
   const diff = result.value
   if (diff.kind === 'unavailable')
-    return <p>No comparable ordered evidence. Open each execution to check the source.</p>
+    return (
+      <p>
+        No comparable ordered evidence. Open each execution to check for missing calls, incomplete
+        results or an uncertain order.
+      </p>
+    )
   if (diff.kind === 'unchanged') return <p>No change in the recorded sequence.</p>
   return (
     <div className="mt-2 space-y-2 bg-muted p-3 rounded-md">

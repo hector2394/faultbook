@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { checkLayout } from '../browser/checks'
 import { test, uploadEvidence } from './evidence-fixtures'
 
@@ -45,17 +45,16 @@ test('compare saved batches, inspect a changed result and resolve repeated attem
   await expect(page.getByRole('button', { name: 'Regressed 1' })).toBeVisible()
 })
 
-test('open both calls at the first changed tool result using the fictional walkthrough', async ({
-  workspace: { page },
-}) => {
+async function openToolComparison(page: Page, missingCall: boolean) {
   const traces = await readFile(
     new URL('../../../examples/quickstart/spans.jsonl', import.meta.url),
     'utf8',
   )
   for (const [index, raw] of traces.trim().split('\n').entries()) {
     const trace = JSON.parse(raw)
-    const first = trace.resourceSpans[0].scopeSpans[0].spans[0]
-    first.attributes.push({ key: 'case_study.question_id', value: { stringValue: 'delta' } })
+    const spans = trace.resourceSpans[0].scopeSpans[0].spans
+    spans[0].attributes.push({ key: 'case_study.question_id', value: { stringValue: 'delta' } })
+    if (missingCall && index === 1) spans.splice(1, 1)
     await page.getByRole('link', { name: 'Import', exact: true }).click()
     if (index) await page.getByRole('button', { name: 'Import another file' }).click()
     await page.getByRole('textbox', { name: /^Source/ }).fill('fictional-delta')
@@ -72,6 +71,20 @@ test('open both calls at the first changed tool result using the fictional walkt
   await page.getByRole('combobox', { name: 'Before', exact: true }).selectOption({ index: 1 })
   await page.getByRole('combobox', { name: 'After', exact: true }).selectOption({ index: 1 })
   await page.getByText('Compare recorded evidence').click()
+}
+
+test('withhold the first difference when a requested call was never recorded', async ({
+  workspace: { page },
+}) => {
+  await openToolComparison(page, true)
+  await expect(page.getByText(/No comparable ordered evidence/)).toBeVisible()
+  await expect(page.locator('[data-span]')).toHaveCount(0)
+})
+
+test('open both calls at the first changed tool result using the fictional walkthrough', async ({
+  workspace: { page },
+}) => {
+  await openToolComparison(page, false)
   await expect(page.getByText('First changed tool result at position 2')).toBeVisible()
   const calls = page.locator('details[open][data-span]')
   await expect(calls).toHaveCount(2)

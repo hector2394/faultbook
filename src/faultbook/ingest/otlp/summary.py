@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -15,8 +15,10 @@ from faultbook.ingest.otlp.genai import (
     TOOL_FIELDS,
     Operation,
     complete_messages,
+    identity,
     observed,
     operation,
+    requested_call_ids,
     tool_result,
 )
 from faultbook.ingest.otlp.reader import Fragment
@@ -51,6 +53,33 @@ class SpanEvidence:
             if self.span_id
             else canonical([self.name, self.parent_id, self.status, self.end_ns, self.fields]),
         )
+
+
+def recorded_tools(spans: list[SpanEvidence], *, ordered: bool) -> list[SpanEvidence] | None:
+    tools = [span for span in spans if span.operation == "tool"]
+    asked = [requested_call_ids(span.fields) for span in spans if span.operation == "model"]
+    # Only complete replies can establish that no tool calls were requested.
+    if not tools and (not asked or None in asked):
+        return None
+    requests = Counter(key for calls in asked if calls for key in calls)
+    if requests.total() > len(tools) or any(
+        "truncated" in span.tool_flags
+        or (RESULT not in span.fields and "failed" not in span.tool_flags)
+        for span in tools
+    ):
+        return None
+    if ordered:
+        starts = {span.start_ns for span in tools}
+        if None in starts or len(starts) != len(tools):
+            return None
+        if any(RESULT not in span.fields or "missing" in span.tool_flags for span in tools):
+            return None
+        recorded = Counter(identity(span.fields, "gen_ai.tool.call.id") for span in tools)
+        # A span without an ID can account for one otherwise unmatched request.
+        requests.pop(None, None)
+        if (requests - recorded).total() > recorded[None]:
+            return None
+    return tools
 
 
 @dataclass(frozen=True)

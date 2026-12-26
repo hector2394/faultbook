@@ -24,7 +24,7 @@ from faultbook.comparison.models import (
     Pair,
 )
 from faultbook.ingest.jsonl import ADAPTER
-from faultbook.ingest.otlp.summary import SpanEvidence
+from faultbook.ingest.otlp.summary import SpanEvidence, recorded_tools
 from faultbook.ingest.otlp.values import RESULT
 from faultbook.ingest.policy import expose_totals
 from faultbook.ingest.records import canonical
@@ -133,11 +133,10 @@ def _results(db: sqlite3.Connection, batch: Batch, run: Run) -> list[Entry] | No
                 parts[position] = canonical(value["value"])
         return [Entry(parts[i]) for i in sorted(parts)]
     _, spans, conflicts = resolved_trace(item)
-    tools = [span for span, _ in spans if span.operation == "tool"]
-    if conflicts is not False or any(
-        span.start_ns is None or "truncated" in span.tool_flags or "missing" in span.tool_flags
-        for span in tools
-    ):
+    if conflicts is not False:
+        return None
+    tools = recorded_tools([span for span, _ in spans], ordered=True)
+    if tools is None:
         return None
     return [
         Entry(

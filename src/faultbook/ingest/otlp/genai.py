@@ -140,20 +140,22 @@ def reply_text(fields: Fields) -> str | None:
     return message_text(messages)
 
 
-def count_tool_calls(fields: Fields) -> int | None:
-    """Count the tool calls a model asked for, or return nothing if its reply was not recorded."""
+def requested_call_ids(fields: Fields) -> list[str | int | None] | None:
+    """Keep one slot per requested call, including calls without IDs."""
     messages = fields.get(OUTPUT)
     if not isinstance(messages, list):
         return None
-    count = 0
+    requested: list[str | int | None] = []
     for message in messages:
         if not isinstance(message, dict):
             continue
         calls = message.get("tool_calls")
-        count += len(calls) if isinstance(calls, list) else 0
+        if isinstance(calls, list):
+            requested.extend(identity(c, "id") if isinstance(c, dict) else None for c in calls)
         for part in message_parts({**message, "tool_calls": None}):
-            count += isinstance(part, dict) and part.get("type") in _TOOL_CALLS
-    return count
+            if isinstance(part, dict) and part.get("type") in _TOOL_CALLS:
+                requested.append(identity(part, "id", "call_id"))
+    return requested
 
 
 def observed(fields: Fields, key: str) -> bool:
