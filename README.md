@@ -14,7 +14,7 @@ It runs on your computer and needs no account. It calls a model only if you add 
 - **Split guard**: keeps test and audit runs out of view, including reruns of the same question.
 - **Local project**: a SQLite database plus the original files, stored in a folder only you can read.
 - **Review**: shows one run at a time and saves your pass or fail, your note and your failure modes.
-- **Judges**: test every development run for required text, answer length or tool errors, or ask an OpenAI model. The OpenAI option has [not been tried with a real key yet](docs/paid-judge.md#limits). Results stay hidden until you have labeled every run of the same question.
+- **Judges**: test every development run for required text, answer length or tool errors, or ask an OpenAI model. See [what the live check covered](docs/paid-judge.md#limits). Results stay hidden until you have labeled every run of the same question.
 - **Blind tests**: compare a frozen judge with your labels on inputs nobody has seen, and report how often it was wrong.
 
 ## Run locally
