@@ -1,6 +1,6 @@
 import pytest
 
-from faultbook.judges.blind.report import BlindPlan, summarize
+from faultbook.judges.blind.report import BlindPlan, shared_report, summarize
 from faultbook.stats.scoring import Observation
 
 PLAN = BlindPlan(
@@ -59,3 +59,35 @@ def test_constant_answers_are_scored_on_the_same_pairs() -> None:
     flag, clear = summarize(PLAN, FAILURES + PASSES[:3]).comparators
     assert (flag.misses.value, flag.false_alarms.value) == (0, 1)
     assert (clear.misses.value, clear.false_alarms.value) == (1, 0)
+
+
+def test_shared_errors_require_two_grades_and_a_human_class() -> None:
+    first = (
+        Observation("both", "fail", "pass"),
+        Observation("absent", "fail", None),
+        Observation("error", "pass", "error"),
+        Observation("second", "pass", None),
+        Observation("first", "fail", "pass"),
+        Observation("later", "defer", "fail"),
+    )
+    second = (
+        Observation("both", "fail", "pass"),
+        Observation("absent", "fail", "pass"),
+        Observation("error", "pass", "error"),
+        Observation("second", "pass", "fail"),
+        Observation("first", "fail", None),
+        Observation("later", "defer", "pass"),
+    )
+    result = shared_report(first, second)
+    assert result.coverage.model_dump() == {
+        "both": 2,
+        "first_only": 1,
+        "second_only": 2,
+        "neither": 1,
+        "total": 6,
+    }
+    assert result.deferred.both == result.deferred.total == 1
+    assert result.misses.both == result.misses.total == 1
+    assert result.false_alarms.total == 0
+    with pytest.raises(ValueError, match="same inputs"):
+        shared_report(first, tuple(reversed(second)))

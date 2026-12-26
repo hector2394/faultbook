@@ -415,6 +415,7 @@ export interface components {
             /** Read */
             read: number;
             report: components["schemas"]["BlindReport"] | null;
+            shared?: components["schemas"]["SharedReport"] | null;
             /**
              * Spent
              * @default 0
@@ -1135,6 +1136,19 @@ export interface components {
         };
         /** @enum {string} */
         OutcomeState: "response" | "error" | "missing" | "unresolved";
+        /** Overlap */
+        Overlap: {
+            /** Both */
+            both: number;
+            /** First Only */
+            first_only: number;
+            /** Neither */
+            neither: number;
+            /** Second Only */
+            second_only: number;
+            /** Total */
+            total: number;
+        };
         /** Pair */
         Pair: {
             /** After */
@@ -1527,6 +1541,13 @@ export interface components {
             instructions: string;
             /** Rule */
             rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["AskModel"];
+        };
+        /** SharedReport */
+        SharedReport: {
+            coverage: components["schemas"]["Overlap"];
+            deferred: components["schemas"]["Overlap"];
+            false_alarms: components["schemas"]["Overlap"];
+            misses: components["schemas"]["Overlap"];
         };
         /** Snapshot */
         Snapshot: {

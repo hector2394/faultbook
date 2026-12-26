@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from faultbook.api.models import DevelopmentItem
-from faultbook.judges.blind.report import BlindPlan, BlindReport
+from faultbook.judges.blind.report import BlindPlan, BlindReport, SharedReport
 from faultbook.judges.checks import Snapshot, Strict
 from faultbook.judges.models import SourceField
 from faultbook.judges.paid.models import Quote
@@ -100,6 +100,7 @@ class BlindTest(Strict):
     report: BlindReport | None
     comparison: FrozenJudge | None = None
     comparison_report: BlindReport | None = None
+    shared: SharedReport | None = None
     comparison_read: int = 0
     spent: int = 0
     comparison_spent: int = 0

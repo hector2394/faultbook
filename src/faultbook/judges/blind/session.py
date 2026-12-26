@@ -31,7 +31,7 @@ from faultbook.judges.blind.models import (
     StartTest,
 )
 from faultbook.judges.blind.predictions import build_test_payload, read_inputs, recover_costs
-from faultbook.judges.blind.report import BlindPlan, BlindReport, summarize
+from faultbook.judges.blind.report import BlindPlan, BlindReport, shared_report, summarize
 from faultbook.judges.checks import Payload, Result, Snapshot
 from faultbook.judges.criteria import follows
 from faultbook.judges.jobs import run_check
@@ -76,6 +76,22 @@ def _rows(db: sqlite3.Connection, test: int) -> list[_Row]:
     ]
 
 
+def _observations(rows: list[_Row], comparison: bool) -> tuple[Observation, ...]:
+    observations: list[Observation] = []
+    for row in rows:
+        result = row.comparison_result if comparison else row.result
+        if not row.decision or not result:
+            raise ReviewError("This blind test is missing a decision or judge result.")
+        observations.append(
+            Observation(
+                str(row.run.policy),
+                _HUMAN[row.decision],
+                _JUDGE[Result.model_validate_json(result).status],
+            )
+        )
+    return tuple(observations)
+
+
 def _tests(db: sqlite3.Connection, modes: dict[int, Mode]) -> list[BlindTest]:
     tests: list[BlindTest] = []
     for (
@@ -110,6 +126,9 @@ def _tests(db: sqlite3.Connection, modes: dict[int, Mode]) -> list[BlindTest]:
                 id=key,
                 judge=FrozenJudge(id=candidate, snapshot=snapshot),
                 comparison=comparison,
+                shared=shared_report(_observations(rows, False), _observations(rows, True))
+                if report and comparison_report
+                else None,
                 comparison_read=sum(row.comparison_result is not None for row in rows),
                 comparison_report=BlindReport.model_validate_json(comparison_report)
                 if comparison_report
@@ -327,19 +346,7 @@ def _finish(db: sqlite3.Connection, test: int, rows: list[_Row]) -> None:
     plan = BlindPlan.model_validate_json(raw)
 
     def report(comparison: bool) -> str:
-        observations: list[Observation] = []
-        for row in rows:
-            result = row.comparison_result if comparison else row.result
-            if not row.decision or not result:
-                raise ReviewError("This blind test is missing a decision or judge result.")
-            observations.append(
-                Observation(
-                    str(row.run.policy),
-                    _HUMAN[row.decision],
-                    _JUDGE[Result.model_validate_json(result).status],
-                )
-            )
-        return summarize(plan, tuple(observations)).model_dump_json()
+        return summarize(plan, _observations(rows, comparison)).model_dump_json()
 
     db.execute(
         "UPDATE blind_tests SET report=?,comparison_report=? WHERE id=?",

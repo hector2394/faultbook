@@ -160,6 +160,17 @@ def run():
                 r = test[field]
                 print(field, r["counts"], r["misses"]["rate"], r["false_alarms"]["rate"])
             assert test["spent"] + test["comparison_spent"] == 0
+            overlap = test["shared"]
+            assert overlap["coverage"] == dict(
+                both=18, first_only=6, second_only=0, neither=0, total=24
+            )
+            assert overlap["misses"] == dict(
+                both=3, first_only=3, second_only=3, neither=3, total=12
+            )
+            assert overlap["false_alarms"] == dict(
+                both=0, first_only=0, second_only=3, neither=3, total=6
+            )
+            assert overlap["deferred"]["total"] == 0
             # Inspect only this disposable scripted batch, after both reports are final.
             with project.ui_database.read_connection() as db:
                 rows = db.execute(

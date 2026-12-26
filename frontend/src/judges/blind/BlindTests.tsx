@@ -6,6 +6,7 @@ import { ModeHeader } from '../ModeHeader'
 import { CostApproval } from '../paid/CostApproval'
 import { dollars } from '../paid/money'
 import { BlindReport } from './BlindReport'
+import { SharedCases } from './SharedCases'
 import { LabelInput } from './LabelInput'
 import { describeLeftOut } from './leftOut'
 import { StartForm, type BlindCommand } from './StartForm'
@@ -275,6 +276,13 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
           )}
           {test.report && (!test.comparison || test.comparison_report) && (
             <>
+              {test.comparison && test.shared && (
+                <SharedCases
+                  first={test.judge.id}
+                  second={test.comparison.id}
+                  shared={test.shared}
+                />
+              )}
               {test.comparison && (
                 <h3>
                   Judge #{test.judge.id} · Spent {dollars(test.spent ?? 0)}

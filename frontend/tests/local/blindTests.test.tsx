@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
+import { SharedCases } from '@/judges/blind/SharedCases'
 import { StartForm } from '@/judges/blind/StartForm'
 
 const judge = {
@@ -47,4 +48,25 @@ it('gives each reason for leaving inputs out without ruling out a random draw', 
     'Left out: 3 already seen or used, 2 in another failure mode&#x27;s open test.',
   )
   expect(renderForm({ seen: 0, held: 0, unusable: 0 })).not.toContain('Left out')
+})
+
+it('withholds comparisons for disjoint grades and calls out a missing class', () => {
+  const empty = { both: 0, first_only: 0, second_only: 0, neither: 0, total: 0 }
+  const disjoint = {
+    coverage: { ...empty, first_only: 1, second_only: 1, total: 2 },
+    deferred: empty,
+    misses: empty,
+    false_alarms: empty,
+  }
+  expect(renderToStaticMarkup(<SharedCases first={3} second={2} shared={disjoint} />)).toContain(
+    'Comparison unavailable',
+  )
+  const oneClass = {
+    ...disjoint,
+    coverage: { ...empty, both: 1, total: 1 },
+    misses: { ...empty, neither: 1, total: 1 },
+  }
+  expect(renderToStaticMarkup(<SharedCases first={3} second={2} shared={oneClass} />)).toContain(
+    'No shared passes. The false alarm rate is unknown.',
+  )
 })

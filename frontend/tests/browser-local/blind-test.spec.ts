@@ -266,13 +266,32 @@ test('two frozen judges share labels and reveal separate reports together', asyn
   await page.getByRole('button', { name: 'Start blind test' }).click()
   await page.getByRole('button', { name: 'Open input 1' }).click()
   const rates = page.getByRole('table', { name: 'Error rates on locked test' })
+  const shared = page.getByRole('table', { name: 'Shared cases' })
   for (const position of [1, 2, 3]) {
     await expect(page.getByRole('article', { name: `Input ${position} of 3` })).toBeVisible()
     await expect(rates).toHaveCount(0)
+    await expect(shared).toHaveCount(0)
     await label(page, position)
   }
+  await expect(shared.getByRole('row', { name: /^Scored/ })).toContainText('3')
+  await expect(shared.getByRole('columnheader', { name: 'Inputs' })).toBeVisible()
+  await expect(page.getByText(/Neither counts the inputs both judges got right/)).toBeVisible()
+  await expect(shared.getByRole('row', { name: /^Misses/ })).toHaveAccessibleName(
+    'Misses 0 1 0 0 1',
+  )
   await expect(rates).toHaveCount(2)
   await expect(rates.nth(0).getByRole('row', { name: /^Misses/ })).toContainText('1 / 1')
   await expect(rates.nth(1).getByRole('row', { name: /^Misses/ })).toContainText('0 / 1')
   await checkLayout(page)
+  await page.setViewportSize({ width: 375, height: 760 })
+  await checkLayout(page)
+  for (const name of ['Both', 'Neither', 'Inputs']) {
+    const heading = shared.getByRole('columnheader', { name })
+    const lines = await heading.evaluate((cell) => {
+      const range = document.createRange()
+      range.selectNodeContents(cell)
+      return range.getClientRects().length
+    })
+    expect(lines, name).toBe(1)
+  }
 })

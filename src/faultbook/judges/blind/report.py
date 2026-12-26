@@ -92,3 +92,51 @@ def summarize(plan: BlindPlan, rows: tuple[Observation, ...]) -> BlindReport:
             ),
         ],
     )
+
+
+class Overlap(BaseModel):
+    both: int
+    first_only: int
+    second_only: int
+    neither: int
+    total: int
+
+
+class SharedReport(BaseModel):
+    coverage: Overlap
+    deferred: Overlap
+    misses: Overlap
+    false_alarms: Overlap
+
+
+def _overlap(pairs: list[tuple[bool, bool]]) -> Overlap:
+    return Overlap(
+        both=pairs.count((True, True)),
+        first_only=pairs.count((True, False)),
+        second_only=pairs.count((False, True)),
+        neither=pairs.count((False, False)),
+        total=len(pairs),
+    )
+
+
+def shared_report(first: tuple[Observation, ...], second: tuple[Observation, ...]) -> SharedReport:
+    coverage: list[tuple[bool, bool]] = []
+    deferred: list[tuple[bool, bool]] = []
+    misses: list[tuple[bool, bool]] = []
+    alarms: list[tuple[bool, bool]] = []
+    for a, b in zip(first, second, strict=True):
+        if a.input_id != b.input_id or a.human != b.human or not a.human:
+            raise ValueError("Both judges need the same inputs and final labels.")
+        scored = (a.judge in ("pass", "fail"), b.judge in ("pass", "fail"))
+        coverage.append(scored)
+        if a.human == "defer":
+            deferred.append(scored)
+        elif all(scored):
+            errors = misses if a.human == "fail" else alarms
+            errors.append((a.judge != a.human, b.judge != a.human))
+    return SharedReport(
+        coverage=_overlap(coverage),
+        deferred=_overlap(deferred),
+        misses=_overlap(misses),
+        false_alarms=_overlap(alarms),
+    )

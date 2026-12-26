@@ -1,6 +1,6 @@
 # faultbook
 
-Can you trust the judge that grades your AI agent? faultbook is a local web app for finding out. You import your agent's runs, label what went wrong, group the failures into named failure modes, then compare an automated check with your own labels before you rely on it. In a [blind test](docs/blind-tests.md), you can compare two frozen judges on the same unseen inputs and label each input once.
+Can you trust the judge that grades your AI agent? faultbook is a local web app for finding out. You import your agent's runs, label what went wrong, group the failures into named failure modes, then compare an automated check with your own labels before you rely on it. In a [blind test](docs/blind-tests.md), you can compare two frozen judges on the same unseen inputs and label each input once. See which errors they share and how many cases each skipped.
 
 It runs on your computer and needs no account. It calls a model only if you add an OpenAI key and approve the cost of each run.
 

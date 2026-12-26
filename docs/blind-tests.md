@@ -22,6 +22,14 @@ Check which fields each judge will read. If both use a paid model, the app shows
 
 After the last label, each judge gets a separate report. If one judge could not check an input, that affects only its own results. Check the number of valid examples before comparing rates. Each report shows totals only and never says which inputs the judge got wrong. Those inputs are then used up, because a judge tuned on them would no longer be tested on anything new.
 
+## Shared cases
+
+With two judges, **Shared cases** shows how many inputs both scored, only one scored or neither scored. The second row breaks out the inputs you deferred. A check error or missing evidence never counts as a pass.
+
+For misses, **Both** counts failures both judges passed. **Neither** counts failures both caught. For false alarms, the same columns count passes both flagged or both cleared. Each error row uses only inputs that have both verdicts and a definite human label. A dash means the class is absent. If the judges never scored the same inputs, there is no shared comparison.
+
+In the [scripted study](case-study.md), the judges scored 24 and 18 inputs. Both missed six of the twelve unsupported answers they scored together, but only three misses were the same. The six cases one judge skipped still matter. Use the full reports to check your limits.
+
 ## Read the report
 
 | Result | What it means |
