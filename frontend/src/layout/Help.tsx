@@ -9,7 +9,25 @@ import {
 } from '@/components/ui/dialog'
 import { readActivity, setCounting, type Area } from './activity'
 
+declare const __VERSION__: string
+
 type Props = { area: Area; practicing?: boolean }
+
+export function Feedback() {
+  return (
+    <p className="text-secondary">
+      <a
+        className="text-link underline"
+        href="https://github.com/hector2394/faultbook/issues/new?template=review.yml"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Give feedback on GitHub
+      </a>
+      . Issues are public. Use fictional examples only.
+    </p>
+  )
+}
 
 function Counts({ area, practicing = false }: Props) {
   const [counts, setCounts] = useState(() => readActivity(area))
@@ -68,6 +86,10 @@ export function Help(props: Props) {
             ? 'Use Practice to judge two runs of the same question. Label both to reveal the judge.'
             : 'Use the same source name and input IDs when importing runs you want to compare.'}
         </DialogDescription>
+        <div className="space-y-1">
+          <p>Version {__VERSION__}</p>
+          <Feedback />
+        </div>
         <Counts {...props} />
       </DialogContent>
     </Dialog>

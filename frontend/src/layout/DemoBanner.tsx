@@ -16,7 +16,10 @@ export function DemoBanner({ practicing }: { practicing: boolean }) {
         <strong className="font-medium text-foreground">
           Can you trust the judge that grades your AI agent?
         </strong>{' '}
-        faultbook compares the judge&apos;s verdicts with yours.{' '}
+        <a className="text-link underline font-medium" href={href('review', 'evidence', 'try-001')}>
+          Try two runs yourself
+        </a>
+        .{' '}
         <a className="text-link underline" href={href('review', 'evidence', 'dev-042')}>
           See an answer the judge passed without evidence.
         </a>

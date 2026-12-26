@@ -27,3 +27,24 @@ test('local opt-in counts confirmed imports once and respects opt-out in another
   })
   expect(await saved()).toBeNull()
 })
+
+test('the issue link has no project details even after an import', async ({
+  workspace: { page },
+}) => {
+  await uploadEvidence(page, 'unshared.jsonl', {
+    input: 'Unshared note',
+    run: 'two',
+    result: 'test',
+  })
+  await page.getByRole('button', { name: 'Help & activity' }).click()
+  const dialog = page.getByRole('dialog')
+  const link = dialog.getByRole('link', { name: 'Give feedback on GitHub' })
+  await expect(link).toHaveAttribute(
+    'href',
+    'https://github.com/hector2394/faultbook/issues/new?template=review.yml',
+  )
+  await expect(link).toHaveAttribute('rel', /noreferrer/)
+  await expect(dialog).toContainText('Version ')
+  await expect(dialog).not.toContainText('unshared.jsonl')
+  await expect(dialog).not.toContainText('Unshared note')
+})

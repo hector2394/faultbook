@@ -1,0 +1,48 @@
+name: Report a problem or confusing step
+description: Help us reproduce what happened using a fictional example.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Use the demo or a small invented example.
+        Keep private traces, notes, identifiers, screenshots, local links and credentials out of the report.
+        Never report a security vulnerability here.
+  - type: input
+    id: version
+    attributes:
+      label: Faultbook version and environment
+      description: Check Help & activity for the version. Include your browser and whether you used the public demo or local app.
+      placeholder: Public demo, version number, browser
+    validations:
+      required: true
+  - type: input
+    id: task
+    attributes:
+      label: What were you trying to do?
+      placeholder: Compare the two executions of one request.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened instead?
+      description: Describe the first step that blocked you. Paraphrase any error that contains private information.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can we reproduce this with fictional data?
+      description: Give the steps and the name of a public example, or invent the smallest input and answer that show the problem.
+      placeholder: |
+        1. Open Practice.
+        2. Label both runs.
+        3. Choose Reveal judge.
+    validations:
+      required: true

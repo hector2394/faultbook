@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog'
 import { Verdict } from '@/components/Comparison'
 import { countActivity } from '@/layout/activity'
+import { Feedback } from '@/layout/Help'
 import type { Example } from '@/model'
 import type { PracticeControls } from './usePractice'
 
@@ -47,6 +48,9 @@ function Prediction({ practice, item }: { practice: PracticeControls; item: Exam
       </h3>
       <p className="mt-2">{item.prediction.reason}</p>
       <p className="mt-2 text-xs text-secondary">Further edits are informed by this verdict.</p>
+      <div className="mt-2 text-xs">
+        <Feedback />
+      </div>
     </div>
   )
 }

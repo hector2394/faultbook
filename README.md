@@ -4,7 +4,7 @@ Can you trust the judge that grades your AI agent? faultbook is a local web app 
 
 It runs on your computer and needs no account. The built-in model judge requires an OpenAI key and your approval for each run. You can also [rerun selected inputs](docs/local-run.md) with a trusted program of your own.
 
-[Try the demo](https://hector2394.github.io/faultbook/) in your browser, with fictional data and nothing to install.
+[Try two runs yourself](https://hector2394.github.io/faultbook/#/review/evidence/try-001). Both runs end with **67 MWh**. Check the evidence, label each run and choose **Reveal judge**. The exercise uses fictional data and needs no installation. For a worked example, [follow the 42 MWh walkthrough](docs/walkthrough.md).
 
 ![A failed run in Review. The second lookup returned no rows, yet the agent still answered 42 MWh.](assets/review.png)
 
@@ -52,6 +52,8 @@ The guides cover [importing your own runs](docs/import.md), [comparing saved bat
 ## Configuration
 
 **Help & activity** offers [optional counts](frontend/README.md#optional-activity-counts) for a walkthrough. Counting starts off. Totals stay in the browser until you erase them or clear site data.
+
+If you get stuck, [report a confusing step](https://github.com/hector2394/faultbook/issues/new?template=review.yml). Include your version, the task, what you expected, what happened and a short fictional example. Issues are public. Keep private traces, local links, credentials and security reports out of them.
 
 | Name | Required | What it does |
 |---|---|---|
