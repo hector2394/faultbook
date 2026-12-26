@@ -5,14 +5,32 @@ import { LongText } from './evidence/LongText'
 type Trace = NonNullable<Execution['trace']>
 type Span = Trace['spans'][number]
 
+function elapsed(ns: string | null) {
+  if (ns === null) return 'Unknown'
+  // Keep the nanoseconds exact even beyond the safe integer range.
+  const scale = Math.min(3, Math.floor((ns.length - 1) / 3))
+  if (!scale) return ns + ' ns'
+  const point = ns.length - scale * 3
+  const fraction = ns.slice(point).replace(/0+$/, '')
+  return ns.slice(0, point) + (fraction && '.' + fraction) + ' ' + ['ns', 'µs', 'ms', 's'][scale]
+}
+
 function SpanFields({ span }: { span: Span }) {
   const values = Object.entries(span.fields)
   return (
-    <details data-span={span.id} className="group rounded-md border bg-background p-3">
-      <summary className="flex flex-wrap items-center gap-2 font-medium">
-        <ChevronRight className="size-4 group-open:rotate-90" aria-hidden="true" />
-        <span>{span.name ?? (span.operation === 'log' ? 'Unlinked log' : 'Unnamed span')}</span>
-        <span className="badge">{span.operation}</span>
+    <details
+      data-span={span.id}
+      className="group rounded-md border bg-background [contain:style] open:border-emphasis"
+    >
+      <summary className="flex flex-wrap items-center gap-2 rounded-md p-3 font-medium hover:bg-hover">
+        <ChevronRight
+          className="size-4 shrink-0 text-secondary group-open:rotate-90"
+          aria-hidden="true"
+        />
+        <span className="min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]">
+          {span.name ?? (span.operation === 'log' ? 'Unlinked log' : 'Unnamed span')}
+        </span>
+        <span className="badge bg-muted text-secondary">{span.operation}</span>
         {span.conflicts.length > 0 && <span className="text-warning">Conflicting evidence</span>}
         {span.operation === 'tool' && span.tool_flags.includes('failed') && (
           <span className="text-danger">Tool failure</span>
@@ -21,7 +39,7 @@ function SpanFields({ span }: { span: Span }) {
           <span className="text-warning">Missing tool result</span>
         )}
       </summary>
-      <dl className="mt-3 space-y-3">
+      <dl className="space-y-3 border-t p-3 text-[13px] lg:[contain-intrinsic-block-size:16rem] lg:group-open:[content-visibility:auto]">
         {span.id !== null && (
           <div>
             <dt className="text-secondary">
@@ -66,16 +84,21 @@ function SpanFields({ span }: { span: Span }) {
 
 export function TraceEvidence({ trace }: { trace: Trace }) {
   return (
-    <section aria-label="Trace evidence" className="space-y-4 rounded-lg border bg-panel p-4">
+    <section
+      aria-label="Trace evidence"
+      className="space-y-2 rounded-lg border bg-panel p-3 sm:p-4"
+    >
       <h2>Trace evidence</h2>
-      <dl className="grid gap-3 sm:grid-cols-3">
+      <dl className="grid grid-cols-3 gap-2 py-2 text-xs [overflow-wrap:anywhere] sm:text-[13px]">
         <div>
           <dt className="text-secondary">Model calls</dt>
           <dd className="font-mono">{trace.model_calls}</dd>
         </div>
         <div>
-          <dt className="text-secondary">Elapsed time (ns)</dt>
-          <dd className="font-mono">{trace.elapsed_ns ?? 'Unknown'}</dd>
+          <dt className="text-secondary">Elapsed time</dt>
+          <dd className="font-mono" title={trace.elapsed_ns ? trace.elapsed_ns + ' ns' : undefined}>
+            {elapsed(trace.elapsed_ns)}
+          </dd>
         </div>
         <div>
           <dt className="text-secondary">Unlinked logs</dt>

@@ -6,16 +6,17 @@ type Result<T> =
   | { kind: 'missing' | 'over-budget' }
   | { kind: 'error'; message?: string }
 
-export function useLocalRead<T>(read: () => Promise<T>) {
+export function useLocalRead<T>(read: (signal: AbortSignal) => Promise<T>) {
   const [result, setResult] = useState<Result<T>>()
   useEffect(() => {
-    let current = true
-    void read().then(
+    const controller = new AbortController()
+    const { signal } = controller
+    void read(signal).then(
       (value) => {
-        if (current) setResult({ kind: 'ready', value })
+        if (!signal.aborted) setResult({ kind: 'ready', value })
       },
       (error: unknown) => {
-        if (!current) return
+        if (signal.aborted) return
         if (error instanceof LocalApiError && error.status === 404) {
           setResult({ kind: 'missing' })
         } else if (
@@ -29,9 +30,7 @@ export function useLocalRead<T>(read: () => Promise<T>) {
         }
       },
     )
-    return () => {
-      current = false
-    }
+    return () => controller.abort()
   }, [read])
   return result
 }

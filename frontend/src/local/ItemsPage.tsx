@@ -1,7 +1,8 @@
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import type { Execution, ItemReadApi, WorkspaceConnection } from './api'
 import { itemHref, reviewHref } from './itemRoutes'
 import { EvidenceText } from './evidence/EvidenceText'
+import { LongText } from './evidence/LongText'
 import { EvidenceHistoryPanel } from './evidence/EvidenceHistory'
 import { useLocalRead } from './useLocalRead'
 import { TraceEvidence } from './TraceEvidence'
@@ -41,7 +42,7 @@ function EvidenceSection({
         {kind && <span className="badge capitalize">{kind}</span>}
       </div>
       {text ? (
-        <pre className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</pre>
+        <LongText text={text} />
       ) : (
         <p className="text-secondary">{text === '' ? 'Empty text' : unavailable}</p>
       )}
@@ -56,23 +57,38 @@ const missingOutcome = {
   unresolved: 'The available evidence does not establish a response',
 }
 
-export function ExecutionDetail({ item, blind = false }: { item: Execution; blind?: boolean }) {
+export const ExecutionDetail = memo(function ExecutionDetail({
+  item,
+  blind,
+  inQueue,
+}: {
+  item: Execution
+  blind?: boolean
+  inQueue?: boolean
+}) {
   const { outcome } = item
   const hasTrace = !!item.trace || item.trace_unavailable
   return (
     <>
-      <h1>Execution {item.id}</h1>
-      <dl className="grid gap-3 text-secondary sm:grid-cols-2">
+      {!inQueue && (
+        <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          Execution
+          <span className="font-mono text-sm font-medium tracking-normal text-secondary [overflow-wrap:anywhere]">
+            {item.id}
+          </span>
+        </h1>
+      )}
+      <dl className="grid gap-3 text-[13px] text-secondary sm:grid-cols-[1fr_2fr]">
         <div>
           <dt>Source</dt>
           <dd className="text-foreground [overflow-wrap:anywhere]">{item.source}</dd>
         </div>
         <div>
           <dt>Producer ID</dt>
-          <dd className="font-mono text-foreground [overflow-wrap:anywhere]">
-            <span>{item.execution_id ?? 'Not recorded'}</span>
+          <dd className="flex flex-wrap items-start gap-x-2 text-foreground [&_pre]:max-h-20">
+            <LongText text={item.execution_id ?? 'Not recorded'} />
             {item.execution_id_kind && (
-              <span className="badge ml-2 capitalize">{item.execution_id_kind}</span>
+              <span className="badge shrink-0 capitalize">{item.execution_id_kind}</span>
             )}
           </dd>
         </div>
@@ -142,13 +158,13 @@ export function ExecutionDetail({ item, blind = false }: { item: Execution; blin
       )}
     </>
   )
-}
+})
 
 export function ExecutionPage({ api, id, project, mode }: WorkspaceConnection & { id: string }) {
-  const result = useLocalRead(useCallback(() => api.getItem(id), [api, id]))
+  const result = useLocalRead(useCallback((signal) => api.getItem(id, signal), [api, id]))
   return (
     <div className="space-y-4">
-      <a className="text-link underline" href="#/items">
+      <a className="inline-block text-link underline" href="#/items">
         Back to items
       </a>
       {!result && <p role="status">Loading execution…</p>}
