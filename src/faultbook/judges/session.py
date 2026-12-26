@@ -28,7 +28,6 @@ from faultbook.judges.models import (
     Transition,
 )
 from faultbook.judges.paid.judge import PaidJudge, PaidRun
-from faultbook.judges.paid.request import render_request
 from faultbook.judges.results import history
 from faultbook.review.models import Mode, ReviewItem
 from faultbook.review.queue import enqueue, enqueue_new
@@ -36,7 +35,7 @@ from faultbook.review.session import ReviewError, read_modes
 
 
 def _candidates(
-    db: sqlite3.Connection, mode: Mode, batch: str, sources: list[SourceField]
+    db: sqlite3.Connection, mode: Mode, batch: str, sources: list[SourceField], paid: PaidJudge
 ) -> list[Candidate]:
     candidates: list[Candidate] = []
     for key, raw, reason, frozen in db.execute(
@@ -49,7 +48,8 @@ def _candidates(
                 snapshot=snapshot,
                 reason=reason,
                 frozen=frozen is not None,
-                stale=snapshot != current_snapshot(mode, snapshot.settings, sources)
+                stale=not paid.available(snapshot.settings.rule)
+                or snapshot != current_snapshot(mode, snapshot.settings, sources)
                 or (frozen is not None and frozen != batch),
             )
         )
@@ -125,8 +125,10 @@ def judge(
         sources = source_fields(db)
         eligible = eligible_traces(db, traces, verified_observations)
         batch = batch_digest(eligible)
-        candidates = _candidates(db, mode, batch, sources)
+        candidates = _candidates(db, mode, batch, sources, paid)
         latest = candidates[-1] if candidates else None
+        if isinstance(action, Edit) and not paid.available(action.settings.rule):
+            raise ReviewError("Select an available model and destination.")
         if (
             isinstance(action, Edit)
             and action.approvals != current_snapshot(mode, action.settings, sources).approvals
@@ -148,7 +150,7 @@ def judge(
             else:
                 preview = payload
                 if isinstance(action.settings.rule, AskModel):
-                    request = render_request(snapshot, payload)
+                    request = paid.preview(snapshot, payload)
                 else:
                     instructions = render(action.settings, payload.evidence)
         elif isinstance(action, SaveJudge):
@@ -157,7 +159,7 @@ def judge(
             snapshot = current_snapshot(mode, action.settings, sources)
             db.execute(
                 "INSERT INTO judge_revisions(mode,snapshot,reason) VALUES(?,?,?)",
-                (mode.id, snapshot.model_dump_json(), action.reason),
+                (mode.id, snapshot.model_dump_json(exclude_none=True), action.reason),
             )
         elif isinstance(action, Transition):
             if not latest or latest.id != action.candidate or latest.stale or action.batch != batch:
@@ -172,7 +174,7 @@ def judge(
                 quote = paid.quote(latest.snapshot, payloads)
             else:
                 raise ReviewError("Freeze a fresh draft and check the development queue.")
-        candidates = _candidates(db, mode, batch, sources)
+        candidates = _candidates(db, mode, batch, sources, paid)
         runs = history(
             db,
             modes,
@@ -182,6 +184,7 @@ def judge(
             action if isinstance(action, Reveal) else None,
         )
         return JudgeState(
+            models=paid.models,
             sources=sources,
             instructions=instructions,
             candidates=candidates,

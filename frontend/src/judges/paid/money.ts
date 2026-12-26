@@ -1,13 +1,3 @@
-import type { components } from '@/local/openapi'
-
-type Rule = components['schemas']['Settings']['rule']
-export type Model = Extract<Rule, { check: 'model' }>['model']
-
-export const models: Record<Model, string> = {
-  'gpt-5.4-mini-2026-03-17': 'GPT-5.4 mini · $0.75 in, $4.50 out per million tokens',
-  'gpt-5.4-2026-03-05': 'GPT-5.4 · $2.50 in, $15.00 out per million tokens',
-}
-
 const format = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: 'USD',

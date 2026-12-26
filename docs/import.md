@@ -1,6 +1,8 @@
 # Import runs
 
-Faultbook reads OpenTelemetry (OTLP) span and log exports, and ordinary JSONL with one execution per line.
+Faultbook reads OpenTelemetry (OTLP) span and log exports, and ordinary JSONL with one execution per line. For other file formats, [supply a Python reader](python-import.md#read-a-csv-export).
+
+For OTLP messages, a judge can read plain strings and text blocks in `parts` or `content`. Supported blocks include `{"type":"text","content":"8 m"}`, `{"type":"text","text":"8 m"}` and `{"text":"8 m"}`. Use `input_text` for questions and `output_text` for replies when the exporter distinguishes them. A mixed or unfinished reply gives **Missing evidence**. For JSONL, map the exact text field you want the judge to read.
 
 ## In the app
 
@@ -26,6 +28,8 @@ For development files, the receipt lists up to 20 validation errors with line nu
 ### Reserved runs
 
 A reserved import returns counts and nothing else. A rerun of a reserved question stays reserved, even if a later file is imported as Development. If you had already opened that run, it becomes unavailable and its history records that you saw it.
+
+A single user message with one text block shares the reservation of the same plain question. The message and the block can each appear on their own or in a list. System instructions and extra fields can distinguish requests. Faultbook checks existing projects when you open them and keeps the original evidence. Sharing a reservation never merges the runs.
 
 Challenge cases are hand-picked, so they cannot estimate how often a failure happens. The app has no option to declare a random sample. The local API accepts one with its population and procedure, but refuses it for a file already imported as Challenge under the same source. Faultbook does not check that a sample is representative.
 

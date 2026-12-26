@@ -6,6 +6,7 @@ import pytest
 
 from faultbook.ingest.otlp import summary
 from faultbook.ingest.otlp.adapter import reader, summarize_stored
+from faultbook.ingest.otlp.genai import reply_text, requested_calls
 from faultbook.ingest.otlp.reader import OtlpError
 from faultbook.ingest.otlp.values import INPUT, OUTPUT, RESULT, Value
 
@@ -54,6 +55,23 @@ def _facts(rows: list[SimpleNamespace]) -> list[tuple[tuple[Value, ...], Value]]
         for key, value in step.attributes.items():
             facts.append((("steps", step.step_id, "attributes", key), value))
     return facts
+
+
+@pytest.mark.parametrize("key", ["function_call", "functionCall"])
+def test_a_tool_only_reply_survives_import_and_counts_once(tmp_path: Path, key: str) -> None:
+    call = {"name": "lookup", "arguments": "{}"}
+    reply = [{"role": "assistant", "content": None, key: call}]
+    raw = json.loads((FIXTURES / "spans.jsonl").read_bytes())
+    span = raw["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    span["attributes"].append({"key": OUTPUT, "value": {"stringValue": json.dumps(reply)}})
+    path = tmp_path / "trace.jsonl"
+    path.write_text(json.dumps(raw))
+    rows = _read(path)
+    assert any(part.key == OUTPUT and part.value == reply for part in rows[0].steps[0].parts)
+    report = summarize_stored(_facts(rows), source="api")
+    fields = next(span.fields for span in report.spans if span.operation == "model")
+    assert requested_calls(fields) == [(None, "lookup")]
+    assert reply_text(fields) is None
 
 
 def test_stored_summary_joins_only_observations_and_checks_integrity() -> None:

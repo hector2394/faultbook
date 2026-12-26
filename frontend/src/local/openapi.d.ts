@@ -373,6 +373,7 @@ export interface components {
              */
             check: "model";
             model: components["schemas"]["ModelName"];
+            target?: components["schemas"]["ModelTarget"] | null;
         };
         /** Assessment */
         Assessment: {
@@ -1040,6 +1041,8 @@ export interface components {
             items: components["schemas"]["ReviewItem"][];
             /** Missing */
             missing: string | null;
+            /** Models */
+            models: components["schemas"]["ModelOption"][];
             preview: components["schemas"]["Payload"] | null;
             quote: components["schemas"]["Quote"] | null;
             /** Request */
@@ -1255,8 +1258,30 @@ export interface components {
             /** Rule */
             rule: string;
         };
-        /** @enum {string} */
-        ModelName: "gpt-5.4-mini-2026-03-17" | "gpt-5.4-2026-03-05";
+        ModelName: string;
+        /** ModelOption */
+        ModelOption: {
+            /** Cost Basis */
+            cost_basis: string;
+            /** Destination */
+            destination: string;
+            /** Label */
+            label: string;
+            /** Missing Key */
+            missing_key: string | null;
+            /** Notice */
+            notice: string;
+            rule: components["schemas"]["AskModel"];
+        };
+        /** ModelTarget */
+        ModelTarget: {
+            /** Destination */
+            destination: string;
+            /** Name */
+            name: string;
+            /** Protocol */
+            protocol: string;
+        };
         /** Open */
         Open: {
             /**
@@ -1443,6 +1468,8 @@ export interface components {
         ProvenanceText: string;
         /** Quote */
         Quote: {
+            /** Cost Basis */
+            cost_basis: string;
             /** Destination */
             destination: string;
             /** Fields */
@@ -1451,7 +1478,11 @@ export interface components {
             likely: number;
             /** Maximum */
             maximum: number;
+            /** Missing Key */
+            missing_key: string | null;
             model: components["schemas"]["ModelName"];
+            /** Notice */
+            notice: string;
             /** Requests */
             requests: number;
             /** Skipped */

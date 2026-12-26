@@ -3,7 +3,7 @@ from typing import Literal
 from pydantic import Field
 
 from faultbook.judges.checks import Payload, Result, Settings, Snapshot, Strict
-from faultbook.judges.paid.models import Quote
+from faultbook.judges.paid.models import ModelOption, Quote
 from faultbook.review.models import ReviewItem, Text
 
 
@@ -85,6 +85,7 @@ class SourceField(Strict):
 
 
 class JudgeState(Strict):
+    models: list[ModelOption]
     sources: list[SourceField]
     instructions: str | None
     candidates: list[Candidate]

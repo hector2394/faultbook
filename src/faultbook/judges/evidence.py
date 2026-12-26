@@ -11,7 +11,8 @@ from faultbook.ingest import policy
 from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.jsonl.mapping import ADAPTER, load_mapping
 from faultbook.ingest.jsonl.pointers import Problem
-from faultbook.ingest.otlp.genai import message_text, reply_text
+from faultbook.ingest.messages import tool_reply
+from faultbook.ingest.otlp.genai import message_parts, message_text, reply_text
 from faultbook.ingest.otlp.summary import SpanEvidence, recorded_tools
 from faultbook.ingest.otlp.values import ARGUMENTS, INPUT, RESULT, Fields
 from faultbook.ingest.project import Item, read_development_item
@@ -160,7 +161,12 @@ def _continues(earlier: SpanEvidence, later: SpanEvidence) -> bool:
         # Only a retry repeats the same messages.
         return earlier.status == "error"
     # A new user message starts another task, such as a summary of the conversation.
-    return not any(message_text([message], "user") for message in added)
+    return all(
+        all(map(tool_reply, message_parts(message)))
+        and not (message.get("parts") and message.get("content"))
+        for message in added
+        if isinstance(message, dict) and message.get("role") == "user"
+    )
 
 
 def _printable(value: Json) -> str | None:

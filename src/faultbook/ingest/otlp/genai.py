@@ -1,5 +1,6 @@
 from typing import Literal
 
+from faultbook.ingest.messages import has_tool_reply, text_block
 from faultbook.ingest.otlp.reader import Fragment
 from faultbook.ingest.otlp.values import ARGUMENTS, INPUT, OUTPUT, RESULT, Fields, Value
 
@@ -112,16 +113,20 @@ def message_text(messages: Value, *roles: str) -> str | None:
     for message in messages if isinstance(messages, list) else [messages]:
         if roles and not (isinstance(message, dict) and message.get("role") in roles):
             continue
-        if isinstance(message, dict) and message.get("tool_calls"):
+        if isinstance(message, dict) and (
+            message.get("tool_calls")
+            or _function_call(message)
+            or message.get("refusal")
+            or (message.get("parts") and message.get("content"))
+        ):
             return None
         for part in message_parts(message):
             if isinstance(part, dict) and part.get("type") == "reasoning":
                 continue
-            if isinstance(part, dict) and part.get("type") == "text":
-                part = part.get("content")
-            if not isinstance(part, str):
+            text = text_block(part, request=bool(roles))
+            if text is None:
                 return None
-            texts.append(part)
+            texts.append(text)
     return "\n\n".join(texts) or None
 
 
@@ -134,7 +139,7 @@ def reply_text(fields: Fields) -> str | None:
     reasons = fields.get("gen_ai.response.finish_reasons")
     stops: list[Value] = [*reasons] if isinstance(reasons, list) else [reasons]
     if isinstance(message, dict):
-        stops.append(message.get("finish_reason"))
+        stops.extend(message.get(key) for key in ("finish_reason", "stop_reason", "status"))
     if any(stop and str(stop).lower() not in _FINISHED for stop in stops):
         return None
     return message_text(messages)
@@ -198,10 +203,7 @@ def initial_input(fields: Fields) -> Value:
     for message in messages:
         if not isinstance(message, dict) or message.get("role") not in ("system", "user"):
             return None
-        parts = message.get("parts")
-        if isinstance(parts, list) and any(
-            isinstance(part, dict) and part.get("type") == "tool_call_response" for part in parts
-        ):
+        if has_tool_reply(message):
             return None
     return messages
 

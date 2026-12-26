@@ -324,6 +324,8 @@ _LOOKUP: Json = {"function": {"name": "lookup", "arguments": "{}"}}
 _ASKS: Json = {"role": "assistant", "content": None, "tool_calls": [_LOOKUP]}
 _ASKS_TWICE: Json = {"role": "assistant", "tool_calls": [_LOOKUP, _LOOKUP]}
 _ASKS_IN_PARTS: Json = {"role": "assistant", "parts": [{"type": "tool_call", "name": "lookup"}]}
+_FUNCTION: Json = {"role": "assistant", "function_call": {"name": "lookup"}}
+_FUNCTION_PART: Json = {"role": "model", "parts": [{"functionCall": {"name": "lookup"}}]}
 _OTHER: Json = {"role": "assistant", "function_call": {"name": "other"}}
 _SAYS: Json = {"role": "assistant", "content": "8 metres"}
 
@@ -335,6 +337,9 @@ _SAYS: Json = {"role": "assistant", "content": "8 metres"}
         ([_model_call(1, _ASKS), tool_span(2, "8"), _model_call(3, _SAYS)], 1),
         ([_model_call(1, _ASKS), _model_call(3, _SAYS)], None),
         ([_model_call(1, _ASKS_IN_PARTS), _model_call(3, _SAYS)], None),
+        ([_model_call(1, _FUNCTION), _model_call(3, _SAYS)], None),
+        ([_model_call(1, _FUNCTION_PART), _model_call(3, _SAYS)], None),
+        ([_model_call(1, _FUNCTION_PART), tool_span(2, "8"), _model_call(3, _SAYS)], 1),
         ([_model_call(1, _OTHER), tool_span(2, "8")], None),
         ([_model_call(1, _ASKS_TWICE), tool_span(2, "8"), _model_call(3, _SAYS)], None),
         ([_model_call(1)], None),
@@ -344,6 +349,9 @@ _SAYS: Json = {"role": "assistant", "content": "8 metres"}
         "recorded",
         "unrecorded",
         "unrecorded parts",
+        "missing function",
+        "missing function part",
+        "recorded function part",
         "unrelated tool",
         "one of two",
         "no messages",

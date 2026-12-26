@@ -2,20 +2,21 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from http.client import HTTPConnection, HTTPException, HTTPSConnection
-from typing import Literal
+from http.client import HTTPConnection, HTTPSConnection
 
 from pydantic import BaseModel, Field, ValidationError
 
-from faultbook.judges.checks import Result
-from faultbook.review.models import Text
-from faultbook.review.session import ReviewError
+from faultbook.judges.checks import AskModel, ModelName, Payload, Result, Snapshot
+from faultbook.judges.paid.models import ModelOption
+from faultbook.judges.paid.prices import PRICES, charge
+from faultbook.judges.paid.provider import Estimate, ProviderError, Reply, read_answer
+from faultbook.judges.paid.provider import Rejected as RequestRejected
+from faultbook.judges.paid.request import likely_cost, maximum_cost, render_request
+from faultbook.judges.paid.transport import TIMEOUT_SECONDS, credential, post
 
 HOST = "api.openai.com"
 _PATH = "/v1/responses"
-_TIMEOUT_SECONDS = 120
-_MAX_REPLY_BYTES = 1024**2
-_KEY = re.compile(r"[A-Za-z0-9._~+/=-]+")
+_REFUSALS = {"invalid_prompt", "bio_policy", "misalignment_policy_violation"}
 _NO_CREDIT = {"credit_balance_exhausted", "insufficient_quota"}
 _REJECTIONS = {
     401: "OpenAI refused the API key. Check OPENAI_API_KEY and restart faultbook.",
@@ -25,24 +26,13 @@ _REJECTIONS = {
 }
 
 
-class ProviderError(ReviewError):
-    """The request may have been processed, so its cost is unknown."""
-
-
-class Rejected(ProviderError):
-    """The request was refused before the model ran."""
-
+class Rejected(RequestRejected):
     def __init__(self, message: str, code: str = "") -> None:
-        super().__init__(message)
-        self.code = code
-
-
-@dataclass(frozen=True)
-class Reply:
-    model: str
-    inputs: int
-    outputs: int
-    result: Result
+        super().__init__(
+            message,
+            refused=code if code in _REFUSALS else "",
+            too_long=code == "context_length_exceeded",
+        )
 
 
 class _Part(BaseModel):
@@ -51,28 +41,24 @@ class _Part(BaseModel):
 
 
 class _Output(BaseModel):
+    type: str = "message"
     content: list[_Part] | None = None
 
 
 class _Usage(BaseModel):
-    input_tokens: int = Field(ge=0)
-    output_tokens: int = Field(ge=0)
+    input_tokens: int = Field(ge=0, le=1_000_000_000)
+    output_tokens: int = Field(ge=0, le=1_000_000_000)
 
 
 class _Response(BaseModel):
     model: str
     status: str
     output: list[_Output]
-    usage: _Usage
-
-
-class _Answer(BaseModel):
-    reason: Text
-    verdict: Literal["Pass", "Fail"]
+    usage: _Usage | None = None
 
 
 def _connect() -> HTTPConnection:
-    return HTTPSConnection(HOST, timeout=_TIMEOUT_SECONDS)
+    return HTTPSConnection(HOST, timeout=TIMEOUT_SECONDS)
 
 
 @dataclass(frozen=True)
@@ -80,71 +66,85 @@ class OpenAI:
     key: str = field(repr=False)
     connect: Callable[[], HTTPConnection] = _connect
 
+    @property
+    def models(self) -> tuple[ModelOption, ...]:
+        return tuple(
+            ModelOption(
+                rule=AskModel(check="model", model=model),
+                label=f"OpenAI · {model} · {price.describe()}",
+                destination=HOST,
+                notice=(
+                    "Faultbook asks OpenAI not to store requests. OpenAI may keep abuse "
+                    "monitoring logs for 30 days by default and longer in some cases."
+                ),
+                cost_basis="The maximum covers one token per byte, formatting and a full answer.",
+                missing_key=None if self.key else "OPENAI_API_KEY",
+            )
+            for model, price in PRICES.items()
+        )
+
+    def render(self, snapshot: Snapshot, payload: Payload) -> str:
+        return render_request(snapshot, payload)
+
+    def estimate(self, model: ModelName, body: str) -> Estimate:
+        return Estimate(likely_cost(model, body), maximum_cost(model, body))
+
+    def charge(self, model: ModelName, reply: Reply) -> int:
+        return charge(model, reply.inputs, reply.outputs)
+
     def send(self, body: str) -> Reply:
-        connection = self.connect()
         try:
-            status, raw = self._post(connection, body)
-        finally:
-            connection.close()
+            key = credential(self.key, "OPENAI_API_KEY")
+            status, raw = post(
+                self.connect(),
+                _PATH,
+                body,
+                service="OpenAI",
+                headers={"Authorization": f"Bearer {key}"},
+            )
+        except RequestRejected as error:
+            raise Rejected(str(error)) from error
         if 400 <= status < 500:
-            raise _rejection(status, raw)
+            raise _rejection(status, raw, self.key)
         if status != 200:
             raise ProviderError(f"OpenAI returned status {status}. Continue later.")
-        return parse_reply(raw)
-
-    def _post(self, connection: HTTPConnection, body: str) -> tuple[int, bytes]:
-        if not _KEY.fullmatch(self.key):
-            raise Rejected(
-                "OPENAI_API_KEY contains a space, quote or other unusual character. "
-                "Correct it and restart faultbook."
-            )
-        try:
-            connection.connect()
-        except OSError as error:
-            raise Rejected("Could not reach OpenAI. Check your connection.") from error
-        headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
-        try:
-            connection.request("POST", _PATH, body.encode(), headers)
-            response = connection.getresponse()
-            return response.status, response.read(_MAX_REPLY_BYTES)
-        except (OSError, HTTPException) as error:
-            raise ProviderError("OpenAI did not finish answering. Continue later.") from error
+        return parse_reply(raw).protect_key(self.key)
 
 
-def _rejection(status: int, raw: bytes) -> Rejected:
+def _rejection(status: int, raw: bytes, key: str) -> Rejected:
     try:
         code = str(json.loads(raw)["error"]["code"])
     except (ValueError, KeyError, TypeError):
         code = ""
     # The code comes from the network, so show it only in the documented form.
-    code = code if re.fullmatch(r"[a-z_]{1,60}", code) else ""
+    code = code if key not in code and re.fullmatch(r"[a-z_]{1,60}", code) else ""
     if code in _NO_CREDIT:
         return Rejected("This OpenAI account has no credit left.", code)
     message = _REJECTIONS.get(status, f"OpenAI rejected the request ({code or status}).")
     return Rejected(message, code)
 
 
-def parse_reply(raw: bytes) -> Reply:
+def parse_reply(raw: bytes, *, metered: bool = True) -> Reply:
     try:
-        response = _Response.model_validate_json(raw)
+        response = _Response.model_validate_json(raw, strict=True)
     except ValidationError:
-        raise ProviderError("OpenAI sent a reply that could not be read.") from None
+        raise ProviderError("The judge service sent an unreadable reply.") from None
+    if metered and not response.usage:
+        raise ProviderError("The judge service omitted its token usage. Check the charge.")
     return Reply(
         model=response.model,
-        inputs=response.usage.input_tokens,
-        outputs=response.usage.output_tokens,
+        inputs=response.usage.input_tokens if response.usage else 0,
+        outputs=response.usage.output_tokens if response.usage else 0,
         result=_read_answer(response),
     )
 
 
 def _read_answer(response: _Response) -> Result:
     parts = [part for output in response.output for part in output.content or []]
-    if any(part.type == "refusal" for part in parts):
-        return Result(status="Check error", reason="The model declined to answer.")
-    if response.status != "completed":
-        return Result(status="Check error", reason="The model did not finish its answer.")
-    try:
-        answer = _Answer.model_validate_json("".join(part.text for part in parts))
-    except ValidationError:
-        return Result(status="Check error", reason="The answer did not follow the format.")
-    return Result(status=answer.verdict, reason=answer.reason)
+    return read_answer(
+        "".join(part.text for part in parts if part.type == "output_text"),
+        finished=response.status == "completed"
+        and all(item.type in ("message", "reasoning") for item in response.output)
+        and all(part.type == "output_text" for part in parts),
+        declined=any(part.type == "refusal" for part in parts),
+    )

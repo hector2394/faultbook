@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 
 from faultbook.ingest.database import MIGRATIONS
+from faultbook.ingest.jsonl.diagnostics import IdentityKeys
 from faultbook.ingest.project import Project
 from faultbook.ingest.records import Batch, Json, Location, Outcome, Part, Record, Step, canonical
+from faultbook.ingest.ui_reservations import issues_allowed
 
 PROMPT: list[Json] = [{"role": "user", "content": "Which meter?"}]
 LOG = Record(
@@ -78,6 +80,51 @@ def test_a_reply_is_not_a_candidate_input(project: Project, source: Path) -> Non
     assert project.development_ids() == (2,)
 
 
+@pytest.mark.parametrize(
+    "history",
+    [
+        [],
+        [{"role": "user", "content": [{"type": "tool_result", "content": "South"}]}],
+        [{"role": "user", "parts": [{"functionResponse": {"name": "lookup"}}]}],
+        [{"role": "user", "parts": {"functionResponse": {"name": "lookup"}}}],
+    ],
+)
+def test_a_reserved_plain_question_cannot_reappear_in_one_user_message(
+    project: Project, source: Path, history: list[Json]
+) -> None:
+    project.import_file(AUDIT, source, lambda _: [replace(ROW, input="Which meter?")])
+    source.write_bytes(b"second export")
+    block: Json = {"role": "user", "content": [{"type": "input_text", "text": "Which meter?"}]}
+    part = replace(INPUT_PART, value=[block, *history])
+    project.import_file(TRACE, source, lambda _: [replace(LOG, parts=(part,), steps=())])
+    assert project.development_ids() == ()
+
+
+@pytest.mark.parametrize("standalone", [False, True])
+@pytest.mark.parametrize("reserved_first", [False, True])
+@pytest.mark.parametrize("field", ["content", "parts"])
+def test_a_single_text_object_shares_a_plain_reservation(
+    project: Project, source: Path, field: str, reserved_first: bool, standalone: bool
+) -> None:
+    block: Json = {"type": "input_text", "text": "Which meter?"}
+    message: Json = {"role": "user", field: block}
+    plain = replace(ROW, input="Which meter?")
+    trace = replace(
+        ROW, input_id=None, input=message if standalone else [message], execution_id="other"
+    )
+    if reserved_first:
+        project.import_file(AUDIT, source, lambda _: [plain])
+        with project.ui_database.read_connection() as db:
+            assert not issues_allowed(db, (IdentityKeys.from_record(trace, TRACE.source),))
+    source.write_bytes(b"second export")
+    project.import_file(TRACE, source, lambda _: [trace])
+    if not reserved_first:
+        source.write_bytes(b"reserved")
+        project.import_file(AUDIT, source, lambda _: [plain])
+    assert project.development_ids() == ()
+    assert project.read(1) is None and project.read(2) is None
+
+
 def test_different_system_context_stays_independent(project: Project, source: Path) -> None:
     project.import_file(AUDIT, source, lambda _: [ROW])
     context: list[Json] = [{"role": "system", "content": "Different site."}, *HISTORY]
@@ -94,7 +141,7 @@ def test_different_system_context_stays_independent(project: Project, source: Pa
     ],
 )
 @pytest.mark.parametrize("messages", [PROMPT, HISTORY])
-@pytest.mark.parametrize("version", [9, 10])
+@pytest.mark.parametrize("version", [9, 10, 26])
 def test_upgrade_protects_existing_message_evidence_before_a_read(
     tmp_path: Path, field: str, messages: list[Json], version: int
 ) -> None:
@@ -119,11 +166,14 @@ def test_upgrade_protects_existing_message_evidence_before_a_read(
         from faultbook.ingest.records import fingerprint
 
         db.execute(f"PRAGMA user_version={version}")
-        reserved = PROMPT
+        reserved: list[Json] = PROMPT
         if version == 10:
             system: Json = {"role": "system", "parts": [{"type": "text", "content": "North"}]}
             reserved = [system, *PROMPT]
             messages = [{"role": "system", "content": "North"}, *messages]
+        if version == 26:
+            block: Json = {"type": "input_text", "text": "Which meter?"}
+            reserved = [{"role": "user", "content": [block]}]
         part: Json = {"kind": "messages", "value": messages, "truncated": False}
         db.execute(
             "INSERT INTO facts VALUES (1,1,?,?,?,1),(2,2,?,?,?,2)",
@@ -138,6 +188,25 @@ def test_upgrade_protects_existing_message_evidence_before_a_read(
         )
         db.commit()
     assert Project("legacy", home=tmp_path).development_ids() == ()
+
+
+@pytest.mark.parametrize(
+    ("block", "visible"),
+    [
+        ({"text": "Which meter?"}, False),
+        ({"type": "text", "text": "Which meter?"}, False),
+        ({"type": "text", "content": "Which meter?"}, False),
+        ({"type": "text", "text": "Which meter?", "site": "pier"}, True),
+    ],
+)
+def test_equivalent_single_text_blocks_share_reservations_only_without_extra_context(
+    project: Project, source: Path, block: Json, visible: bool
+) -> None:
+    project.import_file(AUDIT, source, lambda _: [ROW])
+    source.write_bytes(b"separate export")
+    encoded = replace(ROW, input_id=None, input=[{"role": "user", "parts": [block]}])
+    project.import_file(TRACE, source, lambda _: [encoded])
+    assert project.development_ids() == ((2,) if visible else ())
 
 
 def test_known_reruns_with_different_input_ids_can_share_the_same_content(
