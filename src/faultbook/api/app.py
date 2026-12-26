@@ -1,13 +1,15 @@
 import hmac
 import sqlite3
+from asyncio import Lock, wrap_future
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from faultbook.api.evidence_history import historical_evidence, history
 from faultbook.api.evidence_models import (
@@ -40,9 +42,9 @@ from faultbook.ingest.project import Project
 from faultbook.ingest.ui_evidence import EvidenceUnavailable
 from faultbook.ingest.ui_jobs import SamplingSelectionConflict, StaleJob
 from faultbook.ingest.ui_mappings import SavedMappingStale
-from faultbook.judges.blind.models import BlindCommand, BlindTests
+from faultbook.judges.blind.models import BlindCommand, BlindTests, LabelInput, OpenInput
 from faultbook.judges.blind.predictions import recover_costs
-from faultbook.judges.blind.session import blind_tests
+from faultbook.judges.blind.session import blind_tests, labeling
 from faultbook.judges.jobs import interrupt_pending
 from faultbook.judges.models import JudgeCommand, JudgeState
 from faultbook.judges.paid.budget import Budget
@@ -76,13 +78,14 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-        with stage_jobs(project) as jobs:
+        with stage_jobs(project) as jobs, labeling(project.ui_database) as label:
             interrupt_pending(project.ui_database)
             paid.release_unsent()
             with project.ui_database.transaction() as db:
                 if db.execute("SELECT 1 FROM blind_tests WHERE status='interrupted'").fetchone():
                     recover_costs(db, paid)
             app.state.jobs = jobs
+            app.state.label = label
             yield
 
     app = FastAPI(title="Faultbook local ingest", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -101,7 +104,12 @@ def create_app(
                 return _error(401, "access_required")
             if request.headers.get("x-faultbook-project") != scope:
                 return _error(409, "project_changed")
-        return secure_headers(await call_next(request))
+        # The route's wrapped receive channel can miss a disconnect while queued.
+        request.state.is_disconnected = request.is_disconnected
+        try:
+            return secure_headers(await call_next(request))
+        finally:
+            del request.state.is_disconnected
 
     app.add_exception_handler(ProjectChanged, _project_changed)
     app.add_exception_handler(sqlite3.OperationalError, _database_error)
@@ -127,24 +135,58 @@ def _is_local(request: Request, origin: str) -> bool:
     )
 
 
+@asynccontextmanager
+async def _inspection(request: Request, queue: Lock) -> AsyncGenerator[None]:
+    async with queue:
+        # A tab can leave while waiting for a large project to finish loading.
+        if await request.state.is_disconnected():
+            raise HTTPException(409, "Inspection canceled")
+        yield
+
+
 def _routes(project: Project, scope: str, paid: PaidJudge) -> APIRouter:
     router = APIRouter(
         prefix="/api", responses={key: dict(value) for key, value in _API_ERRORS.items()}
     )
 
     evidence = LocalEvidenceReview(project.ui_database)
+    verified_observations: set[bytes] = set()
+    verified_test_observations: set[bytes] = set()
+    # Concurrent tabs can reuse verified observations after the first scan finishes.
+    inspecting = Lock()
+    listing = Lock()
 
     @router.post("/judges", max_body_size=_MAX_SETTINGS_BYTES)
-    def update_judge(action: JudgeCommand, tasks: BackgroundTasks) -> JudgeState:
+    async def update_judge(
+        action: JudgeCommand, tasks: BackgroundTasks, request: Request
+    ) -> JudgeState:
         try:
-            return judge(project.ui_database, action, tasks, paid)
+            async with (
+                _inspection(request, inspecting) if action.kind == "inspect" else nullcontext()
+            ):
+                return await run_in_threadpool(
+                    judge, project.ui_database, action, tasks, paid, verified_observations
+                )
         except ReviewError as error:
             raise HTTPException(409, str(error)) from None
 
     @router.post("/blind-tests", max_body_size=_MAX_SETTINGS_BYTES)
-    def update_blind_test(action: BlindCommand, tasks: BackgroundTasks) -> BlindTests:
+    async def update_blind_test(
+        action: BlindCommand, tasks: BackgroundTasks, request: Request
+    ) -> BlindTests:
         try:
-            return blind_tests(project.ui_database, action, tasks, paid)
+            if isinstance(action, OpenInput | LabelInput):
+                result: BlindTests = await wrap_future(request.app.state.label(action))
+                return result
+            async with _inspection(request, listing) if action.kind == "list" else nullcontext():
+                return await run_in_threadpool(
+                    blind_tests,
+                    project.ui_database,
+                    action,
+                    tasks,
+                    paid,
+                    verified_test_observations,
+                )
         except ReviewError as error:
             raise HTTPException(409, str(error)) from None
 

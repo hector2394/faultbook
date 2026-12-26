@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from faultbook.ingest import project as ingest_project
+from faultbook.ingest.otlp import summary as otlp_summary
 from faultbook.ingest.project import Project
 from faultbook.ingest.records import Json
 from faultbook.judges.blind import session
@@ -152,7 +153,10 @@ def test_inputs_open_in_order_and_each_label_is_final(tmp_path: Path) -> None:
         assert "Open this input" in refuse(ui, **first)
         opened = send(ui, kind="open", test=1, position=1)["input"]
         assert send(ui, kind="open", test=1, position=1)["input"] == opened
-        send(ui, **first)
+        saved = send(ui, **first)["tests"][0]
+        assert saved["completed"] == 1 and saved["read"] == saved["total"] == 2
+        assert saved["report"] is None
+        assert send(ui, kind="list")["tests"][0] == saved
         assert "Another tab" in refuse(ui, **first)
         assert "Finish the open" in refuse(ui, **action)
 
@@ -336,6 +340,47 @@ def test_otlp_traces_are_scored_with_the_tool_check(tmp_path: Path) -> None:
         assert report["false_alarms"]["rate"] == {"count": 0, "total": 2}
 
 
+def test_unreadable_spans_are_left_out_without_exposing_other_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    question: Json = {"key": "case_study.question_id", "value": {"stringValue": "meter-1"}}
+    with client(Project("trial", home=tmp_path)) as ui:
+        setup(ui, ROW)
+        freeze(ui, TOOLS)
+        lock_spans(ui, {**tool_span(1, "8 metres"), "attributes": [question]}, tool_span(2, "ok"))
+        lock(ui, meter(2))
+        assert send(ui, kind="list")["locked"]["available"] == 2
+        monkeypatch.setattr(otlp_summary, "MAX_TRACE_FRAGMENTS", 1)
+        listed = send(ui, kind="list")
+        assert listed["locked"]["available"] == 1
+        assert listed["locked"]["left_out"] == {"seen": 0, "held": 0, "unusable": 1}
+        assert "Private question" not in json.dumps(listed)
+
+
+def test_start_rechecks_reserved_spans_even_at_the_same_revision(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        setup(ui, ROW)
+        freeze(ui, TOOLS)
+        question: Json = {"key": "case_study.question_id", "value": {"stringValue": "meter-1"}}
+        lock_spans(ui, {**tool_span(1, "8 metres"), "attributes": [question]})
+        lock(ui, meter(2))
+        action = start(ui)
+        assert send(ui, kind="list")["locked"]["available"] == 2
+        with project.ui_database.transaction() as db:
+            changed = db.execute(
+                """UPDATE facts SET value=json_set(value,'$.source','changed')
+                   WHERE field LIKE '["steps",%,"attributes","otlp.span.%'
+                   AND item_id IN (SELECT id FROM item_state WHERE split='test')"""
+            )
+            assert changed.rowcount == 1
+        assert "reserved inputs changed" in refuse(ui, **action)
+        listed = send(ui, kind="list")
+        assert listed["locked"]["available"] == 1
+        assert listed["locked"]["left_out"]["unusable"] == 1
+        assert not listed["tests"] and "Private question" not in json.dumps(listed)
+
+
 def test_evidence_too_large_to_show_can_only_be_deferred(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -409,6 +454,39 @@ def test_new_development_evidence_requires_a_new_freeze(tmp_path: Path) -> None:
         assert inspected["candidates"][-1]["stale"]
         assert send(ui, kind="list")["judge"] is None
         assert "Freeze a current judge" in refuse(ui, **action)
+
+
+def test_rule_edit_between_inputs_stops_the_judge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from faultbook.review.models import Define
+    from faultbook.review.session import review
+
+    project = Project("trial", home=tmp_path)
+    edit = Define.model_validate(
+        {
+            **DEFINE,
+            "mode": 1,
+            "version": 1,
+            "reason": "Stricter",
+            "fields": {**FIELDS, "rule": "Changed"},
+        }
+    )
+
+    def edit_after_reading(payload: Payload | Result) -> Result:
+        review(project.ui_database, edit)
+        return run_check(payload)
+
+    with client(project) as ui:
+        setup(ui, ROW)
+        freeze(ui)
+        lock(ui, meter(1), meter(2))
+        monkeypatch.setattr(session, "run_check", edit_after_reading)
+        send(ui, **start(ui))
+        (stopped,) = send(ui, kind="list")["tests"]
+        assert stopped["status"] == "interrupted" and stopped["stale"]
+        assert "failure mode changed" in stopped["problem"]
+        assert stopped["read"] == 1 and not stopped["completed"]
 
 
 def test_an_interrupted_judge_resumes_before_any_input_opens(

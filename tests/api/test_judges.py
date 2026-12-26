@@ -388,6 +388,76 @@ def test_reservation_between_dispatch_and_execution_stops_job(
         assert item["id"] not in ui.post(JUDGES, json=INSPECT).text
 
 
+def test_rule_change_stops_the_next_development_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from faultbook.review.models import Define
+    from faultbook.review.session import review
+
+    project = Project("trial", home=tmp_path)
+    evaluate = checks.evaluate
+    calls = 0
+
+    def edit_after_reading(payload: checks.Payload) -> checks.Result:
+        nonlocal calls
+        calls += 1
+        review(
+            project.ui_database,
+            Define.model_validate(
+                {
+                    **DEFINE,
+                    "mode": 1,
+                    "version": 1,
+                    "reason": "Stricter",
+                    "fields": {**FIELDS, "rule": "Changed"},
+                }
+            ),
+        )
+        return evaluate(payload)
+
+    monkeypatch.setattr(checks, "evaluate", edit_after_reading)
+    with client(project) as ui:
+        setup(ui, ROW, {**ROW, "run": 2, "input": "Other reading"})
+        state = ui.post(JUDGES, json={**SAVE, "approvals": approvals(ui)}).json()
+        action = {**MODE, "candidate": 1, "batch": state["batch"]}
+        ui.post(JUDGES, json={**action, "kind": "freeze"}).raise_for_status()
+        ui.post(JUDGES, json={**action, "kind": "run"}).raise_for_status()
+        (job,) = ui.post(JUDGES, json={**INSPECT, "rubric": 2}).json()["runs"]
+        assert calls == job["completed"] == 1
+        assert job["status"] == "interrupted" and "failure mode changed" in job["problem"]
+
+
+def test_grouping_notes_in_another_tab_makes_a_reveal_request_stale(tmp_path: Path) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        (item,) = setup(ui, ROW)
+        decide(ui, item)
+        run(ui)
+        state = ui.post(URL, json=OPEN).raise_for_status().json()
+        version = state["version"]
+        note = next(label["id"] for label in state["history"] if label["value"] == "Fail")
+        ui.post(
+            URL,
+            json={
+                "kind": "group",
+                "operation": "add",
+                "notes": [note],
+                "mode": 1,
+                "version": version,
+            },
+        ).raise_for_status()
+        stale = {
+            **MODE,
+            "kind": "reveal",
+            "execution": item["id"],
+            "run": 1,
+            "review_version": version,
+        }
+        assert ui.post(JUDGES, json=stale).status_code == 409
+        job = ui.post(JUDGES, json=INSPECT).raise_for_status().json()["runs"][0]
+        assert job["predictions"][0]["result"] is None
+        assert reveal(ui, item["id"])["result"]["status"] == "Fail"
+
+
 def test_relabel_after_first_group_reveal_cannot_restore_blindness(tmp_path: Path) -> None:
     project = Project("trial", home=tmp_path)
     with client(project) as ui:
@@ -482,6 +552,20 @@ def test_undone_label_before_first_reveal_is_still_blind(tmp_path: Path) -> None
         run(ui)
         reveal(ui, item["id"])
         assert not any(label["informed"] for label in ui.post(URL, json=OPEN).json()["history"])
+
+
+def test_mapping_needs_at_least_one_available_development_trace(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        second = {**ROW, "run": 2, "input": "Second"}
+        setup(ui, ROW, second)
+        (answer,) = approvals(ui)
+        project.reserve(project.development_ids()[0], "audit", "Separate evaluation")
+        assert approvals(ui) == [answer]
+        ingest(ui, {**second, "result": "Conflicting answer"})
+        state = ui.post(JUDGES, json=INSPECT).raise_for_status().json()
+        assert state["eligible"] == []
+        assert state["sources"] == []
 
 
 def test_mapping_approval_is_specific_to_source_and_selected_paths(tmp_path: Path) -> None:

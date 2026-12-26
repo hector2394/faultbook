@@ -18,6 +18,7 @@ from faultbook.ingest.project import Item, read_development_item
 from faultbook.ingest.records import Json
 from faultbook.judges.checks import Evidence, Payload, Result, Snapshot, ToolResult
 from faultbook.judges.models import SourceField
+from faultbook.judges.observations import eligible_items
 from faultbook.review.session import ReviewError
 
 _TOO_LARGE = Result(status="Missing evidence", reason="Evidence exceeds the review limit.")
@@ -41,32 +42,15 @@ def development(db: sqlite3.Connection) -> dict[str, Trace]:
     return {row[1]: Trace(*row) for row in rows}
 
 
-def eligible_traces(db: sqlite3.Connection, traces: dict[str, Trace]) -> list[Trace]:
-    rows = db.execute(
-        """
-        SELECT i.id, EXISTS (
-            SELECT 1 FROM fragments f JOIN batches b ON b.id=f.batch_id
-            WHERE f.item_id=i.id AND b.adapter != ?
-        ) FROM reviewed_items i WHERE i.split='development' AND NOT i.retired
-        AND NOT i.needs_confirmation AND NOT i.conflicting
-    """,
-        (ADAPTER,),
-    )
-    eligible = {key for key, has_spans in rows if not has_spans or _resolved(db, key)}
+def eligible_traces(
+    db: sqlite3.Connection, traces: dict[str, Trace], verified: set[bytes] | None = None
+) -> list[Trace]:
+    eligible = eligible_items(db, verified)
     return [t for t in traces.values() if t.item in eligible]
 
 
 def batch_digest(eligible: list[Trace]) -> str:
     return hashlib.sha256(repr(eligible).encode()).hexdigest()
-
-
-def _resolved(db: sqlite3.Connection, key: int) -> bool:
-    try:
-        item = read_development_item(db, key, bounded=True)
-    except DetailUnavailable:
-        # The runner records oversized evidence as missing without calling the check.
-        return True
-    return item is not None and resolved_trace(item)[2] is False
 
 
 def _source_field(source: str, raw: str, field: Literal["input", "answer"]) -> SourceField | None:
@@ -93,10 +77,12 @@ def source_fields(db: sqlite3.Connection) -> list[SourceField]:
     rows = db.execute(
         """
         SELECT DISTINCT b.source,b.mapping FROM batches b
-        JOIN fragments f ON f.batch_id=b.id JOIN reviewed_items i ON i.id=f.item_id
-        JOIN review_queue q ON q.item_id=i.id
-        WHERE b.adapter=? AND i.split='development' AND NOT i.retired
-        AND NOT i.needs_confirmation AND NOT i.conflicting ORDER BY b.source,b.mapping
+        WHERE b.adapter=? AND EXISTS (
+            SELECT 1 FROM fragments f JOIN reviewed_items i ON i.id=f.item_id
+            JOIN review_queue q ON q.item_id=i.id
+            WHERE f.batch_id=b.id AND i.split='development' AND NOT i.retired
+            AND NOT i.needs_confirmation AND NOT i.conflicting
+        ) ORDER BY b.source,b.mapping
     """,
         (ADAPTER,),
     )
