@@ -97,6 +97,7 @@ jobs:
       - run: npm --prefix frontend ci --no-audit --no-fund
       - name: Check generated types, lint and strict types
         run: |
+          uv run --offline --locked python -m scripts.demo_reports --check
           bash scripts/loopback_only.sh npm --prefix frontend run api:types:check
           bash scripts/loopback_only.sh npm --prefix frontend run lint
           bash scripts/loopback_only.sh npm --prefix frontend run typecheck

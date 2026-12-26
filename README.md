@@ -37,6 +37,10 @@ Open the private link printed in the terminal, then find out which of two fictio
 4. Pass the run with a reading. Fail the other one with a note about the missing evidence.
 5. Import the file again. The receipt shows two unchanged runs and no new ones.
 
+Both runs say **42 MWh**. Only one retrieved the reading. [Follow the evidence](docs/walkthrough.md) or [watch the 30-second video](assets/review.mp4).
+
+![Fictional example. The judge passes both answers. The reviewer fails the run whose retry returned no rows. Four unusable verdicts leave the separate test inconclusive.](assets/review.gif)
+
 The guides cover [importing your own runs](docs/import.md), [reviewing them](docs/review.md), [running local checks](docs/judges.md), [using a paid model as the judge](docs/paid-judge.md), [testing a judge blind](docs/blind-tests.md), [importing from Python](docs/python-import.md) and [the statistics](docs/statistics.md).
 
 ## Configuration
