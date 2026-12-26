@@ -8,10 +8,12 @@ type Budget = components['schemas']['BudgetState']
 export function BudgetForm({
   budget,
   busy,
+  changed,
   save,
 }: {
   budget: Budget
   busy: boolean
+  changed: (edited: boolean) => void
   save: (limit: number, elsewhere: number) => void
 }) {
   const fields = [
@@ -27,6 +29,14 @@ export function BudgetForm({
       <form
         aria-label="Monthly budget"
         className="mt-3 space-y-3"
+        onChange={(event) => {
+          const form = event.currentTarget
+          const values = new FormData(form)
+          changed(
+            form.matches(':invalid') ||
+              fields.some(([name, , amount]) => parseDollars(values.get(name)) !== amount),
+          )
+        }}
         onSubmit={(event) => {
           event.preventDefault()
           const form = new FormData(event.currentTarget)
@@ -44,6 +54,7 @@ export function BudgetForm({
             {text}
             <input
               required
+              disabled={busy}
               type="number"
               min="0"
               max="1000000"

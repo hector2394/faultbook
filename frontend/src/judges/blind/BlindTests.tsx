@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { focusPanel, keepFocusVisible } from '@/components/utils'
 import { accessProblem, LocalApiError, type LocalApi } from '@/local/api'
 import { modes, type State } from '@/review/local/session'
 import { ModeHeader } from '../ModeHeader'
+import { judgeProblem, outcomeUnknown, useStatusCheck } from '../useStatusCheck'
 import { CostApproval } from '../paid/CostApproval'
 import { dollars } from '../paid/money'
 import { BlindReport } from './BlindReport'
@@ -14,22 +16,23 @@ import { StartForm, type BlindCommand } from './StartForm'
 type Data = Awaited<ReturnType<LocalApi['updateBlindTest']>>
 type WithoutMode<T> = T extends BlindCommand ? Omit<T, 'mode'> : never
 type Reading = Extract<WithoutMode<BlindCommand>, { kind: 'start' | 'resume' }>
+const progress = {
+  list: 'Opening blind tests…',
+  quote: 'Checking cost…',
+  start: 'Starting blind test…',
+  resume: 'Resuming blind test…',
+  open: 'Opening input…',
+  label: 'Saving label…',
+}
+
 type Props = {
   api: LocalApi
   state: State
   active: number
   select: (id: number) => void
   busy: boolean
-  setBusy: (busy: boolean) => void
+  setPending: (label: string) => void
   openJudges: () => void
-}
-
-function problem(error: unknown) {
-  return (
-    accessProblem(error) ??
-    (error instanceof LocalApiError ? error.problem : undefined) ??
-    'The blind test could not be updated. Reload to see what was saved.'
-  )
 }
 
 // The server refuses an action when the saved test no longer matches this page.
@@ -41,7 +44,10 @@ export function BlindTests(props: Props) {
   const options = modes(props.state)
   const mode = options.find((m) => m.id === props.active) ?? options[0]!
   return (
-    <main className="page w-full space-y-6 overflow-y-auto [overflow-wrap:anywhere]">
+    <main
+      ref={keepFocusVisible}
+      className="page w-full space-y-6 overflow-y-auto [overflow-wrap:anywhere]"
+    >
       <ModeHeader
         title="Blind tests"
         about="Label reserved inputs, then see how often the judge was wrong"
@@ -55,40 +61,68 @@ export function BlindTests(props: Props) {
   )
 }
 
-function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number }) {
+function Tests({ api, mode, busy, setPending, openJudges }: Props & { mode: number }) {
   const [data, setData] = useState<Data>()
   const [error, setError] = useState('')
   const [waiting, setWaiting] = useState<Reading>()
+  const [finished, setFinished] = useState<number>()
+  const [labelSaved, setLabelSaved] = useState(false)
   const [stopped, setStopped] = useState(false)
+  const [unconfirmedStart, setUnconfirmedStart] = useState(false)
   const open = data?.tests.find((test) => !test.report && !test.stale)
   const reading = open?.status === 'reading'
+  const refreshing = !!data && finished !== undefined && !open && !data.locked
+  const schedule = useStatusCheck()
   useEffect(() => {
-    if (stopped || (data && !reading)) return
-    let live = true
-    const timer = window.setTimeout(
-      () =>
-        api
-          .updateBlindTest({ kind: 'list', mode })
-          .then((next) => live && setData(next))
-          .catch((reason: unknown) => {
-            if (!live) return
-            setError(problem(reason))
-            setStopped(true)
-          }),
-      reading ? 500 : 0,
-    )
-    return () => {
-      live = false
-      clearTimeout(timer)
+    if (stopped || (data && !reading && !refreshing && !unconfirmedStart)) return
+    async function read(signal: AbortSignal) {
+      try {
+        const next = await api.updateBlindTest({ kind: 'list', mode }, signal)
+        if (signal.aborted) return
+        setData(next)
+        setUnconfirmedStart(false)
+      } catch (reason) {
+        if (signal.aborted) return
+        const message = judgeProblem(
+          reason,
+          reading
+            ? 'Could not check blind test progress. You can retry without starting a new test.'
+            : 'Could not load blind tests. Check that the local server is running.',
+        )
+        setError(refreshing ? 'Label saved. ' + message : message)
+        setStopped(true)
+      }
     }
-  }, [api, mode, data, reading, stopped])
-  async function run(...actions: WithoutMode<BlindCommand>[]) {
-    setBusy(true)
+    return schedule(
+      read,
+      open,
+      !open?.comparison && open?.judge.snapshot.settings.rule.check !== 'model',
+    )
+  }, [api, mode, data, open, reading, refreshing, stopped, unconfirmedStart, schedule])
+  function dismissCost() {
+    setData((now) => now && { ...now, quote: null, comparison_quote: null })
+  }
+  async function run(action: WithoutMode<BlindCommand>) {
+    setPending(progress[action.kind])
     setError('')
     setStopped(false)
+    let saved: Data | undefined
     try {
-      for (const action of actions) {
-        const next = await api.updateBlindTest({ ...action, mode })
+      const next = await api.updateBlindTest({ ...action, mode })
+      if (action.kind === 'label') {
+        const { test, position } = action
+        if (position === open?.total) {
+          // The save already returned the report. Refresh unused inputs in the background.
+          setData(next)
+          setFinished(test)
+        } else {
+          // Keep the input still while loading. Never offer to save an accepted label again.
+          saved = next
+          setLabelSaved(true)
+          setPending('Label saved. Opening next input…')
+          setData(await api.updateBlindTest({ kind: 'open', mode, test, position: position + 1 }))
+        }
+      } else {
         // A quote changes nothing else, so keep the form and what was typed in it.
         setData((now) =>
           now && action.kind === 'quote'
@@ -97,17 +131,44 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
         )
       }
     } catch (reason) {
-      setError(problem(reason))
+      if (saved) {
+        setData(saved)
+        setError('Label saved. ' + judgeProblem(reason, 'Could not open the next input.'))
+        if (isOutdated(reason)) await refresh()
+        return
+      }
+      const starting = action.kind === 'start' || action.kind === 'resume'
+      if (outcomeUnknown(reason) && (starting || action.kind === 'label')) {
+        if (action.kind === 'start') {
+          // Keep the plan mounted until we know whether the server received it.
+          dismissCost()
+          setUnconfirmedStart(true)
+        } else {
+          setData(undefined)
+        }
+        setStopped(true)
+        setError(
+          starting
+            ? 'Blind test status unknown. Check progress before trying again.'
+            : 'Could not confirm the label. Check progress before continuing.',
+        )
+        return
+      }
+      if (starting) dismissCost()
+      setError(
+        judgeProblem(reason, 'The blind test could not be updated. Reload to see what was saved.'),
+      )
       if (isOutdated(reason)) await refresh()
     } finally {
-      setBusy(false)
+      setLabelSaved(false)
+      setPending('')
     }
   }
   async function refresh() {
     try {
       setData(await api.updateBlindTest({ kind: 'list', mode }))
     } catch (reason) {
-      setError(problem(reason))
+      setError(judgeProblem(reason, 'Could not refresh blind tests. Reload to see what was saved.'))
     }
   }
   function read(action: Reading) {
@@ -130,7 +191,7 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
     )
   }
   const warning = error && (
-    <div role="alert" className="text-danger">
+    <div ref={focusPanel} tabIndex={-1} role="alert" className="scroll-mt-2 text-danger">
       <p>{error}</p>
       {stopped && (
         <Button
@@ -159,15 +220,17 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
       second={quote && secondary ? secondary : undefined}
       judges={comparisonId ? [quote ? primaryId! : comparisonId, comparisonId] : undefined}
       busy={busy}
+      setPending={setPending}
       approve={() =>
         run({ ...waiting, approval: quote?.token, comparison_approval: secondary?.token })
       }
-      cancel={() => setData({ ...data, quote: null, comparison_quote: null })}
+      cancel={dismissCost}
     />
   )
   return (
     <div className="space-y-6">
       {warning}
+      {!warning && unconfirmedStart && <p role="status">Checking whether the test started…</p>}
       {open && input ? (
         <LabelInput
           key={input.position}
@@ -175,12 +238,10 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
           total={open.total}
           criteria={open.judge.snapshot.criteria}
           busy={busy}
-          save={(decision) => {
-            const { test, position } = input
-            const label = { kind: 'label', test, position, decision } as const
-            if (position === open.total) void run(label, { kind: 'list' })
-            else void run(label, { kind: 'open', test, position: position + 1 })
-          }}
+          saved={labelSaved}
+          save={(decision) =>
+            run({ kind: 'label', test: input.test, position: input.position, decision })
+          }
         />
       ) : open && open.status !== 'ready' ? (
         <section className="space-y-3 rounded-lg border p-5">
@@ -239,14 +300,16 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
           <Button onClick={openJudges}>Open Judges</Button>
         </section>
       ) : locked.available ? (
-        <StartForm
-          plan={api.planBlindTest}
-          judge={judge}
-          locked={locked}
-          busy={busy || !!cost}
-          alternatives={data.alternatives}
-          start={read}
-        />
+        <div hidden={unconfirmedStart}>
+          <StartForm
+            plan={api.planBlindTest}
+            judge={judge}
+            locked={locked}
+            busy={busy || !!cost || unconfirmedStart}
+            alternatives={data.alternatives}
+            start={read}
+          />
+        </div>
       ) : (
         <section className="space-y-3 rounded-lg border p-5">
           <h2>No unseen reserved inputs</h2>
@@ -264,8 +327,10 @@ function Tests({ api, mode, busy, setBusy, openJudges }: Props & { mode: number 
       {past.map((test) => (
         <section
           key={test.id}
+          ref={finished === test.id ? focusPanel : undefined}
+          tabIndex={-1}
           aria-label={`Blind test ${test.id}`}
-          className="space-y-3 rounded-lg border p-5"
+          className="scroll-mt-2 space-y-3 rounded-lg border p-5"
         >
           <h2>Blind test #{test.id}</h2>
           {test.stale && (

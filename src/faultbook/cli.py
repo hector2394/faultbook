@@ -2,7 +2,6 @@ import argparse
 import sqlite3
 from pathlib import Path
 
-from faultbook.api.demo import create_demo_app
 from faultbook.api.server import DEFAULT_PORT, origin, serve, serve_local
 from faultbook.ingest.database import ProjectChanged
 from faultbook.ingest.project import Project
@@ -69,6 +68,8 @@ def main(argv: list[str] | None = None) -> None:
         ui.error("The packaged UI is missing. Install a wheel built with the verified frontend.")
     try:
         if args.read_only:
+            from faultbook.api.demo import create_demo_app
+
             demo = create_demo_app(
                 _PACKAGE / "demo-v1.sqlite3", origin=origin(port), frontend=frontend
             )

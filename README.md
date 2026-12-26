@@ -15,15 +15,17 @@ It runs on your computer and needs no account. The built-in model judge requires
 ![Files and results from a confirmed local command enter the private project through the importer. The browser reads evidence and saves labels there. Judges and blind tests can send approved requests to OpenAI.](assets/architecture.svg)
 
 - **Local command** runs a program you choose on selected development inputs after you confirm in the terminal. The program can access files and paid services.
-- **Importer**: reads OpenTelemetry spans and logs or ordinary JSONL, and recognizes runs it has already seen.
-- **Split guard**: keeps test and audit runs out of view, including reruns of the same question.
-- **Local project**: a SQLite database plus the original files, stored in a folder only you can read.
+- **Importer** reads OpenTelemetry spans and logs or ordinary JSONL. The app checks files up to 125 MiB and shows the results before you confirm. In **Items**, search by source or by the preview of an input or producer ID. Press Enter on the first match to open it. If the connection drops, **Try again** reopens the same page or evidence version.
+- **Split guard** keeps test and audit runs out of view, including reruns of the same question.
+- **Local project** keeps a SQLite database and the original files in a folder only you can read.
 - **Compare** matches saved runs by input ID and shows where the recorded evidence first changed. Every input in the totals stays out of future blind tests.
-- **Review**: shows one run at a time and saves your pass or fail, your note and your failure modes.
+- **Review** shows one run at a time and saves your verdict and note. On small screens, jump between the evidence and your decision. If loading fails, press Enter on **Try again**. [Group notes](docs/review.md#three-passes) keeps your selections as you search. **Inspect trace** moves focus to the execution. **Review evidence** shows save errors next to the decision or asks you to reload if the outcome is uncertain.
 - **Regression pairs** check a fix against a failure and a passing example. Every rule change needs a reason and fresh decisions. Reasons stay in the local project.
 - **Verdicts** compares [imported grades](docs/external-verdicts.md) with your completed reviews. It counts only grades for the input and outcome you reviewed, separates grader versions and rejects malformed Unicode in version names.
-- **Judges**: test every development run for required text, answer length or tool errors, or ask an OpenAI model. See [what the live check covered](docs/paid-judge.md#limits). Results stay hidden until you have labeled every run of the same question.
-- **Blind tests**: compare a frozen judge with your labels on inputs nobody has seen, and report how often it was wrong.
+- **Judges** test development runs for required text, answer length or tool errors, or ask an OpenAI model. Approval waits for the current budget and any edits you need to save. See [what the live check covered](docs/paid-judge.md#limits). Results stay hidden until you have labeled every run of the same question.
+- **Blind tests** compare a frozen judge with your labels on unseen inputs. Each saved label opens the next input. The last one opens the error report. If a confirmation goes missing, **Retry loading blind tests** checks what was saved and keeps your plan on the page if the test never started.
+
+While a judge runs, you can switch browser tabs. The local server keeps saving results. Progress refreshes when you return. If the connection drops, retrying a progress check never starts a second run.
 
 ## Run locally
 
@@ -41,7 +43,7 @@ Open the private link printed in the terminal, then find out which of two fictio
 
 1. Choose **Import**, select `spans.jsonl` and name the source `demo`. Choose **Check file format**, then **Confirm import**.
 2. Open **Review**. Both runs start with a failed lookup and end with the same answer, 42 MWh.
-3. Open the second `query_readings` call in each run. One returned the reading. The other returned no rows.
+3. Press E to expand the calls or open the second `query_readings` call in each run. One returned the reading. The other returned no rows.
 4. Pass the run with a reading. Fail the other one with a note about the missing evidence.
 5. Import the file again. The receipt shows two unchanged runs and no new ones.
 

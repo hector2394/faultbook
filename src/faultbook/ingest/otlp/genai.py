@@ -60,7 +60,7 @@ def conversation(fields: Fields) -> str | int | None:
 def message_parts(message: Value) -> list[Value]:
     if not isinstance(message, dict):
         return [message]
-    for key in ("parts", "content", "tool_calls"):
+    for key in ("parts", "content", "tool_calls", "function_call", "functionCall"):
         value = message.get(key)
         if value not in (None, "", [], {}):
             return value if isinstance(value, list) else [value]
@@ -151,22 +151,33 @@ def _request(call: Value) -> ToolRequest:
     return identity(call, "id", "call_id"), name if isinstance(name, str) and name.strip() else None
 
 
+def _function_call(message: Fields) -> Value:
+    return message.get("function_call") or message.get("functionCall")
+
+
 def requested_calls(fields: Fields) -> list[ToolRequest] | None:
     """Keep one slot per requested call, including calls without IDs."""
     messages = fields.get(OUTPUT)
-    if not isinstance(messages, list):
-        return None
     requested: list[ToolRequest] = []
-    for message in messages:
+    for message in messages if isinstance(messages, list) else [messages]:
         if not isinstance(message, dict):
             continue
         calls = message.get("tool_calls")
         if isinstance(calls, list):
             requested.extend(_request(call) for call in calls)
-        for part in message_parts({**message, "tool_calls": None}):
-            if isinstance(part, dict) and part.get("type") in _TOOL_CALLS:
-                requested.append(_request(part))
-    return requested
+        if call := _function_call(message):
+            requested.append(_request(call))
+        for key in ("parts", "content"):
+            parts = message.get(key)
+            for part in parts if isinstance(parts, list) else [parts]:
+                if not isinstance(part, dict):
+                    continue
+                if call := _function_call(part):
+                    requested.append(_request(call))
+                elif part.get("type") in _TOOL_CALLS:
+                    requested.append(_request(part))
+    # A standalone message can prove a request, but cannot rule out other calls.
+    return requested if requested or isinstance(messages, list) else None
 
 
 def observed(fields: Fields, key: str) -> bool:

@@ -26,6 +26,22 @@ export const test = base.extend<{ workspace: Workspace }>({
   },
 })
 
+export async function holdNext(page: Page, path: string) {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(
+    path,
+    async (route) => {
+      await held
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  return release
+}
+
 type Row = {
   input: string
   result?: string
@@ -95,11 +111,11 @@ export async function openReview(page: Page) {
   await expect(page.getByRole('heading', { name: 'Review evidence', exact: true })).toBeVisible()
 }
 
-export async function createMode(page: Page) {
+export async function createMode(page: Page, name = 'Units') {
   await page.getByText('Group notes').click()
   await page.getByText('New mode').click()
   for (const [label, value] of Object.entries({
-    Name: 'Units',
+    Name: name,
     Definition: 'Units are missing',
     'Decision rule': 'Require a unit',
     'Pass example': '8 m',
@@ -108,5 +124,5 @@ export async function createMode(page: Page) {
     await page.getByLabel(label, { exact: true }).fill(value)
   }
   await page.getByText('Save mode').click()
-  await expect(page.getByLabel('Target mode').getByRole('option', { name: 'Units' })).toHaveCount(1)
+  await expect(page.getByLabel('Target mode').getByRole('option', { name })).toHaveCount(1)
 }

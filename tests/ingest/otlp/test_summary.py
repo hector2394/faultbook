@@ -28,6 +28,7 @@ def _file(name: str) -> list[Fragment]:
 
 def test_repeated_out_of_order_logs_fill_gaps_once_and_prefer_matching_span() -> None:
     model, root = _file("spans.jsonl")
+    assert summarize_trace([model, root]) == summarize_trace([model, root, root, model])
     request, reply = _file("logs.jsonl")
     assert model.parent_id == root.span_id
     assert conversation(model.attributes) == "synthetic-session"
@@ -80,6 +81,34 @@ def test_no_span_no_matching_id_or_different_trace_and_source() -> None:
     for wrong in (replace(reply, trace_id="f" * 32), replace(reply, source="other")):
         with pytest.raises(ValueError, match="one source and trace"):
             summarize_trace([model, wrong])
+
+
+@pytest.mark.parametrize("key", ["function_call", "functionCall"])
+@pytest.mark.parametrize("shape", ["message", "parts", "object", "mixed"])
+@pytest.mark.parametrize("ordered", [False, True])
+def test_function_requests_require_the_matching_result(key: str, shape: str, ordered: bool) -> None:
+    model, _ = _file("spans.jsonl")
+    call: Fields = {key: {"name": "lookup", "id": "a"}}
+    reply: Fields = {"role": "assistant", **call}
+    if shape == "parts":
+        reply = {"role": "assistant", "parts": [call]}
+    elif shape == "mixed":
+        reply = {"role": "assistant", "parts": ["Checking"], "content": [call]}
+    request = replace(model, attributes={OUTPUT: reply if shape == "object" else [reply]})
+    tool = replace(
+        model,
+        span_id="b" * 16,
+        start_ns=60,
+        end_ns=70,
+        raw={"name": "execute_tool lookup"},
+        attributes={RESULT: "one", "gen_ai.tool.call.id": "a"},
+    )
+    wrong_id = replace(tool, attributes={RESULT: "other", "gen_ai.tool.call.id": "b"})
+    wrong_tool = replace(tool, raw={"name": "execute_tool other"})
+    for rows in ([request], [request, wrong_id], [request, wrong_tool]):
+        assert recorded_tools(list(summarize_trace(rows).spans), ordered=ordered) is None
+    complete = list(summarize_trace([request, tool]).spans)
+    assert recorded_tools(complete, ordered=ordered) == complete[1:]
 
 
 def test_name_only_requests_cannot_reuse_a_tool_identified_by_another_request() -> None:
@@ -139,6 +168,7 @@ def test_tool_calls_include_failures_and_missing_results_but_skip_merged_spans()
     line = json.dumps({"resourceSpans": [{"scopeSpans": [{"spans": records}]}]})
     rows = list(read_fragments([line], source="synthetic"))
     trace = summarize_trace([*rows, *rows[1:4]])
+    assert trace == summarize_trace(rows) == summarize_trace(rows + rows)
     assert trace.tool_calls == 9 and trace.model_calls == 0
     assert trace.spans[0].operation == "wrapper" and not trace.spans[0].tool_flags
     assert [s.tool_flags for s in trace.spans[1:]] == [

@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { importPath } from '@/layout/navigation'
 import { selectedVersion } from '@/ingest/display'
 import { ArrowRight, FilePlus2, ListFilter, Search } from 'lucide-react'
@@ -23,21 +24,20 @@ function Filters({ state }: { state: ItemsState }) {
     clear,
     workspace: { items },
   } = state
-  const facets = [
-    ['batch', 'batches', items.flatMap((item) => item.batches)],
-    ['outcome', 'outcomes', items.map((item) => item.outcome)],
-    ['mode', 'modes', items.flatMap((item) => item.modes)],
-    [
-      'signal',
-      'signals',
-      items.flatMap((item) =>
-        itemSignals(item, groups).concat(selectedVersion(item) ? ['Conflict'] : []),
-      ),
-    ],
-  ] as const
+  const facets = useMemo(() => {
+    const signals = items.flatMap((item) =>
+      itemSignals(item, groups).concat(selectedVersion(item) ? ['Conflict'] : []),
+    )
+    return [
+      ['batch', 'batches', [...new Set(items.flatMap((item) => item.batches))]],
+      ['outcome', 'outcomes', [...new Set(items.map((item) => item.outcome))]],
+      ['mode', 'modes', [...new Set(items.flatMap((item) => item.modes))]],
+      ['signal', 'signals', [...new Set(signals)]],
+    ] as const
+  }, [items, groups])
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <label className="flex h-[34px] min-w-48 flex-1 items-center gap-2 rounded-md border px-3 text-secondary focus-within:outline-2 focus-within:outline-link">
+      <label className="flex h-[34px] min-w-[min(100%,12rem)] flex-1 items-center gap-2 rounded-md border px-3 text-secondary focus-within:outline-2 focus-within:outline-link">
         <Search className="size-4 shrink-0" />
         <input
           type="search"
@@ -57,7 +57,7 @@ function Filters({ state }: { state: ItemsState }) {
           onChange={(event) => filter({ [field]: event.target.value })}
         >
           <option value="">All {name}</option>
-          {[...new Set(values)].map((value) => (
+          {values.map((value) => (
             <option key={value}>{value}</option>
           ))}
         </select>

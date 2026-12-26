@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { memo, useCallback, useState, type ReactNode } from 'react'
 import {
   Bot,
   ChevronRight,
@@ -13,16 +13,28 @@ import { cn } from '@/components/utils'
 import { resultLabel, ToolDetails } from './ToolDetails'
 
 export function useCalls(trace: Trace, initial?: string) {
-  const [opened, setOpened] = useState<string[]>(initial ? [initial] : [])
-  const expanded = opened.length === trace.calls.length
+  const [opened, setOpened] = useState(() => new Set<string>(initial ? [initial] : []))
+  const expanded = opened.size === trace.calls.length
   function toggleAll() {
-    setOpened(expanded ? [] : trace.calls.map((call) => call.id))
+    const trigger = document.activeElement
+      ?.closest('li')
+      ?.querySelector<HTMLButtonElement>(':scope > button[id^="call-"]')
+    trigger?.focus({ preventScroll: true })
+    setOpened(new Set(expanded ? [] : trace.calls.map((call) => call.id)))
+    if (trigger)
+      requestAnimationFrame(() => {
+        if (trigger === document.activeElement) trigger.scrollIntoView({ block: 'nearest' })
+      })
   }
-  function toggle(id: string) {
-    setOpened((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]))
-  }
+  const toggle = useCallback((id: string) => {
+    setOpened((ids) => {
+      const next = new Set(ids)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }, [])
   const inspect = useCallback((id: string) => {
-    setOpened((ids) => (ids.includes(id) ? ids : [...ids, id]))
+    setOpened((ids) => (ids.has(id) ? ids : new Set(ids).add(id)))
     const target = document.getElementById(`call-${id}`)
     target?.focus({ preventScroll: true })
     target?.scrollIntoView({ block: 'start' })
@@ -30,18 +42,19 @@ export function useCalls(trace: Trace, initial?: string) {
   return { opened, expanded, toggle, toggleAll, inspect }
 }
 
-function CallRow({
+const CallRow = memo(function CallRow({
   call,
   position,
-  controls,
+  open,
+  toggle,
   locate,
 }: {
   call: ToolCall
   position: number
-  controls: ReturnType<typeof useCalls>
+  open: boolean
+  toggle: (id: string) => void
   locate?: (id: string) => void
 }) {
-  const open = controls.opened.includes(call.id)
   const { result } = call
   const warning =
     result.kind === 'missing' ||
@@ -52,7 +65,7 @@ function CallRow({
       <button
         id={`call-${call.id}`}
         aria-expanded={open}
-        onClick={() => controls.toggle(call.id)}
+        onClick={() => toggle(call.id)}
         className="flex min-h-12 w-full scroll-mt-5 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-3 py-2 text-left hover:bg-muted"
       >
         <ChevronRight className={cn('size-4 text-secondary', open && 'rotate-90')} />
@@ -82,7 +95,7 @@ function CallRow({
       )}
     </li>
   )
-}
+})
 
 export function Transcript({
   trace,
@@ -133,7 +146,8 @@ export function Transcript({
             <CallRow
               key={call.id}
               call={call}
-              controls={controls}
+              open={controls.opened.has(call.id)}
+              toggle={controls.toggle}
               position={index + 1}
               locate={locate}
             />

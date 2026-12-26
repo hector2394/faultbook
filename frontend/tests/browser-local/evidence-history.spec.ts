@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test'
-import { itemLinks, linkTo, openReview, test, uploadEvidence } from './evidence-fixtures'
+import { holdNext, itemLinks, linkTo, openReview, test, uploadEvidence } from './evidence-fixtures'
 
 const conflicts = {
   run: 'sensor-run',
@@ -33,6 +33,95 @@ async function expectVersion(page: Page, link: string, filename: string, answer:
   await expect(page.getByRole('main')).toContainText(answer)
   expect(new URL(page.url()).hash).toBe(link)
 }
+
+test('retrying interrupted evidence reads keeps the same execution and version without saving', async ({
+  workspace: { page },
+}) => {
+  await uploadEvidence(page, 'meter.jsonl', { ...conflicts, result: firstAnswer })
+  await itemLinks(page, 1)
+  const methods: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/api/items/')) methods.push(request.method())
+  })
+  for (const suffix of ['', '/history', '/history/*', '/review']) {
+    await page.route('**/api/items/*' + suffix, (route) => route.abort(), { times: 1 })
+  }
+  await page.route(
+    '**/api/items/*/history',
+    (route) => route.fulfill({ status: 503, json: { detail: 'project_busy' } }),
+    { times: 1 },
+  )
+  async function retry(message: string) {
+    const url = page.url()
+    await expect(page.getByRole('alert')).toHaveText(message)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    const button = page.getByRole('button', { name: 'Try again' })
+    await expect(button).toBeVisible()
+    await button.press('Enter')
+    await expect(page).toHaveURL(url)
+  }
+  await page.getByRole('list', { name: 'Executions' }).getByRole('link').click()
+  await retry('Could not load this execution.')
+  await retry('Another save is still running. Wait a moment, then try again.')
+  await expect(page.getByRole('alert')).toHaveText('Could not load evidence history.')
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.getByRole('link', { name: 'Open version 1' }).click()
+  await retry('Could not load this evidence version.')
+  await expect(page.getByRole('region', { name: 'Observed evidence' })).toContainText(firstAnswer)
+  await page.getByRole('link', { name: 'Back to execution' }).click()
+  await expect(page.getByRole('link', { name: 'Open version 1' })).toBeVisible()
+  await page.getByRole('link', { name: 'Review evidence' }).click()
+  await retry('Could not load evidence review.')
+  await expect(page.getByRole('heading', { name: 'Review evidence' })).toBeVisible()
+  expect(methods).toEqual(Array(11).fill('GET'))
+})
+
+test('keeps the busy evidence decision in view and ready for a keyboard retry', async ({
+  workspace: { page },
+}) => {
+  await uploadEvidence(page, 'first.jsonl', { ...conflicts, result: firstAnswer.repeat(50) })
+  await uploadEvidence(page, 'second.jsonl', { ...conflicts, result: secondAnswer.repeat(50) })
+  const [detail] = await itemLinks(page, 1)
+  await page.goto('/' + detail)
+  await openReview(page)
+  await page.setViewportSize({ width: 320, height: 420 })
+  const form = conflictForm(page)
+  const choice = alternative(form, firstAnswer).getByRole('radio')
+  await choice.check()
+  const reason = form.getByLabel('Reason', { exact: true })
+  await reason.fill(accepted)
+  const save = form.getByRole('button', { name: 'Save decision', exact: true })
+  const path = '**/api/items/*/review'
+  await page.route(
+    path,
+    (route) => route.fulfill({ status: 503, json: { detail: 'project_busy' } }),
+    { times: 2 },
+  )
+  await save.focus()
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = page.waitForResponse(path)
+    await page.keyboard.press('Enter')
+    expect((await response).status()).toBe(503)
+    await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 })
+    await expect(save).toBeFocused()
+    await expect(save).toBeInViewport({ ratio: 1 })
+    await expect(choice).toBeChecked()
+    await expect(reason).toHaveValue(accepted)
+  }
+  const release = await holdNext(page, path)
+  try {
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Saving decision…')).toBeInViewport({ ratio: 1 })
+    await expect(save).toBeDisabled()
+    await expect(reason).toBeDisabled()
+  } finally {
+    release()
+  }
+  await expect(page.getByText('Decision saved.')).toBeInViewport({ ratio: 1 })
+  await expect(decisions(page).getByText(accepted)).toHaveCount(1)
+  await expect(page.getByText('Decision saved.')).toBeFocused()
+})
 
 test('keeps exact evidence versions and refuses a decision from a stale review', async ({
   workspace,
@@ -105,7 +194,8 @@ test('keeps exact evidence versions and refuses a decision from a stale review',
     'This review is out of date. Reload the evidence before making a decision.',
   )
   await expect(staleForm).toHaveCount(0)
-  await stale.getByRole('button', { name: 'Reload evidence', exact: true }).click()
+  await expect(stale.getByRole('button', { name: 'Reload evidence', exact: true })).toBeFocused()
+  await stale.keyboard.press('Enter')
   await expect(stale.getByText(accepted, { exact: true })).toBeVisible()
   await expect(stale.getByText(refused, { exact: true })).toHaveCount(0)
   await page.getByRole('link', { name: 'Back to execution', exact: true }).click()

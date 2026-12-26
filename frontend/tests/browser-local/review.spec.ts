@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test'
+import { expect, type Route } from '@playwright/test'
 import { createMode, test, uploadEvidence } from './evidence-fixtures'
 
 test('review saves failure notes and keeps mode decisions separate after reload', async ({
@@ -27,10 +27,18 @@ test('review saves failure notes and keeps mode decisions separate after reload'
   await expect(page.getByText('Saved · Present')).toBeVisible()
   await page.reload()
   await expect(page.getByText('Saved · Present')).toBeVisible()
+  const history = page.locator('details').filter({ hasText: 'Review history (1)' })
+  await history.locator('summary').click()
+  await expect(history.getByText('Present', { exact: true })).toBeVisible()
+  await expect(history).not.toContainText('Missing units')
   await page.getByRole('button', { name: 'Outcome', exact: true }).click()
   await expect(page.getByText('Missing units').first()).toBeVisible()
   await page.keyboard.press('u')
   await expect(page.getByText('0 done · 0 deferred · 1 untouched')).toBeVisible()
+  await history.locator('summary').click()
+  await expect(history.getByText('Fail · Undone')).toBeVisible()
+  await expect(history).toContainText('Missing units')
+  await expect(history).not.toContainText('Present')
 })
 
 for (const failure of ['malformed', 'invalid fields', 'blocked read', 'full storage']) {
@@ -96,6 +104,15 @@ test('each queue restores its own trace and filter after a server restart', asyn
   const outcome = await heading.innerText()
   const details = page.locator('details[data-span]')
   await expect(details).toHaveCount(24)
+  const last = details.last().locator('summary')
+  await last.focus()
+  await page.keyboard.press('e')
+  await expect(page.locator('details[data-span][open]')).toHaveCount(24)
+  await expect(last).toBeFocused()
+  await expect(last).toBeInViewport()
+  await page.keyboard.press('e')
+  await expect(page.locator('details[data-span][open]')).toHaveCount(0)
+  await expect(last).toBeInViewport()
   await details.nth(11).locator('summary').click()
   await expect(details.nth(11)).toHaveAttribute('open', '')
   await createMode(page)
@@ -154,7 +171,7 @@ test('conflicting evidence blocks verdicts until the reviewer resolves it', asyn
 })
 
 test('freeze a local judge, finish blind review and revisit the original result', async ({
-  workspace: { page },
+  workspace: { page, openTab },
 }) => {
   await uploadEvidence(page, 'reading.jsonl', {
     input: 'Meter reading',
@@ -180,6 +197,7 @@ test('freeze a local judge, finish blind review and revisit the original result'
     return route.continue()
   })
   await judges.click()
+  await expect(page.getByRole('alert')).toContainText('Could not load judges')
   await page.getByRole('button', { name: 'Retry loading judges' }).click()
   await expect(page.getByText('Pass · 8 m')).toBeVisible()
   await page.getByLabel('Required text', { exact: true }).fill('MWh')
@@ -196,20 +214,43 @@ test('freeze a local judge, finish blind review and revisit the original result'
   await page.getByText('Freeze revision').click()
   await page.reload()
   await page.getByRole('button', { name: /Run on 1 development/ }).click()
+  await expect(page.getByRole('alert')).toContainText('Could not check the run')
   await page.getByRole('button', { name: 'Retry loading judges' }).click()
   await expect(page.getByText('Run 1 · Judge #1 · complete · 1/1')).toBeVisible()
   expect(starts).toBe(1)
-  await expect(page.getByText(/Hidden · 2 blind/)).toBeVisible()
+  await expect(page.getByText(/Hidden · 2 blind decisions left/)).toBeVisible()
   await expect(page.getByText(/Required text absent/)).toHaveCount(0)
+  const peer = await openTab()
+  await peer.getByRole('link', { name: 'Review', exact: true }).click()
+  await peer.getByRole('button', { name: 'Judges', exact: true }).click()
+  await expect(peer.getByText(/Hidden · 2 blind decisions left/)).toBeVisible()
   await page.getByRole('button', { name: 'Outcome', exact: true }).click()
   await page.getByRole('button', { name: /^Pass\b/ }).click()
   await expect(page.getByText('Saved · Pass')).toBeVisible()
+  const refresh = peer.getByText('Preview exact payload')
+  await refresh.click()
+  await expect(peer.getByText(/Hidden · 1 blind decision left/)).toBeVisible()
+  await expect(peer.getByText(/Required text absent/)).toHaveCount(0)
   await page.getByRole('button', { name: 'Failure modes' }).click()
   await page.getByRole('button', { name: /^Present\b/ }).click()
   await expect(page.getByText('Saved · Present')).toBeVisible()
   await judges.click()
-  await page.getByRole('button', { name: 'Reveal result' }).click()
+  const reveal = page.getByRole('button', { name: 'Reveal result' })
+  await expect(reveal).toBeEnabled()
+  await page.getByLabel('Reason for this revision').fill('Revisit this rule')
+  await expect(reveal).toBeDisabled()
+  const trace = page.getByRole('link', { name: 'Trace #1' })
+  const entries = await page.evaluate(() => history.length)
+  await trace.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByLabel('Reason for this revision')).toHaveValue('Revisit this rule')
+  expect(await page.evaluate(() => history.length)).toBe(entries)
+  await page.getByRole('button', { name: 'Discard', exact: true }).click()
+  await reveal.click()
   await expect(page.getByText(/Required text absent from answer/)).toBeVisible()
+  await refresh.click()
+  await expect(peer.getByText(/Required text absent from answer/)).toBeVisible()
+  await peer.close()
   await page.getByLabel('Required text', { exact: true }).fill('Wh')
   await expect(page.locator('del')).toContainText('MWh')
   await page.getByLabel('Reason for this revision').fill('Allow watt hours')
@@ -217,8 +258,9 @@ test('freeze a local judge, finish blind review and revisit the original result'
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Judge #2 · Draft' })).toBeVisible()
   await expect(page.getByText(/Required text absent from answer/)).toBeVisible()
-  await page.getByRole('link', { name: 'Trace #1' }).click()
+  await trace.click()
   await expect(page.getByText('Meter reading', { exact: true })).toBeVisible()
+  await expect(page.getByRole('main')).toBeFocused()
 })
 
 test('changing metres to meters keeps the first run intact after reload', async ({
@@ -262,10 +304,11 @@ test('changing metres to meters keeps the first run intact after reload', async 
   await page.getByRole('button', { name: 'Judges' }).click()
   let starts = 0
   await page.route('**/api/judges', async (route) => {
-    if (route.request().postDataJSON().kind === 'run' && ++starts === 1) {
+    if (route.request().postDataJSON().kind === 'run') {
+      starts++
       const accepted = await route.fetch({ maxRedirects: 0 })
       expect(accepted.ok()).toBe(true)
-      return route.abort()
+      return starts === 1 ? route.abort() : route.fulfill({ status: 502 })
     }
     return route.continue()
   })
@@ -276,17 +319,24 @@ test('changing metres to meters keeps the first run intact after reload', async 
     await page.getByText('Freeze revision').click()
     const run = page.getByRole('button', { name: 'Run on 3 development traces' })
     await run.click()
-    if (text === 'metres') {
-      await expect(page.getByRole('alert')).toContainText('Run status unknown')
-      await expect(run).toBeDisabled()
-      await page.getByRole('button', { name: 'Retry loading judges' }).click()
-      await expect(page.getByText('Run 1 · Judge #1 · complete · 3/3')).toBeVisible()
-      expect(starts).toBe(1)
-    }
+    const revision = text === 'metres' ? 1 : 2
+    await expect(page.getByRole('alert')).toContainText('Run status unknown')
+    await expect(run).toBeDisabled()
+    await page.getByRole('button', { name: 'Retry loading judges' }).click()
+    await expect(
+      page.getByText(`Run ${revision} · Judge #${revision} · complete · 3/3`),
+    ).toBeVisible()
+    expect(starts).toBe(revision)
     const reveal = page.getByRole('button', { name: 'Reveal result' })
+    const traces = page.getByRole('article').first().getByRole('link')
+    await expect(traces).toHaveCount(3)
+    expect((await traces.allTextContents()).sort()).toEqual(['Trace #1', 'Trace #2', 'Trace #3'])
     for (let remaining = 3; remaining > 0; remaining--) {
       await expect(reveal).toHaveCount(remaining)
       await reveal.first().click()
+      const result = page.locator('article p:focus')
+      await expect(result).toContainText(/Pass|Fail|Missing evidence/)
+      await expect(result).toBeInViewport()
     }
     await expect(reveal).toHaveCount(0)
   }
@@ -302,6 +352,12 @@ test('changing metres to meters keeps the first run intact after reload', async 
   await expect(second).toContainText('0 passed · 2 failed · 1 missing · 0 errors')
   await expect(second.getByText(/Required text absent from answer/)).toHaveCount(2)
   expect(await first.innerText()).toBe(original)
+  const trace = first.getByRole('link').last()
+  await trace.focus()
+  await expect(trace).toBeInViewport()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await expect(trace).toBeFocused()
+  await expect(trace).toBeInViewport()
 })
 
 test('a busy project asks for a retry when review opens', async ({ workspace: { page } }) => {
@@ -318,17 +374,44 @@ test('a busy project asks for a retry when review opens', async ({ workspace: { 
   await expect(page.getByText('Meter', { exact: true })).toBeVisible()
 })
 
-test('a long judge preview scrolls by keyboard', async ({ workspace: { page } }) => {
+test('a narrow judge preview comes before history and scrolls by keyboard', async ({
+  workspace: { page },
+}) => {
   const result = Array.from({ length: 200 }, (_, i) => `Reading ${i} in metres.`).join(' ')
   await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result })
   await page.getByRole('link', { name: 'Review', exact: true }).click()
   await createMode(page)
   await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await page.setViewportSize({ width: 360, height: 640 })
   await page.getByLabel('Required text', { exact: true }).fill('metres')
   await page.getByLabel('Approve selected JSONL fields').check()
-  await page.getByText('Preview exact payload').click()
+  const show = page.getByText('Preview exact payload')
+  await page.setViewportSize({ width: 320, height: 480 })
+  const pending = page.getByRole('status').filter({ hasText: 'Preparing preview' })
+  let previewRequest: Route | undefined
+  await page.route('**/api/judges', (route) => {
+    previewRequest = route
+  })
+  await show.click()
+  await expect(show).toBeDisabled()
+  await expect(pending).toBeInViewport({ ratio: 1 })
+  await expect.poll(() => !!previewRequest).toBe(true)
+  await previewRequest!.fulfill({ status: 503, json: { detail: 'project_busy' } })
+  await expect(page.getByRole('alert')).toContainText('Another save is still running')
+  await expect(pending).toHaveCount(0)
+  await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 })
+  await page.unroute('**/api/judges')
+  await show.evaluate((button) => button.scrollIntoView({ block: 'end' }))
+  await show.click()
   const preview = page.locator('pre').filter({ hasText: 'Reading 199 in metres.' })
   await expect(preview).toHaveAttribute('tabindex', '0')
+  await expect(page.getByRole('region', { name: 'Preview result' })).toBeFocused()
+  await expect(page.getByText('Rendered instructions · for review only')).toBeInViewport({
+    ratio: 1,
+  })
+  await page.setViewportSize({ width: 360, height: 640 })
+  const history = page.getByRole('heading', { name: 'Revision history' })
+  expect((await preview.boundingBox())!.y).toBeLessThan((await history.boundingBox())!.y)
   await preview.focus()
   await page.keyboard.press('End')
   await expect.poll(() => preview.evaluate((box) => box.scrollTop)).toBeGreaterThan(0)

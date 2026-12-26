@@ -1,24 +1,26 @@
 import hashlib
+import json
 import sqlite3
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from faultbook.api.trace import resolved_trace
-from faultbook.ingest.detail_budget import DetailUnavailable
+from faultbook.ingest.evidence import ITEM_CONFLICT
 from faultbook.ingest.jsonl.mapping import ADAPTER
-from faultbook.ingest.project import read_test_item
 from faultbook.judges.blind.models import LeftOut, LockedInputs
 from faultbook.judges.evidence import list_fields
+from faultbook.judges.observations import HAS_STEPS, consistent_items
 
 # The first imported run stands for its input, so no answer can influence the choice.
-_FIRST_RUNS = """
-    SELECT i.id, first.policy, i.revision,
-           first.used, NOT i.needs_confirmation AND NOT i.conflicting AND EXISTS (
+_FIRST_RUNS = f"""
+    SELECT i.id, first.policy, i.revision, {HAS_STEPS},
+           first.used,
+           CASE WHEN first.used OR first.policy IN (SELECT value FROM json_each(?))
+           THEN 0 ELSE NOT i.needs_confirmation AND NOT {ITEM_CONFLICT} AND EXISTS (
                SELECT 1 FROM facts f WHERE f.item_id=i.id AND (
                    f.field IN ('["input_id"]','["input"]')
                    OR f.field GLOB '*"parts","gen_ai.input.messages"]'
                )
-           )
+           ) END
     FROM (
         SELECT min(i.id) AS item, g.policy_id AS policy, max(g.exposed OR g.retired) AS used
         FROM items i JOIN input_groups g ON g.id=i.group_id
@@ -54,18 +56,23 @@ class Cohort:
         return LeftOut(seen=self.seen, held=self.held, unusable=len(self.unusable))
 
 
-def find_cohort(db: sqlite3.Connection, held: Collection[int]) -> Cohort:
+def find_cohort(
+    db: sqlite3.Connection, held: Collection[int], verified: set[bytes] | None = None
+) -> Cohort:
     """List unseen reserved inputs and count why the others are left out."""
     settled = {policy for (policy,) in db.execute(_SETTLED)}
     runs: list[LockedRun] = []
     unusable: list[int] = []
     waiting = seen = 0
-    for item, policy, revision, used, usable in db.execute(_FIRST_RUNS).fetchall():
+    first = db.execute(_FIRST_RUNS, (json.dumps(list(held)),)).fetchall()
+    candidates = ((item, spans) for item, _, _, spans, _, usable in first if usable)
+    consistent = consistent_items(db, candidates, "test", verified)
+    for item, policy, revision, _, used, _ in first:
         if policy in held:
             waiting += 1
         elif used:
             seen += 1
-        elif usable and _has_one_version(db, item):
+        elif item in consistent:
             runs.append(LockedRun(item, policy, revision))
         elif policy in settled:
             seen += 1
@@ -74,23 +81,18 @@ def find_cohort(db: sqlite3.Connection, held: Collection[int]) -> Cohort:
     return Cohort(tuple(runs), seen, waiting, tuple(unusable))
 
 
-def _has_one_version(db: sqlite3.Connection, key: int) -> bool:
-    try:
-        item = read_test_item(db, key)
-    except DetailUnavailable:
-        # Dropping long runs would bias the sample. The check records them as missing evidence.
-        return True
-    return item is not None and resolved_trace(item)[2] is False
-
-
 def is_current(db: sqlite3.Connection, test: int, position: int | None = None) -> bool:
     """Whether the inputs still have the same evidence and nobody saw them outside this test."""
+    # LIMIT -1 keeps SQLite from flattening the sort and probing the indexes in random order.
+    at_position = "" if position is None else "AND position=:position"
     changed = db.execute(
-        """SELECT 1 FROM blind_test_items t WHERE t.test=? AND t.position=coalesce(?,t.position)
-           AND NOT EXISTS (
+        f"""SELECT 1 FROM (
+               SELECT test,item,policy,revision FROM blind_test_items
+               WHERE test=:test {at_position} ORDER BY item LIMIT -1
+           ) t WHERE NOT EXISTS (
                SELECT 1 FROM reviewed_items i JOIN input_groups g ON g.id=i.group_id
                WHERE i.id=t.item AND g.policy_id=t.policy AND i.revision=t.revision
-               AND i.split='test' AND NOT i.needs_confirmation AND NOT i.conflicting
+               AND i.split='test' AND NOT i.needs_confirmation AND NOT {ITEM_CONFLICT}
                AND NOT EXISTS (
                    SELECT 1 FROM group_events e JOIN input_groups m ON m.id=e.group_id
                    WHERE m.policy_id=t.policy AND e.kind IN ('exposure','retirement')
@@ -98,7 +100,7 @@ def is_current(db: sqlite3.Connection, test: int, position: int | None = None) -
                    AND e.detail NOT IN ('development exposure','blind test ' || t.test)
                )
            ) LIMIT 1""",
-        (test, position),
+        {"test": test, "position": position},
     ).fetchone()
     return changed is None
 

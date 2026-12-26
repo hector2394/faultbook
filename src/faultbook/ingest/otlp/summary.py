@@ -108,8 +108,8 @@ def recorded_tools(spans: list[SpanEvidence], *, ordered: bool) -> list[SpanEvid
             return None
         if any(RESULT not in span.fields or "missing" in span.tool_flags for span in tools):
             return None
-        if not _covers_requests(tools, requests):
-            return None
+    if not _covers_requests(tools, requests):
+        return None
     return tools
 
 
@@ -215,7 +215,33 @@ def _span_kind(spans: list[Fragment]) -> Operation:
     return next(iter(kinds)) if len(kinds) == 1 else "span"
 
 
+def _single_span(row: Fragment) -> SpanEvidence:
+    # Without a second observation there are no variants to encode and compare.
+    kind = operation(row)
+    fields = {k: row.attributes[k] for k in sorted(row.attributes) if observed(row.attributes, k)}
+    return SpanEvidence(
+        span_id=row.span_id,
+        operation=kind,
+        fields=fields,
+        conflicts={},
+        from_logs=frozenset(),
+        preferred_messages={
+            k: fields[k] for k in (INPUT, OUTPUT) if k in fields and complete_messages(fields[k])
+        }
+        if kind == "model"
+        else {},
+        tool_flags=tool_result(row)[1] if kind == "tool" else frozenset(),
+        start_ns=row.start_ns,
+        end_ns=row.end_ns,
+        status=row.status,
+        name=row.name,
+        parent_id=row.parent_id,
+    )
+
+
 def _combine(spans: list[Fragment], logs: list[Fragment]) -> SpanEvidence:
+    if len(spans) == 1 and not logs:
+        return _single_span(spans[0])
     kind = _span_kind(spans)
     on_span = _variants(spans)
     linked = _variants(logs, _LOG_FIELDS.get(kind, ()))
@@ -288,12 +314,18 @@ def _cost(
 
 def summarize_trace(fragments: Iterable[Fragment]) -> TraceSummary:
     """Fold one source and trace after staging. Never join on span ID alone."""
+    return summarize_measured(
+        (row, len(canonical([row.raw, row.envelope, row.resource, row.scope]))) for row in fragments
+    )
+
+
+def summarize_measured(fragments: Iterable[tuple[Fragment, int]]) -> TraceSummary:
     spans: dict[str | int, list[Fragment]] = defaultdict(list)
     logs: dict[str | int, list[Fragment]] = defaultdict(list)
     scope: tuple[str, str | None] | None = None
     size = 0
-    for index, row in enumerate(fragments):
-        size += len(canonical([row.raw, row.envelope, row.resource, row.scope]))
+    for index, (row, length) in enumerate(fragments):
+        size += length
         if index >= MAX_TRACE_FRAGMENTS or size > MAX_TRACE_BYTES:
             raise ValueError("OTLP trace exceeds summary limit")
         if scope is None:

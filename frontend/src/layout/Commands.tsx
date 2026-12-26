@@ -23,7 +23,7 @@ export function Shortcuts() {
         <div key={key} className="flex items-center justify-between gap-4 py-2">
           <dt>{label}</dt>
           <dd>
-            <kbd>{key}</kbd>
+            <kbd className="whitespace-nowrap">{key}</kbd>
           </dd>
         </div>
       ))}

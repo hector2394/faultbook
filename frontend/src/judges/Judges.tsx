@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { accessProblem, LocalApiError, type LocalApi } from '@/local/api'
+import { focusPanel, keepFocusVisible } from '@/components/utils'
+import type { LocalApi } from '@/local/api'
 import { LongText } from '@/local/evidence/LongText'
+import { itemHref } from '@/local/itemRoutes'
 import { control } from '@/review/local/fields'
 import { modes, type State, type Mode } from '@/review/local/session'
 import { ModeHeader } from './ModeHeader'
 import { Configuration, initial, type Settings } from './Settings'
+import { judgeProblem, outcomeUnknown, useStatusCheck } from './useStatusCheck'
 import { History, Changes } from './History'
 import { CostApproval } from './paid/CostApproval'
 
@@ -16,7 +19,7 @@ type Props = {
   active: number
   select: (id: number) => void
   busy: boolean
-  setBusy: (busy: boolean) => void
+  setPending: (label: string) => void
   dirty: boolean
   setDirty: (dirty: boolean) => void
 }
@@ -24,11 +27,38 @@ type Command = Parameters<LocalApi['updateJudge']>[0]
 type Data = Awaited<ReturnType<LocalApi['updateJudge']>>
 type WithoutMode<T> = T extends Command ? Omit<T, 'mode' | 'rubric'> : never
 
+// The batch identifies the eligible traces and their order.
+function reuseChoices(next: Data) {
+  return (previous?: Data) =>
+    previous?.batch === next.batch ? { ...next, eligible: previous.eligible } : next
+}
+
+const progress = {
+  inspect: 'Opening judges…',
+  preview: 'Preparing preview…',
+  save: 'Saving draft…',
+  freeze: 'Freezing revision…',
+  quote: 'Checking cost…',
+  run: 'Starting run…',
+  reveal: 'Revealing result…',
+}
+
 export function Judges(props: Props) {
   const options = modes(props.state)
   const mode = options.find((m) => m.id === props.active) ?? options[0]!
   return (
-    <main className="page w-full space-y-6 overflow-y-auto [overflow-wrap:anywhere]">
+    <main
+      ref={keepFocusVisible}
+      onClick={(event) => {
+        if (
+          (props.busy || props.dirty) &&
+          event.target instanceof Element &&
+          event.target.closest('a')
+        )
+          event.preventDefault()
+      }}
+      className="page w-full space-y-6 overflow-y-auto [overflow-wrap:anywhere]"
+    >
       <ModeHeader
         title="Judges"
         about="Development only · Packaged checks run on this computer · Model judges send evidence to OpenAI and cost money"
@@ -42,21 +72,13 @@ export function Judges(props: Props) {
   )
 }
 
-function problem(error: unknown) {
-  return (
-    accessProblem(error) ??
-    (error instanceof LocalApiError ? error.problem : undefined) ??
-    'Check the parameters, evidence fields and placeholders. Reload if the project changed.'
-  )
-}
-
 function Editor({
   api,
   project,
   state,
   mode,
   busy,
-  setBusy,
+  setPending,
   dirty,
   setDirty,
 }: Props & { mode: Mode }) {
@@ -68,6 +90,7 @@ function Editor({
   const [error, setError] = useState('')
   const [selected, setSelected] = useState('')
   const [preview, setPreview] = useState('')
+  const [revealed, setRevealed] = useState<{ run: number; execution: string }>()
   const latest = data?.candidates.at(-1)
   const settings = draft ?? latest?.snapshot.settings ?? initial
   const sources = data?.sources.filter((s) => settings.fields.includes(s.field)) ?? []
@@ -75,76 +98,104 @@ function Editor({
   const authorized =
     !sources.length ||
     JSON.stringify(approved ?? latest?.snapshot.approvals) === JSON.stringify(approvals)
-  const items = state.items.filter((t) => data?.eligible.includes(t.id))
+  const { items, choices } = useMemo(() => {
+    const eligible = new Set(data?.eligible)
+    const items = state.items.filter((trace) => eligible.has(trace.id))
+    // Matching fragment IDs spare the accessibility tree a page search per result link.
+    const choices = state.items.map((trace, index) =>
+      eligible.has(trace.id) ? (
+        <option key={trace.id} id={itemHref(project, trace.id).slice(1)} value={trace.id}>
+          {`Trace #${index + 1} · Evidence v${trace.revision}`}
+        </option>
+      ) : null,
+    )
+    return { items, choices }
+  }, [project, data?.eligible, state.items])
   const item = items.find((t) => t.id === selected) ?? items[0]
-  const running = data?.runs.some((run) => run.status === 'running')
+  const running = data?.runs.find((run) => run.status === 'running')
   const paid = latest?.snapshot.settings.rule.check === 'model'
+  const schedule = useStatusCheck()
   useEffect(() => {
-    let live = true
-    let timer: number
-    async function read() {
+    if (error || (data && !running && !runUnknown)) return
+    async function read(signal: AbortSignal) {
       try {
-        const next = await api.updateJudge({
-          kind: 'inspect',
-          mode: mode.id,
-          rubric: mode.revision,
-        })
-        if (!live) return
-        setData(next)
+        const next = await api.updateJudge(
+          { kind: 'inspect', mode: mode.id, rubric: mode.revision },
+          signal,
+        )
+        if (signal.aborted) return
+        setData(reuseChoices(next))
         setRunUnknown(false)
       } catch (error) {
-        if (live) setError(problem(error))
+        if (signal.aborted) return
+        setError(
+          judgeProblem(
+            error,
+            running || runUnknown
+              ? 'Could not check the run. You can retry without starting it again.'
+              : 'Could not load judges. Check that the local server is running.',
+          ),
+        )
       }
     }
-    if (!error && (!data || running || runUnknown))
-      timer = window.setTimeout(read, running ? 500 : 0)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [api, mode.id, mode.revision, data, running, runUnknown, error])
-  function discard() {
+    return schedule(read, running, !paid && running?.candidate === latest?.id)
+  }, [api, mode.id, mode.revision, data, running, runUnknown, error, schedule, paid, latest?.id])
+  const discard = useCallback(() => {
     setDraft(undefined)
     setApproved(undefined)
     setReason('')
     setDirty(false)
     setError('')
     setPreview('')
-  }
-  async function submit(action: WithoutMode<Command>) {
-    setBusy(true)
-    setError('')
-    setPreview('')
-    try {
-      const next = await api.updateJudge({ ...action, mode: mode.id, rubric: mode.revision })
-      if (action.kind === 'preview') {
-        if (next.candidates.at(-1)?.id !== latest?.id) {
-          setError('Another tab changed this judge. Reload the page.')
-          return
+  }, [setDirty])
+  const submit = useCallback(
+    async (action: WithoutMode<Command>) => {
+      setPending(progress[action.kind])
+      setError('')
+      setPreview('')
+      if (action.kind === 'quote') setData((now) => now && { ...now, quote: null })
+      try {
+        const next = await api.updateJudge({ ...action, mode: mode.id, rubric: mode.revision })
+        if (action.kind === 'preview') {
+          if (next.candidates.at(-1)?.id !== latest?.id) {
+            setError('Another tab changed this judge. Reload the page.')
+            return
+          }
+          setPreview(
+            next.missing ??
+              JSON.stringify(next.request ? JSON.parse(next.request) : next.preview, null, 2),
+          )
         }
-        setPreview(
-          next.missing ??
-            JSON.stringify(next.request ? JSON.parse(next.request) : next.preview, null, 2),
-        )
+        if (action.kind === 'save') discard()
+        if (action.kind === 'reveal') setRevealed(action)
+        setData(reuseChoices(next))
+      } catch (error) {
+        // The price may be the reason for the refusal, so it has to be asked for again.
+        if (action.kind === 'run') setData((now) => now && { ...now, quote: null })
+        if (action.kind === 'run' && outcomeUnknown(error)) {
+          setRunUnknown(true)
+          setError('Run status unknown. Refresh to see whether the run started.')
+        } else {
+          setError(
+            judgeProblem(
+              error,
+              'Check the parameters, evidence fields and placeholders. Reload if the project changed.',
+            ),
+          )
+        }
+      } finally {
+        setPending('')
       }
-      if (action.kind === 'save') discard()
-      setData(next)
-    } catch (error) {
-      // The price may be the reason for the refusal, so it has to be asked for again.
-      if (action.kind === 'run' || action.kind === 'quote')
-        setData((now) => now && { ...now, quote: null })
-      if (action.kind === 'run' && !(error instanceof LocalApiError)) {
-        setRunUnknown(true)
-        setError('Run status unknown. Refresh to see whether the run started.')
-      } else {
-        setError(problem(error))
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
+    },
+    [api, discard, latest?.id, mode.id, mode.revision, setPending],
+  )
+  const reveal = useCallback(
+    (run: number, execution: string) =>
+      submit({ kind: 'reveal', run, execution, review_version: state.version }),
+    [submit, state.version],
+  )
   const warning = error && (
-    <div role="alert" className="text-danger">
+    <div ref={focusPanel} tabIndex={-1} role="alert" className="scroll-mt-2 text-danger">
       <p>{error}</p>
       {(!data || running || runUnknown) && (
         <Button onClick={() => setError('')}>Retry loading judges</Button>
@@ -161,7 +212,7 @@ function Editor({
     return <p role="alert">Development evidence changed. Reload to review the latest traces.</p>
   const locked = busy || !!running || runUnknown
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
       <section className="min-w-0 space-y-4">
         <div className="rounded-lg border p-5 space-y-4">
           <h2>
@@ -267,6 +318,7 @@ function Editor({
             api={api}
             quote={data.quote}
             busy={busy}
+            setPending={setPending}
             approve={() =>
               submit({
                 kind: 'run',
@@ -278,17 +330,8 @@ function Editor({
             cancel={() => setData({ ...data, quote: null })}
           />
         )}
-        <History
-          data={data}
-          project={project}
-          state={state}
-          disabled={locked || dirty}
-          reveal={(run, execution) =>
-            submit({ kind: 'reveal', run, execution, review_version: state.version })
-          }
-        />
       </section>
-      <aside className="min-w-0 space-y-5">
+      <aside className="min-w-0 space-y-5 lg:row-span-2">
         <section className="space-y-3 rounded-lg border bg-muted p-5 whitespace-pre-wrap">
           <h2>
             {mode.name} · Rubric v{mode.revision}
@@ -319,11 +362,7 @@ function Editor({
                   setPreview('')
                 }}
               >
-                {items.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    Trace #{state.items.indexOf(t) + 1} · Evidence v{t.revision}
-                  </option>
-                ))}
+                {choices}
               </select>
               <Button
                 variant="outline"
@@ -342,21 +381,36 @@ function Editor({
                   ? 'Preview exact request'
                   : 'Preview exact payload'}
               </Button>
-              {preview && data.instructions && (
-                <div className="whitespace-pre-wrap">
-                  <h3>Rendered instructions · for review only</h3>
-                  <p>{data.instructions}</p>
-                </div>
-              )}
               {preview && (
-                <div className="rounded-md bg-muted p-3 text-xs">
-                  <LongText text={preview} />
-                </div>
+                <section
+                  ref={focusPanel}
+                  tabIndex={-1}
+                  aria-label="Preview result"
+                  className="scroll-mt-2 space-y-3"
+                >
+                  {data.instructions && (
+                    <div className="whitespace-pre-wrap">
+                      <h3>Rendered instructions · for review only</h3>
+                      <p>{data.instructions}</p>
+                    </div>
+                  )}
+                  <div className="rounded-md bg-muted p-3 text-xs">
+                    <LongText text={preview} />
+                  </div>
+                </section>
               )}
             </>
           )}
         </section>
       </aside>
+      <History
+        data={data}
+        project={project}
+        state={state}
+        disabled={locked || dirty}
+        reveal={reveal}
+        revealed={revealed}
+      />
     </div>
   )
 }

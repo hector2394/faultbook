@@ -22,12 +22,13 @@ class Absent(Enum):
 
 
 ABSENT = Absent.VALUE
+_ENCODER = json.JSONEncoder(sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def canonical(value: Json) -> str:
     """Compare decoded JSON without losing type, string content or array order."""
     _validate_json(value)
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return _ENCODER.encode(value)
 
 
 def _validate_json(value: Json) -> None:

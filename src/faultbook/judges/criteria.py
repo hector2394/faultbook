@@ -15,7 +15,9 @@ def current_snapshot(mode: Mode, settings: Settings, sources: list[SourceField])
             failed=mode.failed,
         ),
         settings=settings,
-        check_version=2 if settings.rule.check == "tool_errors" else 1,
+        check_version=2
+        if "tool_results" in settings.fields or settings.rule.check == "tool_errors"
+        else 1,
         output="Pass or Fail with a short reason",
     )
 

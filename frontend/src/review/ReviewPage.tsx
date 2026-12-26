@@ -7,6 +7,7 @@ import type { Example, Report, Sample } from '@/model'
 import { TraceNavigation } from '@/trace/TraceNavigation'
 import { Transcript, useCalls } from '@/trace/Transcript'
 import { LabelPanel } from './LabelPanel'
+import { PanelJump } from './PanelJump'
 import type { PracticeControls } from './usePractice'
 
 function QueueLinks({ route, sample }: { route: ReviewRoute; sample: Sample }) {
@@ -109,8 +110,9 @@ export function ReviewPage({
         <QueueLinks route={route} sample={sample} />
         <TraceNavigation id={trace.id} position={position} total={queue.length} onMove={move} />
       </div>
-      <p className="border-b bg-muted px-5 py-2 text-xs lg:hidden">
+      <p className="flex flex-wrap items-center justify-between gap-x-3 border-b bg-muted px-5 py-1 text-xs lg:hidden">
         Use a desktop for side-by-side review.
+        <PanelJump to="review-panel">Jump to review</PanelJump>
       </p>
       <div className="review-grid">
         <div
@@ -122,6 +124,8 @@ export function ReviewPage({
           <Transcript trace={trace} controls={calls} />
         </div>
         <section
+          id="review-panel"
+          tabIndex={-1}
           className="min-w-0 space-y-5 overflow-y-auto border-t bg-panel p-5 lg:border-l lg:border-t-0 lg:p-6"
           aria-label="Review panel"
         >
