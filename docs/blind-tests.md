@@ -7,7 +7,9 @@ A blind test shows how often a frozen judge is wrong. You label inputs that nobo
 - Freeze a judge in **Judges**, and freeze it again if your development runs have changed. See [Run local checks](judges.md).
 - Import the inputs as **Reserved test**. Each needs an input ID, or its full input, so that reruns of the same question stay together. faultbook tests one run per input, the first one you imported.
 - Set inputs aside for each failure mode. An input can be used in one blind test only.
-- Decide how many inputs you need. Even a judge with no errors needs 17 real failures to meet a 20% miss limit, and 36 to meet a 10% limit. False alarms need the same number of passes.
+- Enter your miss and false alarm limits to see the smallest sample that could meet both, even with zero errors. The calculation uses the [same two-sided exact interval](statistics.md) as the report. It reads no reserved labels.
+
+At 5% for both limits, the judge needs at least 72 failures and 72 passes. A batch of 100 cannot meet both limits. With 144 inputs you could still have too few failures. A 0% limit cannot be established with a finite sample. You can proceed for descriptive results, but this consumes the inputs. Plan the draw before looking at any labels.
 
 ## Run the test
 
@@ -21,6 +23,14 @@ Check which fields each judge will read. If both use a paid model, the app shows
 4. Label each input **Present**, **Absent** or **Defer**, then choose **Save final label**. You cannot change a label, skip an input or go back. You can stop and continue later.
 
 After the last label, each judge gets a separate report. If one judge could not check an input, that affects only its own results. Check the number of valid examples before comparing rates. Each report shows totals only and never says which inputs the judge got wrong. Those inputs are then used up, because a judge tuned on them would no longer be tested on anything new.
+
+## Shared cases
+
+With two judges, **Shared cases** shows how many inputs both scored, only one scored or neither scored. The second row breaks out the inputs you deferred. A check error or missing evidence never counts as a pass.
+
+For misses, **Both** counts failures both judges passed. **Neither** counts failures both caught. For false alarms, the same columns count passes both flagged or both cleared. Each error row uses only inputs that have both verdicts and a definite human label. A dash means the class is absent. If the judges never scored the same inputs, there is no shared comparison.
+
+In the [scripted study](case-study.md), the judges scored 24 and 18 inputs. Both missed six of the twelve unsupported answers they scored together, but only three misses were the same. The six cases one judge skipped still matter. Use the full reports to check your limits.
 
 ## Read the report
 

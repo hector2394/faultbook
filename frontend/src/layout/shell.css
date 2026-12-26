@@ -75,3 +75,22 @@
     }
   }
 }
+
+@layer components {
+  .workspace-links :where(a) {
+    padding: 7px 10px;
+    border-radius: 7px;
+    color: var(--body);
+    white-space: nowrap;
+  }
+
+  .workspace-links :where(a:hover) {
+    background: var(--hover);
+  }
+
+  .workspace-links :where(a[aria-current]) {
+    background: var(--accent);
+    color: var(--link);
+    font-weight: 580;
+  }
+}

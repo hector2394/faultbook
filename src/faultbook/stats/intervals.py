@@ -93,3 +93,23 @@ def _lower(k: int, n: int) -> float:
         else:
             high = p
     return p
+
+
+def minimum_class_size(limit: float) -> int | Literal["infinite", "too_large"]:
+    """Find the first zero-error sample that meets the same unrounded bound as a report."""
+    if limit == 0:
+        return "infinite"
+    # Restrict the count to integers that the browser can display exactly.
+    largest = 2**53 - 1
+    low, high = 0, 1
+    while assess(Proportion(0, high), limit).decision != "meets":
+        if high == largest:
+            return "too_large"
+        low, high = high, min(high * 2, largest)
+    while high - low > 1:
+        middle = (low + high) // 2
+        if assess(Proportion(0, middle), limit).decision == "meets":
+            high = middle
+        else:
+            low = middle
+    return high

@@ -6,6 +6,7 @@ import type { IngestAdapter } from './ingest/display'
 import { useItems } from './items/useItems'
 import { Commands, Shortcuts } from './layout/Commands'
 import { DemoBanner } from './layout/DemoBanner'
+import { countActivity } from './layout/activity'
 import { canUseShortcut } from './layout/keys'
 import { getRoute, href } from './layout/navigation'
 import { WorkspacePage } from './layout/WorkspacePage'
@@ -36,6 +37,12 @@ export function App({ sample, ingest }: { sample: Sample; ingest: IngestAdapter 
   const { page } = route
   const report = 'report' in route ? route.report : undefined
   const practice = usePractice(sample.practice)
+  const practicing = route.page === 'review' && route.practice
+  const wasPracticing = useRef(false)
+  useEffect(() => {
+    if (practicing && !wasPracticing.current) countActivity('demo', 'practice')
+    wasPracticing.current = practicing
+  }, [practicing])
 
   function open(name: Overlay) {
     if (!overlay && document.activeElement instanceof HTMLElement)
@@ -150,7 +157,7 @@ export function App({ sample, ingest }: { sample: Sample; ingest: IngestAdapter 
             <ThemeMenu />
           </div>
         </header>
-        <DemoBanner />
+        <DemoBanner practicing={practicing} />
         <main id="content" className="outline-none" ref={main} tabIndex={-1}>
           <WorkspacePage
             route={route}

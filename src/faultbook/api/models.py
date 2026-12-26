@@ -54,6 +54,9 @@ class MappingChoices(BaseModel):
     input_id: str | None = None
     execution_id: str | None = None
     evidence: str | None = None
+    external_verdict: str | None = None
+    external_error: str | None = None
+    external_version: str | None = None
     metadata: list[str] = Field(default_factory=list)
 
 

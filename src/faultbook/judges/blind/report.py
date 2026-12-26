@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 from faultbook.judges.checks import Strict
 from faultbook.review.models import Text
-from faultbook.stats.intervals import Assessment, Proportion, exact
+from faultbook.stats.intervals import Assessment, Proportion, exact, minimum_class_size
 from faultbook.stats.scoring import Calibration, Counts, HumanEstimate, Observation, Sample
 
 
@@ -91,4 +91,76 @@ def summarize(plan: BlindPlan, rows: tuple[Observation, ...]) -> BlindReport:
                 false_alarms=Proportion(0, passes),
             ),
         ],
+    )
+
+
+class Overlap(BaseModel):
+    both: int
+    first_only: int
+    second_only: int
+    neither: int
+    total: int
+
+
+class SharedReport(BaseModel):
+    coverage: Overlap
+    deferred: Overlap
+    misses: Overlap
+    false_alarms: Overlap
+
+
+def _overlap(pairs: list[tuple[bool, bool]]) -> Overlap:
+    return Overlap(
+        both=pairs.count((True, True)),
+        first_only=pairs.count((True, False)),
+        second_only=pairs.count((False, True)),
+        neither=pairs.count((False, False)),
+        total=len(pairs),
+    )
+
+
+def shared_report(first: tuple[Observation, ...], second: tuple[Observation, ...]) -> SharedReport:
+    coverage: list[tuple[bool, bool]] = []
+    deferred: list[tuple[bool, bool]] = []
+    misses: list[tuple[bool, bool]] = []
+    alarms: list[tuple[bool, bool]] = []
+    for a, b in zip(first, second, strict=True):
+        if a.input_id != b.input_id or a.human != b.human or not a.human:
+            raise ValueError("Both judges need the same inputs and final labels.")
+        scored = (a.judge in ("pass", "fail"), b.judge in ("pass", "fail"))
+        coverage.append(scored)
+        if a.human == "defer":
+            deferred.append(scored)
+        elif all(scored):
+            errors = misses if a.human == "fail" else alarms
+            errors.append((a.judge != a.human, b.judge != a.human))
+    return SharedReport(
+        coverage=_overlap(coverage),
+        deferred=_overlap(deferred),
+        misses=_overlap(misses),
+        false_alarms=_overlap(alarms),
+    )
+
+
+class PlanningLimits(Strict):
+    miss_limit: float = Field(ge=0, le=1)
+    false_alarm_limit: float = Field(ge=0, le=1)
+    available: int = Field(ge=0, le=2**53 - 1)
+
+
+class SamplePlan(BaseModel):
+    failures: int | Literal["infinite", "too_large"]
+    passes: int | Literal["infinite", "too_large"]
+    fits: bool
+
+
+def plan_sample(limits: PlanningLimits) -> SamplePlan:
+    failures = minimum_class_size(limits.miss_limit)
+    passes = minimum_class_size(limits.false_alarm_limit)
+    return SamplePlan(
+        failures=failures,
+        passes=passes,
+        fits=isinstance(failures, int)
+        and isinstance(passes, int)
+        and failures + passes <= limits.available,
     )

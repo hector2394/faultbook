@@ -1,0 +1,4 @@
+{"id":"try-a","vars":{"case_id":"units","question":"Give the unit for electrical energy."},"response":{"output":"kWh"},"gradingResult":{"pass":true},"grader":"units-v1"}
+{"id":"try-b","vars":{"case_id":"units","question":"Give the unit for electrical energy."},"response":{"output":"Energy"},"gradingResult":{"pass":false},"grader":"units-v1"}
+{"id":"try-c","vars":{"case_id":"cost","question":"Give the cost in euros."},"response":{"output":"8 euros"},"gradingResult":null,"success":false,"grader":"units-v1"}
+{"id":"try-d","vars":{"case_id":"power","question":"Give the unit for power."},"response":{"output":"kW"},"gradingResult":null,"grader_error":"Grader timed out","grader":"units-v1"}

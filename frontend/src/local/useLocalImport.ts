@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { countActivity } from '@/layout/activity'
 import {
   LocalApiError,
   accessProblem,
@@ -212,6 +213,7 @@ export function useLocalImport(api: LocalApi, project: string) {
     await run('Saving the import…', async (isCurrent) => {
       try {
         const receipt = await api.confirmImport(id)
+        if (receipt.status === 'complete') countActivity('local', 'imports')
         if (!isCurrent()) return
         setJob(receipt)
       } catch (failure) {

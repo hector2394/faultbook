@@ -12,6 +12,15 @@ export type SavedMapping = Schemas['SavedMapping']
 export type Summary = Schemas['Summary']
 export type ItemSearch = Schemas['ItemSearch']
 export type ItemPage = Schemas['ItemPage']
+export type RegressionCommand =
+  paths['/api/regressions']['post']['requestBody']['content']['application/json']
+export type RegressionState = Schemas['RegressionState']
+export type VerdictRequest =
+  paths['/api/external-verdicts']['post']['requestBody']['content']['application/json']
+export type Verdicts = Schemas['ExternalVerdicts']
+export type SavedBatch = Schemas['SavedBatch']
+export type Compare = Schemas['Compare']
+export type Pair = Schemas['Pair']
 export type Execution = Schemas['DevelopmentItem']
 export type EvidenceHistory = Schemas['EvidenceHistory']
 export type HistoricalEvidence = Schemas['HistoricalEvidence']
@@ -157,6 +166,19 @@ export function createLocalApi(project: string, token: string) {
     return requestApi(path, { ...init, headers })
   }
 
+  async function postJson<T>(path: string, payload: unknown): Promise<T> {
+    const response = await request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    return response.json()
+  }
+
+  async function listBatches(): Promise<SavedBatch[]> {
+    return (await request('/batches')).json()
+  }
+
   async function searchItems(query: ItemSearch): Promise<ItemPage> {
     const response = await request('/items/search', {
       method: 'POST',
@@ -286,7 +308,15 @@ export function createLocalApi(project: string, token: string) {
   }
 
   return {
+    regressions: (action: RegressionCommand) => postJson<RegressionState>('/regressions', action),
+    externalVerdicts: (action: VerdictRequest) => postJson<Verdicts>('/external-verdicts', action),
+    listBatches,
+    compare: (spec: Compare) => postJson<Schemas['Comparison']>('/compare', spec),
+    inspect: (spec: Schemas['InspectPair']) =>
+      postJson<Schemas['Difference']>('/compare/evidence', spec),
     updateBudget,
+    planBlindTest: (limits: Schemas['PlanningLimits']) =>
+      postJson<Schemas['SamplePlan']>('/blind-tests/plan', limits),
     updateBlindTest,
     updateJudge,
     updateReview,

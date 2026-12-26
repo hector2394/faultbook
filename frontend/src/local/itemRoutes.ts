@@ -21,6 +21,9 @@ function routePart(encoded: string) {
 function readRoute(hash: string, project: string) {
   if (!hash || hash === '#/items') return { kind: 'items' } as const
   if (hash === '#/import') return { kind: 'import' } as const
+  if (hash === '#/compare') return { kind: 'compare' } as const
+  if (hash === '#/regressions') return { kind: 'regressions' } as const
+  if (hash === '#/verdicts') return { kind: 'verdicts' } as const
   const match = itemRoute.exec(hash)
   if (!match?.[1] || !match[2]) return unavailable
   try {

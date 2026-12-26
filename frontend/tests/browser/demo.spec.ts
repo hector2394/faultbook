@@ -49,3 +49,31 @@ test('the example stays on the first phone screen below the banner', async ({ pa
   await page.getByText('Install or read the code').click()
   await checkLayout(page)
 })
+
+test('start the exercise from the banner and choose whether to give public feedback', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const about = page.getByRole('complementary', { name: 'About this demo' })
+  await about.getByRole('link', { name: 'Try two runs yourself' }).click()
+  await expect(page).toHaveURL(/#\/review\/evidence\/try-001$/)
+  await expect(page.getByRole('heading', { name: 'try-001' })).toBeVisible()
+  const feedback = page.getByRole('main').getByRole('link', { name: 'Give feedback on GitHub' })
+  await expect(feedback).toHaveCount(0)
+  await page.keyboard.press('p')
+  await expect(page.getByText(/1 of 4 reviewed/)).toBeVisible()
+  await page.keyboard.press('j')
+  await expect(page.getByRole('heading', { name: 'try-002' })).toBeVisible()
+  await page.keyboard.press('p')
+  await expect(page.getByText(/2 of 4 reviewed/)).toBeVisible()
+  await expect(feedback).toHaveCount(0)
+  await page.getByText('Reveal judge').click()
+  await expect(feedback).toHaveAttribute(
+    'href',
+    'https://github.com/hector2394/faultbook/issues/new?template=review.yml',
+  )
+  await expect(feedback).toHaveAttribute('rel', /noreferrer/)
+  await expect(page.getByText('Use fictional examples only.', { exact: false })).toBeVisible()
+  await page.setViewportSize({ width: 375, height: 667 })
+  await checkLayout(page)
+})

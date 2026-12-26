@@ -12,4 +12,18 @@ Open **Review** in the local workspace. The queue shuffles new inputs and keeps 
 
 If evidence conflicts or Faultbook cannot check it for conflicts, you can defer the execution or leave a mode unreviewed. Choose **Review evidence** to inspect the available choices. Return to **Review** after resolving conflicts to record a verdict.
 
-Decisions stay in the local project. The browser remembers queue positions and filters when local storage is available. If preferences cannot be loaded or saved, Review shows a warning and you can keep labeling. If another tab changes the review, reload before saving again. Opening a project upgrades its database to version 24. Keep a backup before upgrading if you need to reopen it with an older release.
+Decisions stay in the local project. The browser remembers queue positions and filters when local storage is available. If preferences cannot be loaded or saved, Review shows a warning and you can keep labeling. If another tab changes the review, reload before saving again. Opening a project upgrades its database to version 28. Keep a backup before upgrading if you need to reopen it with an older release.
+
+## Regression pairs
+
+A regression pair checks a fix and a behavior you want to keep. For example, an answer that omitted kWh should include the unit on the next run. A similar question that asks for MWh should still get MWh.
+
+1. In **Review**, mark the first execution Fail and the second Pass. Both must have stable input and execution IDs. Use two different inputs from the same source.
+2. Open **Regression pairs** and choose **New pair**. Select the failure and passing contrast. Write the decision rule, the improvement you expect and what must keep working. Choose **Save pair**.
+3. [Import a later batch](import.md) with the same input IDs and fresh execution IDs, or [run the pair locally](local-run.md). In the pair, select the batch and choose **Open check**. Choose an attempt if there are several.
+4. Inspect the new evidence and decide each outcome. Both must pass for the pair to pass. An explicit error cannot pass. Defer missing or disputed evidence. The system keeps a missing counterpart open until you supply a complete batch.
+5. Use **Revise rule** to change the requirement. Check both outcomes again. Earlier decisions remain in the history. If the original labels change or the evidence becomes restricted, the pair leaves the active collection.
+
+**Preview export** shows every field in the downloadable rule. Check the wording for sensitive details. The file contains the pair ID, revision, challenge designation, rule and expectations. The original input IDs, responses, notes and histories stay local.
+
+These hand-picked challenges have their own decisions. They never enter a blind test report or estimate a population failure rate.

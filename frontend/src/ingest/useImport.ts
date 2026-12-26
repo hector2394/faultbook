@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { countActivity } from '@/layout/activity'
 import type { ImportRequest, IngestAdapter, Selection, Validation, Workspace } from './display'
 
 type Unavailable = { kind: 'unavailable' }
@@ -82,6 +83,7 @@ export function useImport(
         return
       }
       apply(nextWorkspace)
+      countActivity('demo', 'imports')
       setStage({ kind: 'complete', result: stage })
     } else if (stage.kind === 'choose' && plan?.preview.kind === 'map') {
       setRequest({ mapping: plan.preview.mapping })

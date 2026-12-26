@@ -1,6 +1,23 @@
 // Generated from the local Faultbook OpenAPI schema. Do not edit.
 
 export interface paths {
+    "/api/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Available Batches */
+        get: operations["available_batches_api_batches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/blind-tests": {
         parameters: {
             query?: never;
@@ -18,6 +35,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/blind-tests/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sample Size */
+        post: operations["sample_size_api_blind_tests_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/budget": {
         parameters: {
             query?: never;
@@ -29,6 +63,57 @@ export interface paths {
         put?: never;
         /** Update Budget */
         post: operations["update_budget_api_budget_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compare Runs */
+        post: operations["compare_runs_api_compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compare/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect Runs */
+        post: operations["inspect_runs_api_compare_evidence_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/external-verdicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Imported Verdicts */
+        post: operations["imported_verdicts_api_external_verdicts_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -241,6 +326,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/regressions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Regression Cases */
+        post: operations["regression_cases_api_regressions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/review": {
         parameters: {
             query?: never;
@@ -281,6 +383,21 @@ export interface components {
             decision: "meets" | "exceeds" | "inconclusive";
             interval: components["schemas"]["Interval"] | null;
             rate: components["schemas"]["Proportion"];
+        };
+        /** Attempt */
+        Attempt: {
+            /** Execution */
+            execution: string | null;
+            /** Key */
+            key: string;
+            /** Review */
+            review: ("Pass" | "Fail" | "Defer") | null;
+            /**
+             * Selected
+             * @default false
+             */
+            selected: boolean;
+            state: components["schemas"]["OutcomeState"];
         };
         /** BlindInput */
         BlindInput: {
@@ -349,6 +466,7 @@ export interface components {
             /** Read */
             read: number;
             report: components["schemas"]["BlindReport"] | null;
+            shared?: components["schemas"]["SharedReport"] | null;
             /**
              * Spent
              * @default 0
@@ -413,6 +531,8 @@ export interface components {
             /** Stale */
             stale: boolean;
         };
+        /** @enum {string} */
+        Change: "regressed" | "recovered" | "both_completed" | "both_failed" | "incomplete" | "unpaired" | "unresolved" | "same_run";
         /** Comparator */
         Comparator: {
             false_alarms: components["schemas"]["Proportion"];
@@ -422,6 +542,40 @@ export interface components {
              * @enum {string}
              */
             name: "Always flag" | "Always clear";
+        };
+        /** Compare */
+        Compare: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /** Choices */
+            choices?: components["schemas"]["Pick"][];
+            filter?: components["schemas"]["Change"] | null;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+        };
+        /** Comparison */
+        Comparison: {
+            /** After Completed */
+            after_completed: number;
+            /** Before Completed */
+            before_completed: number;
+            /** Comparable */
+            comparable: number;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** More */
+            more: boolean;
+            /** Rows */
+            rows: components["schemas"]["Pair"][];
+            /** Total */
+            total: number;
         };
         /** @constant */
         ConfirmedResponse: true;
@@ -461,6 +615,19 @@ export interface components {
             unreviewed: number;
             /** Valid */
             valid: number;
+        };
+        /** CreatePair */
+        CreatePair: {
+            /** Contrast */
+            contrast: number;
+            /** Failure */
+            failure: number;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "create";
+            rule: components["schemas"]["RegressionRule"];
         };
         /** Criteria */
         Criteria: {
@@ -509,6 +676,8 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** @enum {string} */
+        Decision: "Pass" | "Fail" | "Defer";
         /** Define */
         Define: {
             fields: components["schemas"]["Rubric"];
@@ -553,6 +722,27 @@ export interface components {
             trace_unavailable: boolean;
             /** Unresolved */
             unresolved: boolean;
+        };
+        /** Difference */
+        Difference: {
+            /** After */
+            after?: string | null;
+            after_call?: components["schemas"]["TraceSpan"] | null;
+            /** Before */
+            before?: string | null;
+            before_call?: components["schemas"]["TraceSpan"] | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "tool" | "evidence" | "unavailable" | "unchanged";
+            /** Position */
+            position?: number | null;
+            /**
+             * Shortened
+             * @default false
+             */
+            shortened: boolean;
         };
         Evidence: {
             [key: string]: string | number | components["schemas"]["ToolResult"][];
@@ -634,6 +824,65 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        /** Example */
+        Example: {
+            /** Execution */
+            execution: string;
+            /** Input Id */
+            input_id: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: number;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "Pass" | "Fail";
+            /** Source */
+            source: string;
+        };
+        /** ExportPair */
+        ExportPair: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "export";
+            /** Pair */
+            pair: string;
+            /** Revision */
+            revision: number;
+        };
+        /** ExternalResult */
+        ExternalResult: {
+            /** Error */
+            error: string | null;
+            /** Execution */
+            execution: string;
+            /**
+             * Human
+             * @enum {string}
+             */
+            human: "Pass" | "Fail";
+            /** Key */
+            key: string;
+            /** Stale */
+            stale: boolean;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "Pass" | "Fail" | "Ungraded" | "Error";
+            /** Version */
+            version: string | null;
+        };
+        /** ExternalVerdicts */
+        ExternalVerdicts: {
+            /** Batches */
+            batches: components["schemas"]["VerdictBatch"][];
+            report?: components["schemas"]["VerdictReport"] | null;
+        };
         /** FieldConflict */
         FieldConflict: {
             /** Label */
@@ -703,6 +952,17 @@ export interface components {
             mode: number;
             /** Rubric */
             rubric: number;
+        };
+        /** InspectPair */
+        InspectPair: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /** Left */
+            left: string;
+            /** Right */
+            right: string;
         };
         /** Interval */
         Interval: {
@@ -875,6 +1135,14 @@ export interface components {
             /** Maximum */
             maximum: number;
         };
+        /** ListPairs */
+        ListPairs: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "list";
+        };
         /** ListTests */
         ListTests: {
             /**
@@ -884,6 +1152,14 @@ export interface components {
             kind: "list";
             /** Mode */
             mode: number;
+        };
+        /** ListVerdicts */
+        ListVerdicts: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "list";
         };
         /** LockedInputs */
         LockedInputs: {
@@ -913,6 +1189,12 @@ export interface components {
             evidence?: string | null;
             /** Execution Id */
             execution_id?: string | null;
+            /** External Error */
+            external_error?: string | null;
+            /** External Verdict */
+            external_verdict?: string | null;
+            /** External Version */
+            external_version?: string | null;
             /** Input */
             input: string;
             /** Input Id */
@@ -1008,11 +1290,86 @@ export interface components {
         };
         /** @enum {string} */
         OutcomeState: "response" | "error" | "missing" | "unresolved";
+        /** Overlap */
+        Overlap: {
+            /** Both */
+            both: number;
+            /** First Only */
+            first_only: number;
+            /** Neither */
+            neither: number;
+            /** Second Only */
+            second_only: number;
+            /** Total */
+            total: number;
+        };
+        /** Pair */
+        Pair: {
+            /** After */
+            after: components["schemas"]["Attempt"][];
+            /** Before */
+            before: components["schemas"]["Attempt"][];
+            change: components["schemas"]["Change"];
+            /** Input Id */
+            input_id: string | null;
+        };
+        /** PairExport */
+        PairExport: {
+            /** Id */
+            id: string;
+            /** Preserve */
+            preserve: string;
+            /** Repair */
+            repair: string;
+            /** Revision */
+            revision: number;
+            /** Rule */
+            rule: string;
+            /**
+             * Selection
+             * @constant
+             */
+            selection: "challenge";
+        };
+        /** PairPreview */
+        PairPreview: {
+            /** Batch */
+            batch: string;
+            /** Contrast */
+            contrast: components["schemas"]["Attempt"][];
+            /** Failure */
+            failure: components["schemas"]["Attempt"][];
+            /** Pair */
+            pair: string;
+            /** Revision */
+            revision: number;
+            /** Token */
+            token: string;
+        };
         /** Payload */
         Payload: {
             evidence: components["schemas"]["Evidence"];
             /** Rule */
             rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["AskModel"];
+        };
+        /** Pick */
+        Pick: {
+            /** Key */
+            key: string;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "before" | "after";
+        };
+        /** PlanningLimits */
+        PlanningLimits: {
+            /** Available */
+            available: number;
+            /** False Alarm Limit */
+            false_alarm_limit: number;
+            /** Miss Limit */
+            miss_limit: number;
         };
         /** Prediction */
         Prediction: {
@@ -1046,6 +1403,20 @@ export interface components {
             /** Rubric */
             rubric: number;
             settings: components["schemas"]["Settings"];
+        };
+        /** PreviewPair */
+        PreviewPair: {
+            /** Batch */
+            batch: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "preview";
+            /** Pair */
+            pair: string;
+            /** Revision */
+            revision: number;
         };
         /** ProblemResponse */
         ProblemResponse: {
@@ -1143,6 +1514,80 @@ export interface components {
             status: components["schemas"]["JobStatus"];
             summary?: components["schemas"]["Summary"] | null;
         };
+        /** RecordCheck */
+        RecordCheck: {
+            /** Batch */
+            batch: string;
+            /** Contrast */
+            contrast: string;
+            /** Failure */
+            failure: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "record";
+            /** Pair */
+            pair: string;
+            preserve: components["schemas"]["Decision"];
+            repair: components["schemas"]["Decision"];
+            /** Revision */
+            revision: number;
+            /** Token */
+            token: string;
+        };
+        /** RegressionCheck */
+        RegressionCheck: {
+            /** Batch */
+            batch: string;
+            /** Contrast */
+            contrast: string;
+            /** Current */
+            current: boolean;
+            /** Failure */
+            failure: string;
+            preserve: components["schemas"]["Decision"];
+            repair: components["schemas"]["Decision"];
+            result: components["schemas"]["Decision"];
+            /** Revision */
+            revision: number;
+        };
+        /** RegressionPair */
+        RegressionPair: {
+            /** Batches */
+            batches: string[];
+            /** Checks */
+            checks: components["schemas"]["RegressionCheck"][];
+            contrast: components["schemas"]["Example"];
+            failure: components["schemas"]["Example"];
+            /** Id */
+            id: string;
+            /** Previous */
+            previous: components["schemas"]["RegressionRule"][];
+            /** Revision */
+            revision: number;
+            rule: components["schemas"]["RegressionRule"];
+        };
+        /** RegressionRule */
+        RegressionRule: {
+            /** Preserve */
+            preserve: string;
+            /** Repair */
+            repair: string;
+            /** Rule */
+            rule: string;
+        };
+        /** RegressionState */
+        RegressionState: {
+            /** Batches */
+            batches: components["schemas"]["SavedBatch"][];
+            /** Examples */
+            examples: components["schemas"]["Example"][];
+            export?: components["schemas"]["PairExport"] | null;
+            /** Pairs */
+            pairs: components["schemas"]["RegressionPair"][];
+            preview?: components["schemas"]["PairPreview"] | null;
+        };
         /** Result */
         Result: {
             /** Reason */
@@ -1192,6 +1637,23 @@ export interface components {
             rubric: number;
             /** Run */
             run: number;
+        };
+        /** RevealVerdicts */
+        RevealVerdicts: {
+            /** Batch */
+            batch: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "reveal";
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /** Token */
+            token: string;
         };
         /** @enum {string} */
         ReviewAction: "choose_field" | "replay" | "separate" | "choose_input";
@@ -1249,6 +1711,19 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** RevisePair */
+        RevisePair: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "revise";
+            /** Pair */
+            pair: string;
+            /** Revision */
+            revision: number;
+            rule: components["schemas"]["RegressionRule"];
+        };
         /** Rubric */
         Rubric: {
             /** Definition */
@@ -1289,6 +1764,15 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** SamplePlan */
+        SamplePlan: {
+            /** Failures */
+            failures: number | ("infinite" | "too_large");
+            /** Fits */
+            fits: boolean;
+            /** Passes */
+            passes: number | ("infinite" | "too_large");
+        };
         /** SamplingSelection */
         SamplingSelection: {
             /**
@@ -1298,6 +1782,21 @@ export interface components {
             method: "unknown" | "challenge" | "random";
             population?: components["schemas"]["ProvenanceText"] | null;
             procedure?: components["schemas"]["ProcedureText"] | null;
+        };
+        /** SavedBatch */
+        SavedBatch: {
+            /** Attempts */
+            attempts: number;
+            /** Filename */
+            filename: string;
+            /** Id */
+            id: string;
+            /** Source */
+            source: string;
+            /** Versions */
+            versions: {
+                [key: string]: string;
+            };
         };
         /** SavedMapping */
         SavedMapping: {
@@ -1365,6 +1864,13 @@ export interface components {
             instructions: string;
             /** Rule */
             rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["AskModel"];
+        };
+        /** SharedReport */
+        SharedReport: {
+            coverage: components["schemas"]["Overlap"];
+            deferred: components["schemas"]["Overlap"];
+            false_alarms: components["schemas"]["Overlap"];
+            misses: components["schemas"]["Overlap"];
         };
         /** Snapshot */
         Snapshot: {
@@ -1547,6 +2053,79 @@ export interface components {
         };
         /** @enum {string} */
         ValueKind: "null" | "boolean" | "integer" | "number" | "string" | "object" | "array";
+        /** VerdictBatch */
+        VerdictBatch: {
+            /** Filename */
+            filename: string;
+            /** Id */
+            id: string;
+            /** Remaining */
+            remaining: number;
+            /** Source */
+            source: string;
+            /** Token */
+            token: string;
+            /** Total */
+            total: number;
+        };
+        /** VerdictReport */
+        VerdictReport: {
+            /** Batch */
+            batch: string;
+            /** More */
+            more: boolean;
+            /** Page */
+            page: number;
+            /** Rows */
+            rows: components["schemas"]["ExternalResult"][];
+            /** Summaries */
+            summaries: components["schemas"]["VerdictSummary"][];
+        };
+        /** VerdictSummary */
+        VerdictSummary: {
+            /**
+             * Errors
+             * @default 0
+             */
+            errors: number;
+            /**
+             * Failures
+             * @default 0
+             */
+            failures: number;
+            /**
+             * False Alarms
+             * @default 0
+             */
+            false_alarms: number;
+            /**
+             * Graded
+             * @default 0
+             */
+            graded: number;
+            /**
+             * Misses
+             * @default 0
+             */
+            misses: number;
+            /**
+             * Passes
+             * @default 0
+             */
+            passes: number;
+            /**
+             * Stale
+             * @default 0
+             */
+            stale: number;
+            /**
+             * Ungraded
+             * @default 0
+             */
+            ungraded: number;
+            /** Version */
+            version: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -1556,6 +2135,98 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    available_batches_api_batches_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedBatch"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
     update_blind_test_api_blind_tests_post: {
         parameters: {
             query?: never;
@@ -1652,6 +2323,102 @@ export interface operations {
             };
         };
     };
+    sample_size_api_blind_tests_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanningLimits"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SamplePlan"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
     update_budget_api_budget_post: {
         parameters: {
             query?: never;
@@ -1672,6 +2439,294 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BudgetState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    compare_runs_api_compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Compare"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comparison"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    inspect_runs_api_compare_evidence_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectPair"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Difference"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    imported_verdicts_api_external_verdicts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListVerdicts"] | components["schemas"]["RevealVerdicts"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalVerdicts"];
                 };
             };
             /** @description Unauthorized */
@@ -3001,6 +4056,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JudgeState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    regression_cases_api_regressions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListPairs"] | components["schemas"]["CreatePair"] | components["schemas"]["RevisePair"] | components["schemas"]["ExportPair"] | components["schemas"]["PreviewPair"] | components["schemas"]["RecordCheck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegressionState"];
                 };
             };
             /** @description Unauthorized */
