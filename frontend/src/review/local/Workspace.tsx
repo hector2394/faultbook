@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ThemeMenu } from '@/layout/ThemeMenu'
 import { canUseShortcut } from '@/layout/keys'
-import { LocalApiError, accessProblem, type LocalApi } from '@/local/api'
+import { LocalApiError, accessProblem, projectBusyNotice, type LocalApi } from '@/local/api'
 import { modes, type State, type Save } from './session'
 import { pages, readPreferences, savePreferences } from './preferences'
 import { BlindTests } from '@/judges/blind/BlindTests'
@@ -21,6 +21,7 @@ export function Workspace({
   locked: React.RefObject<boolean>
 }) {
   const [state, setState] = useState<State>()
+  const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -58,7 +59,7 @@ export function Workspace({
     return () => {
       live = false
     }
-  }, [api, project])
+  }, [api, project, attempt])
   useEffect(() => {
     if (state && !savePreferences(project, { page, active, positions, filters })) {
       setNotice(
@@ -94,11 +95,29 @@ export function Workspace({
   })
   if (!state)
     return error ? (
-      <p role="alert">
-        {error} <a href="#/items">Back to Items</a>
-      </p>
+      <main className="page space-y-3">
+        <h1>Review unavailable</h1>
+        <p role="alert">{error}</p>
+        <div className="flex items-center gap-4">
+          {error === projectBusyNotice && (
+            <Button
+              onClick={() => {
+                setError('')
+                setAttempt((n) => n + 1)
+              }}
+            >
+              Try again
+            </Button>
+          )}
+          <a className="text-link underline" href="#/items">
+            Back to Items
+          </a>
+        </div>
+      </main>
     ) : (
-      <p className="page">Opening review…</p>
+      <p className="page" role="status">
+        Opening review…
+      </p>
     )
   const save: Save = async (change) => {
     if (busy) return false
@@ -137,6 +156,8 @@ export function Workspace({
         <Button asChild size="sm" variant="ghost">
           <a
             href="#/items"
+            aria-disabled={dirty || busy}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             onClick={(event) => {
               if (!allow()) event.preventDefault()
             }}
@@ -145,11 +166,15 @@ export function Workspace({
             Items
           </a>
         </Button>
-        <nav aria-label="Review queues" className="flex flex-wrap gap-1">
+        <nav
+          aria-label="Review queues"
+          className="flex flex-wrap gap-1 max-md:order-last max-md:w-full"
+        >
           {pages.map((name) => (
             <Button
               size="sm"
               key={name}
+              className="max-sm:h-9 max-sm:grow max-sm:basis-[30%] max-sm:px-1"
               variant={page === name ? 'soft' : 'ghost'}
               aria-pressed={page === name}
               disabled={dirty || busy}
@@ -169,7 +194,7 @@ export function Workspace({
             {notice}
           </p>
         )}
-        {error && (
+        {error && page === 'Group notes' && (
           <p role="alert" className="bg-muted px-5 py-2 text-danger">
             {error}
           </p>
@@ -222,13 +247,15 @@ export function Workspace({
               <div
                 role="region"
                 aria-label="Rubric selection"
-                className="flex items-center gap-3 border-b px-5 py-2 text-sm"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-5 py-2 text-sm"
               >
-                <label htmlFor="active-mode">Active rubric</label>
+                <label className="shrink-0" htmlFor="active-mode">
+                  Active rubric
+                </label>
                 <select
-                  className="min-w-0 rounded-md border bg-background p-1.5"
+                  className="min-w-0 grow basis-32 rounded-md border bg-background p-1.5"
                   id="active-mode"
-                  disabled={busy}
+                  disabled={busy || dirty}
                   value={mode.id}
                   onChange={(event) => setActive(Number(event.target.value))}
                 >
@@ -248,7 +275,12 @@ export function Workspace({
               mode={mode}
               save={save}
               busy={busy}
-              dirty={setDirty}
+              error={error}
+              hasDraft={dirty}
+              dirty={(value) => {
+                if (!value) setError('')
+                setDirty(value)
+              }}
               allow={allow}
               position={positions[key]}
               select={(id) => setPositions((prev) => ({ ...prev, [key]: id }))}

@@ -155,7 +155,33 @@ def _span_kind(spans: list[Fragment]) -> Operation:
     return next(iter(kinds)) if len(kinds) == 1 else "span"
 
 
+def _single_span(row: Fragment) -> SpanEvidence:
+    # Without a second observation there are no variants to encode and compare.
+    kind = operation(row)
+    fields = {k: row.attributes[k] for k in sorted(row.attributes) if observed(row.attributes, k)}
+    return SpanEvidence(
+        span_id=row.span_id,
+        operation=kind,
+        fields=fields,
+        conflicts={},
+        from_logs=frozenset(),
+        preferred_messages={
+            k: fields[k] for k in (INPUT, OUTPUT) if k in fields and complete_messages(fields[k])
+        }
+        if kind == "model"
+        else {},
+        tool_flags=tool_result(row)[1] if kind == "tool" else frozenset(),
+        start_ns=row.start_ns,
+        end_ns=row.end_ns,
+        status=row.status,
+        name=row.name,
+        parent_id=row.parent_id,
+    )
+
+
 def _combine(spans: list[Fragment], logs: list[Fragment]) -> SpanEvidence:
+    if len(spans) == 1 and not logs:
+        return _single_span(spans[0])
     kind = _span_kind(spans)
     on_span = _variants(spans)
     linked = _variants(logs, _LOG_FIELDS.get(kind, ()))

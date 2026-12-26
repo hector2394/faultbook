@@ -203,3 +203,81 @@ test('keeps a decision on screen while another save holds the project', async ({
   await save.click()
   await expect(page.getByText('Decision saved.', { exact: true })).toBeVisible()
 })
+
+test('long tool names and execution IDs fit a phone and expand on the first shortcut', async ({
+  workspace: { page },
+}) => {
+  const name = 'execute_tool ' + 'reading_'.repeat(24)
+  const tool = {
+    traceId,
+    spanId,
+    name,
+    attributes: [
+      { key: 'gen_ai.operation.name', value: { stringValue: 'execute_tool' } },
+      { key: 'gen_ai.tool.call.result', value: { stringValue: 'Stored reading' } },
+    ],
+  }
+  const calls = Array.from({ length: 79 }, (_, i) => ({
+    traceId,
+    spanId: (i + 1).toString(16).padStart(16, '0'),
+    name: 'execute_tool meter_' + i,
+    attributes: [
+      { key: 'gen_ai.tool.call.arguments', value: { stringValue: 'Meter ' + i } },
+      { key: 'gen_ai.tool.call.result', value: { stringValue: 'Reading ' + i } },
+    ],
+  }))
+  await upload(page, 'tool.jsonl', {
+    resourceSpans: [{ scopeSpans: [{ spans: [tool, ...calls] }] }],
+  })
+  const [detail] = await itemLinks(page, 1)
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/' + detail)
+  const trace = page.getByRole('region', { name: 'Trace evidence', exact: true })
+  await trace.getByText(name, { exact: true }).click()
+  await expect(trace.getByText('Stored reading', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '125%'
+    document.body.style.fontSize = '1rem'
+    document.querySelector('nav')!.style.letterSpacing = '0.12em'
+  })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await page.evaluate(() => {
+    const firstRender = new MutationObserver(() => {
+      if (!document.querySelector('[aria-label="Review decision"]')) return
+      firstRender.disconnect()
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }))
+    })
+    firstRender.observe(document.body, { childList: true, subtree: true })
+  })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await expect(trace).toHaveCount(1)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+  await expect(trace.locator('details[open]')).toHaveCount(80)
+  await expect(trace.getByText('Stored reading', { exact: true })).toBeVisible()
+  expect(await trace.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0)
+  await page.keyboard.press('e')
+  await expect(trace.getByText('Stored reading', { exact: true })).toBeHidden()
+})
+
+test('inspecting a saved failure moves the keyboard to the linked call', async ({
+  workspace: { page },
+}) => {
+  const tool = { traceId, spanId, name: 'execute_tool meter' }
+  await upload(page, 'calls.jsonl', {
+    resourceSpans: [{ scopeSpans: [{ spans: [tool] }] }],
+  })
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await page.getByRole('button', { name: /^Fail\b/ }).click()
+  await page.getByLabel('First problem').fill('Missing reading')
+  await page.getByLabel('Link a tool call').selectOption(spanId)
+  await page.getByRole('button', { name: 'Save failure' }).click()
+  await page.getByRole('button', { name: 'Inspect linked call' }).press('Enter')
+  const linked = page.locator('details[data-span][open] summary')
+  await expect(linked).toBeFocused()
+  await expect(linked).toBeInViewport()
+  await page.keyboard.press('Enter')
+  await expect(linked).toHaveCount(0)
+})

@@ -28,22 +28,17 @@ def list_items(project: Project) -> Items:
 
 
 def read_item(project: Project, scope: str, key: str) -> DevelopmentItem | None:
+    number = _legacy_number(scope, key)
     with project.ui_database.read_connection() as db:
         try:
-            number = visible_item(db, key).id
-        except EvidenceUnavailable:
-            number = _legacy_number(scope, key)
-    if number is None:
-        return None
-    item = project.read_for_display(number)
-    if item is None:
-        return None
-    with project.ui_database.read_connection() as db:
-        try:
-            opaque = item_key(db, number)
+            if number is None:
+                number = visible_item(db, key).id
+            else:
+                key = item_key(db, number)
         except EvidenceUnavailable:
             return None
-    return present_item(item, opaque)
+    item = project.read_for_display(number)
+    return present_item(item, key) if item is not None else None
 
 
 def _legacy_number(scope: str, key: str) -> int | None:

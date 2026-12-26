@@ -29,7 +29,9 @@ Challenge cases are hand-picked, so they cannot estimate how often a failure hap
 
 ### Browse and compare
 
-In **Items**, search by input, source or producer ID, or filter by outcome or **Conflict**. Use J and K or the arrow keys to move and Enter to open a run. Each page shows up to 25 development runs. Listing a run counts as seeing it.
+In **Items**, search the input and producer ID previews or the source. You can also filter by outcome, **Conflict** or **Needs review**. Choose **Search** to apply changes before paging. If the producer ID is missing or too large to preview, the list shows the trace number instead.
+
+Use J and K or the arrow keys to move and Enter to open a run. **Back to items** returns to the same row. Each page shows up to 25 development runs. Listing a run counts as seeing it.
 
 A run shows every call with its full input and result. If a trace holds more than two million characters or 512 calls, the page says that some evidence is missing. Ordered evidence from a JSONL row has the same character limit.
 

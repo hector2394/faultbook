@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from faultbook.ingest.project import Project
+from faultbook.ingest.records import Batch, Location, Outcome, Record
 from tests.api.test_ingest import ROW, client, put, start
 
 
@@ -30,6 +31,22 @@ def test_search_pages_only_expose_returned_development_runs(tmp_path: Path) -> N
         assert ui.post("/api/items/search", json={"page": -1}).status_code == 422
 
 
+def test_search_pages_match_only_visible_previews_before_counting_rows(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        route = start(ui)
+        rows = [{**ROW, "input": f"Straße {i}" if i % 2 else "Other", "run": i} for i in range(52)]
+        rows.append({**ROW, "input": "x" * 200 + "Straße", "run": 52})
+        rows.append({**ROW, "input": "Straße" + "x" * 17000, "run": 53})
+        assert put(ui, route, *rows).json()["status"] == "ready"
+        assert ui.post(route + "/confirm").json()["summary"]["new"] == len(rows)
+        query = {"search": " STRASSE ", "filter": "response", "page": 1}
+        page = ui.post("/api/items/search", json=query).json()
+        assert [row["input"] for row in page["items"]] == ["Straße 51"]
+        assert not page["more"]
+        assert not ui.post("/api/items/search", json={"search": "Answer"}).json()["items"]
+
+
 def test_conflict_filter_tracks_current_choices_without_picking_a_winner(tmp_path: Path) -> None:
     project = Project("trial", home=tmp_path)
     with client(project) as ui:
@@ -48,6 +65,25 @@ def test_conflict_filter_tracks_current_choices_without_picking_a_winner(tmp_pat
         assert not ui.post("/api/items/search", json=query).json()["items"]
         (resolved,) = ui.post("/api/items/search", json={"filter": "response"}).json()["items"]
         assert resolved["id"] == row["id"] and not resolved["conflicting"]
+
+
+def test_search_distinguishes_error_detail_from_disagreement(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    path = tmp_path / "readings"
+    query = {"filter": "conflict"}
+    for index, outcome in enumerate(
+        [Outcome("error"), Outcome("error", "timeout"), Outcome("error", "interrupted")]
+    ):
+        path.write_text(str(index))
+        row = Record(Location(1), "meter", "question", "Reading", outcome=outcome)
+        project.import_file(Batch("synthetic", "test/1"), path, lambda _, row=row: [row])
+        with client(project) as ui:
+            matches = ui.post("/api/items/search", json=query).json()["items"]
+            if index < 2:
+                assert matches == []
+            else:
+                (conflict,) = matches
+                assert conflict["conflicting"] and conflict["outcome"] == "unresolved"
 
 
 def test_project_uses_wal_and_search_scans_without_holding_write_lock(tmp_path: Path) -> None:

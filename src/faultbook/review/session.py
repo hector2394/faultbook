@@ -1,9 +1,10 @@
 import sqlite3
 from collections.abc import KeysView
+from typing import Annotated
 
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter
 
-from faultbook.api.trace import trace_of
+from faultbook.api.trace import resolved_trace, trace_of
 from faultbook.ingest.database import UiDatabase
 from faultbook.ingest.project import read_development_item
 from faultbook.review.exposure import blind_snapshots
@@ -22,7 +23,7 @@ from faultbook.review.models import (
 )
 from faultbook.review.queue import enqueue
 
-_CHANGE = TypeAdapter(Change)
+_CHANGE: TypeAdapter[Change] = TypeAdapter(Annotated[Change, Field(discriminator="kind")])
 
 
 class ReviewError(ValueError):
@@ -86,7 +87,15 @@ def _review(db: sqlite3.Connection, command: Command | None) -> ReviewState:
             _define(state.modes, key, action)
         elif isinstance(action, Decide) and action.execution in evidence:
             labels[key] = Label(
-                **action.model_dump(exclude={"reason"}),
+                kind=action.kind,
+                version=action.version,
+                execution=action.execution,
+                revision=action.revision,
+                mode=action.mode,
+                rubric=action.rubric,
+                value=action.value,
+                note=action.note,
+                call=action.call,
                 reason=action.reason.strip(),
                 id=key,
                 reviewer=reviewer,
@@ -126,10 +135,13 @@ def _review(db: sqlite3.Connection, command: Command | None) -> ReviewState:
         _apply_group(state, group, key, labels.keys())
     if state.history and db.execute("PRAGMA user_version").fetchone()[0] >= 22:
         snapshots = blind_snapshots(db)
+        if not snapshots:
+            return state
         by_key = {key: snapshots.get(group) for key, _, _, _, group in rows}
         for label in state.history:
             first = by_key[label.execution]
-            label.informed = first is not None and label.id > first.version
+            if first is not None and label.id > first.version:
+                label.informed = True
     return state
 
 
@@ -172,7 +184,11 @@ def _check_evidence(db: sqlite3.Connection, number: int, action: Decide) -> None
     item = read_development_item(db, number, bounded=True)
     if item is None:
         raise ReviewError("Trace unavailable or evidence changed.")
-    trace, conflicting = trace_of(item)
+    if action.call is None:
+        _, _, conflicting = resolved_trace(item)
+        trace = None
+    else:
+        trace, conflicting = trace_of(item)
     if item.conflicting or conflicting is not False:
         raise ReviewError("Resolve evidence conflicts before recording a verdict.")
     if action.call is not None and (

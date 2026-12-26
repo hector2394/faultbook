@@ -40,6 +40,12 @@ test('review fits a small laptop screen below the banner', async ({ page }) => {
     )
     expect(hidden, `install section ${state}`).toBeLessThanOrEqual(0)
   }
+  await page.setViewportSize({ width: 1024, height: 320 })
+  await transcript.scrollIntoViewIfNeeded()
+  await expect(transcript.getByRole('heading', { name: 'Question' })).toBeInViewport({ ratio: 1 })
+  await expect(
+    transcript.getByText('How much energy did Beacon Solar generate yesterday?'),
+  ).toBeInViewport({ ratio: 1 })
 })
 
 test('the example stays on the first phone screen below the banner', async ({ page }) => {

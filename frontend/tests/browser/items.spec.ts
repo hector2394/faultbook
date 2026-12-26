@@ -202,6 +202,39 @@ for (const theme of ['light', 'dark'] as const) {
   )
 }
 
+test('keyboard focus follows page boundaries and stays on the last tool call offline', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/#/items')
+  await direct(page, 'fleet.json')
+  await page.evaluate(() => document.fonts.ready)
+  await context.setOffline(true)
+  const end = page.getByRole('link', { name: /grid\/run-025/ })
+  await end.focus()
+  await page.keyboard.press('j')
+  await expect(page.getByRole('link', { name: /grid\/run-026/ })).toBeFocused()
+  await page.keyboard.press('k')
+  await expect(end).toBeFocused()
+  await page.getByText('grid/run-005').click()
+  const call = page.getByRole('button', { name: /80 list_meters/ })
+  await call.focus()
+  await page.keyboard.press('e')
+  await expect(call).toHaveAttribute('aria-expanded', 'true')
+  await expect(call).toBeInViewport()
+  await expect(call).toBeFocused()
+  const args = page.getByRole('group', { name: 'Arguments' }).last()
+  await expect(args).not.toHaveAttribute('tabindex')
+  const result = page.getByRole('group', { name: 'Tool result' }).last()
+  await expect(result).toContainText('5-1919')
+  await expect(result).toHaveAttribute('tabindex', '0')
+  await result.focus()
+  await page.keyboard.press('e')
+  await expect(call).toHaveAttribute('aria-expanded', 'false')
+  await expect(call).toBeFocused()
+  await expect(call).toBeInViewport()
+})
+
 test('focused scroll panes keep arrows while J and K still move between runs', async ({ page }) => {
   await page.goto('/#/items')
   await direct(page)

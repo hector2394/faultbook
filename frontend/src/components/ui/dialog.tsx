@@ -21,7 +21,7 @@ export function DialogContent({
       <Primitive.Content
         data-slot="dialog-content"
         className={cn(
-          'fixed inset-x-4 top-1/2 z-50 mx-auto max-h-[85dvh] max-w-md -translate-y-1/2 overflow-auto rounded-xl border bg-background p-6 shadow-xl',
+          'fixed inset-x-[16px] top-1/2 z-50 mx-auto max-h-[85dvh] max-w-md -translate-y-1/2 overflow-auto rounded-xl border bg-background p-[24px] shadow-xl',
           className,
         )}
         {...props}

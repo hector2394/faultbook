@@ -103,8 +103,8 @@ export function App({ sample, ingest }: { sample: Sample; ingest: IngestAdapter 
         </aside>
       )}
       <div className="demo-column min-w-0 flex-1">
-        <header className="flex h-14 items-center justify-between gap-2 border-b px-3 sm:px-6">
-          <div className="flex items-center gap-2.5 text-[13px]">
+        <header className="flex min-h-14 flex-wrap items-center justify-between gap-1 border-b px-2 py-1 sm:gap-2 sm:px-6">
+          <div className="flex items-center gap-1.5 text-[13px] sm:gap-2.5">
             <Button
               className="hidden lg:inline-flex"
               variant="ghost"
@@ -133,7 +133,7 @@ export function App({ sample, ingest }: { sample: Sample; ingest: IngestAdapter 
             )}
             <span className="font-medium">{titles[page]}</span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="ml-auto flex min-w-0 items-center gap-1 [&>button]:shrink">
             <span className="mr-1 flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-xs font-medium text-secondary sm:mr-3">
               <FlaskConical className="size-3.5" />
               Fictional data
@@ -170,7 +170,7 @@ export function App({ sample, ingest }: { sample: Sample; ingest: IngestAdapter 
         <DialogContent
           className={
             overlay === 'Navigation'
-              ? 'inset-y-0 left-0 right-auto m-0 max-h-none w-64 translate-y-0 rounded-none bg-muted p-0'
+              ? 'inset-y-0 left-0 right-auto m-0 max-h-none w-64 max-w-full translate-y-0 rounded-none bg-muted p-0'
               : ''
           }
           onCloseAutoFocus={(event) => {

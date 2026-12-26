@@ -6,7 +6,7 @@ import { TraceEvidence } from '@/local/TraceEvidence'
 type Trace = NonNullable<Execution['trace']>
 type Span = Trace['spans'][number]
 
-function renderSpan(changes: Partial<Span>, truncated = false) {
+function renderSpan(changes: Partial<Span>, truncated = false, elapsed: string | null = null) {
   const span: Span = {
     id: 'synthetic',
     name: 'Fictional span',
@@ -21,7 +21,7 @@ function renderSpan(changes: Partial<Span>, truncated = false) {
     <TraceEvidence
       trace={{
         model_calls: 0,
-        elapsed_ns: null,
+        elapsed_ns: elapsed,
         unlinked_logs: 0,
         unlinked_log_evidence: [],
         truncated,
@@ -30,6 +30,20 @@ function renderSpan(changes: Partial<Span>, truncated = false) {
     />,
   )
 }
+
+it.each([
+  [null, 'Unknown'],
+  ['0', '0 ns'],
+  ['999', '999 ns'],
+  ['1250', '1.25 µs'],
+  ['13000000', '13 ms'],
+  ['1988000000', '1.988 s'],
+  ['9007199254740993', '9007199.254740993 s'],
+])('shows elapsed time %s in readable units without rounding', (value, expected) => {
+  const html = renderSpan({}, false, value)
+  expect(html).toContain('>' + expected + '</dd>')
+  if (value) expect(html).toContain('title="' + value + ' ns"')
+})
 
 it('keeps visually identical typed conflict values distinct', () => {
   const html = renderSpan({

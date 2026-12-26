@@ -1,5 +1,31 @@
 import { checkLayout, expect, test } from './checks'
 
+test('a narrow screen with larger text keeps the demo and theme controls in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/#/overview/evidence')
+  await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
+  for (const size of ['125%', '200%']) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size
+    }, size)
+    await checkLayout(page)
+    await expect(page.getByText('Fictional data', { exact: true })).toBeInViewport({ ratio: 1 })
+    await page.getByRole('button', { name: /^Theme,/ }).click()
+    await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Escape')
+  }
+  const menu = page.getByRole('button', { name: 'Open navigation' })
+  await menu.press('Enter')
+  const close = page.getByRole('button', { name: 'Close dialog' })
+  await expect(close).toBeInViewport({ ratio: 1 })
+  await page.getByRole('button', { name: /Shortcuts/ }).press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Shortcuts' })).toBeVisible()
+  await close.click()
+  await expect(menu).toBeFocused()
+})
+
 test('stacked charts show the actual maximum for the selected mode', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
@@ -58,6 +84,10 @@ test('misleading unit stays selected through the small-screen journey', async ({
   await expect(page.getByText(/"unit": "MW"/)).toBeVisible()
   await expect(page.getByText(/rated capacity of 18 MWh/)).toBeVisible()
   await expect(page.getByText(/Use a desktop/)).toBeVisible()
+  await page.getByRole('button', { name: 'Jump to review' }).click()
+  const review = page.getByRole('region', { name: 'Review panel' })
+  await expect(review).toBeFocused()
+  await expect(review.getByRole('heading', { name: 'Misleading unit' })).toBeInViewport()
   await checkLayout(page)
   await page.getByRole('link', { name: 'Overview' }).click()
   await expect(page.getByRole('main').locator('[aria-current=true]')).toContainText(

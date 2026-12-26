@@ -1,6 +1,7 @@
 import { Workspace } from '@/review/local/Workspace'
 import { useEffect, useRef, useState } from 'react'
 import { ThemeMenu } from '@/layout/ThemeMenu'
+import mark from '@/mark.svg?inline'
 import type { WorkspaceConnection } from './api'
 import { HistoricalEvidencePage } from './evidence/EvidenceHistory'
 import { EvidenceReviewPage } from './evidence/EvidenceReview'
@@ -14,18 +15,24 @@ export function LocalApp(connection: WorkspaceConnection) {
   const { api, project, mode } = connection
   const [hash, setHash] = useState(window.location.hash)
   const [query, setQuery] = useState(initialSearch)
+  const [returnTo, setReturnTo] = useState<string>()
   const reviewLocked = useRef(false)
   const main = useRef<HTMLElement>(null)
   const route = readLocalRoute(hash, project, mode)
 
   useEffect(() => {
+    let activeHash = window.location.hash
     const navigate = () => {
+      if (activeHash === window.location.hash) return
       if (mode === 'local' && window.location.hash.startsWith('#access=')) return
       if (reviewLocked.current) {
         window.history.replaceState(null, '', '#/review')
         return
       }
       if (window.location.hash === '#/import') setQuery(initialSearch)
+      const previous = readLocalRoute(activeHash, project, mode)
+      activeHash = window.location.hash
+      setReturnTo(previous.kind === 'execution' ? previous.id : undefined)
       setHash(window.location.hash)
       window.scrollTo(0, 0)
       main.current?.focus({ preventScroll: true })
@@ -33,7 +40,7 @@ export function LocalApp(connection: WorkspaceConnection) {
     window.addEventListener('hashchange', navigate)
     setHash(window.location.hash)
     return () => window.removeEventListener('hashchange', navigate)
-  }, [mode])
+  }, [mode, project])
 
   useEffect(() => {
     const title =
@@ -53,50 +60,44 @@ export function LocalApp(connection: WorkspaceConnection) {
   return (
     <>
       <header className="border-b bg-panel">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-4 px-4 py-3 sm:px-6">
-          <span className="font-semibold">faultbook</span>
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-2 px-[16px] py-2.5 sm:px-6">
+          <span className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+            <img src={mark} alt="" className="size-6" />
+            faultbook
+          </span>
           <nav
             aria-label={mode === 'local' ? 'Local workspace' : 'Read-only demo menu'}
-            className="flex gap-3"
+            className="workspace-links flex flex-wrap gap-1 max-sm:order-last max-sm:w-full"
           >
             <a
-              className="text-link underline"
-              aria-current={route.kind === 'items' ? 'page' : undefined}
+              aria-current={route.kind === 'items' ? 'page' : 'id' in route ? 'location' : undefined}
               href="#/items"
             >
               Items
             </a>
             {mode === 'local' && (
-              <a
-                className="text-link underline"
-                aria-current={route.kind === 'import' ? 'page' : undefined}
-                href="#/import"
-              >
+              <a aria-current={route.kind === 'import' ? 'page' : undefined} href="#/import">
                 Import
               </a>
             )}
             {mode === 'read-only' && (
-              <a
-                className="text-link underline"
-                aria-current={route.kind === 'report' ? 'page' : undefined}
-                href="#/report"
-              >
+              <a aria-current={route.kind === 'report' ? 'page' : undefined} href="#/report">
                 Judge report
               </a>
             )}
-            {mode === 'local' && (
-              <a className="text-link underline" href="#/review">
-                Review
-              </a>
-            )}
+            {mode === 'local' && <a href="#/review">Review</a>}
           </nav>
-          <span className="ml-auto text-secondary">
+          <span className="ml-auto text-xs text-secondary max-sm:min-w-min max-sm:flex-1 max-sm:text-right">
             {mode === 'read-only' ? 'Read-only demo' : 'Local project'}
           </span>
           <ThemeMenu />
         </div>
       </header>
-      <main className="mx-auto max-w-4xl p-4 sm:p-6" tabIndex={-1} ref={main}>
+      <main
+        className="mx-auto max-w-5xl p-[16px] [overflow-wrap:anywhere] sm:p-6"
+        tabIndex={-1}
+        ref={main}
+      >
         {mode === 'read-only' && (
           <p className="mb-4 rounded-lg border bg-panel p-3 text-secondary">
             Fictional data only. Imports and decisions are disabled.
@@ -104,7 +105,16 @@ export function LocalApp(connection: WorkspaceConnection) {
         )}
         {route.kind === 'items' &&
           (mode === 'local' ? (
-            <ItemBrowser api={api} project={project} query={query} update={setQuery} />
+            <ItemBrowser
+              api={api}
+              project={project}
+              query={query}
+              returnTo={returnTo}
+              update={(next) => {
+                setReturnTo(next.page === query.page ? undefined : 'first')
+                setQuery(next)
+              }}
+            />
           ) : (
             <DemoItems api={api} project={project} />
           ))}

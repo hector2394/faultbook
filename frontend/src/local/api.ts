@@ -133,15 +133,19 @@ function itemReads(request: LocalRequest) {
     return (await request('/items')).json()
   }
 
-  async function getItem(id: string): Promise<Execution> {
-    return (await request(itemPath(id))).json()
+  async function getItem(id: string, signal?: AbortSignal): Promise<Execution> {
+    const timeout = AbortSignal.timeout(readTimeout)
+    const response = await request(itemPath(id), {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    })
+    return response.json()
   }
 
   return { listItems, getItem }
 }
 
 export function createReadOnlyApi() {
-  const request: LocalRequest = (path) => requestApi(path, { credentials: 'omit' })
+  const request: LocalRequest = (path, init) => requestApi(path, { ...init, credentials: 'omit' })
   async function getReport(): Promise<Schemas['BlindTest']> {
     return (await request('/report')).json()
   }

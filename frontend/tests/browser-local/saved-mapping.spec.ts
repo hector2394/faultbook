@@ -94,6 +94,13 @@ function recordImportReplies(page: Page, origin: string) {
   page.on('response', (response) => {
     const url = new URL(response.url())
     if (url.origin === origin && /^\/api\/imports(?:\/|$)/.test(url.pathname)) {
+      // WebKit exposes no body for a successful cancellation.
+      if (response.status() === 204) {
+        expect(response.request().method()).toBe('DELETE')
+        expect(response.headers()['content-length'] ?? '0').toBe('0')
+        expect(response.headers()['transfer-encoding']).toBeUndefined()
+        return
+      }
       replies.push(response.text())
     }
   })
