@@ -6,15 +6,17 @@ test('a narrow screen with larger text keeps the demo and theme controls in view
   await page.setViewportSize({ width: 320, height: 568 })
   await page.goto('/#/overview/evidence')
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
+  const theme = page.getByRole('button', { name: /^Theme,/ })
   for (const size of ['125%', '200%']) {
     await page.evaluate((size) => {
       document.documentElement.style.fontSize = size
     }, size)
     await checkLayout(page)
     await expect(page.getByText('Fictional data', { exact: true })).toBeInViewport({ ratio: 1 })
-    await page.getByRole('button', { name: /^Theme,/ }).click()
+    await theme.click()
     await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toBeInViewport({ ratio: 1 })
     await page.keyboard.press('Escape')
+    await expect(theme).toBeFocused()
   }
   const menu = page.getByRole('button', { name: 'Open navigation' })
   await menu.press('Enter')
