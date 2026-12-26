@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import { checkLayout } from '../browser/checks'
-import { createMode, test, uploadEvidence } from './evidence-fixtures'
+import { createMode, holdNext, test, uploadEvidence } from './evidence-fixtures'
 
 async function approve(page: Page, requests: string) {
   const cost = page.getByRole('region', { name: 'Approve the cost' })
@@ -24,8 +24,9 @@ async function confirmInputs(page: Page) {
   await page.getByLabel('I will label every input').check()
 }
 
-async function freezePaidJudge(page: Page) {
+async function freezePaidJudge(page: Page, extraField?: string) {
   await page.getByRole('combobox', { name: /^Check/ }).selectOption({ label: 'Model judge' })
+  if (extraField) await page.getByLabel(extraField).check()
   await page.getByLabel('Approve selected JSONL fields').check()
   await page.getByLabel('Reason for this revision').fill('Let a model read the units')
   await page.getByRole('button', { name: 'Save draft' }).click()
@@ -173,6 +174,27 @@ test('a refused price disappears and the page shows what changed', async ({
   await expect(page.getByRole('button', { name: 'Open input 1' })).toBeVisible()
 })
 
+test('missing tool evidence needs no budget read or paid approval', async ({
+  workspace: { page },
+}) => {
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await freezePaidJudge(page, 'Tool calls and results')
+  let reads = 0
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/budget')) reads++
+  })
+  await page.getByRole('button', { name: 'See the cost for 1 development trace' }).click()
+  await expect(page.getByText('1 trace lacks the selected evidence')).toBeVisible()
+  await page.getByRole('button', { name: 'Record the results' }).click()
+  await expect(
+    page.getByRole('heading', { name: /Run 1 · Judge #1 · complete · 1\/1/ }),
+  ).toBeVisible()
+  expect(reads).toBe(0)
+})
+
 test('a price disappears with the choices it was based on', async ({
   workspace: { page, openTab },
 }) => {
@@ -197,6 +219,47 @@ test('a price disappears with the choices it was based on', async ({
   await seeCost.click()
   await expect(cost).toContainText('$5.00 left')
 
+  const release = await holdNext(page, '**/api/budget')
+  const checking = page.waitForRequest('**/api/budget')
+  await seeCost.click()
+  await checking
+  try {
+    await expect(cost.getByRole('button', { name: 'Approve and send' })).toBeDisabled()
+    await expect(cost).toContainText('Reading the budget…')
+  } finally {
+    release()
+  }
+  const approve = cost.getByRole('button', { name: 'Approve and send' })
+  await expect(approve).toBeEnabled()
+  await cost.getByText('$5.00 left').click()
+  const limit = cost.getByLabel('Monthly limit (USD)')
+  await limit.fill('0')
+  await expect(approve).toBeDisabled()
+  await expect(cost).toContainText('Save your budget changes before approving')
+  await limit.fill('5.00')
+  await expect(approve).toBeEnabled()
+  const spent = cost.getByLabel('Already spent outside faultbook this month (USD)')
+  await spent.clear()
+  await expect(approve).toBeDisabled()
+  await spent.fill('1')
+  await expect(approve).toBeDisabled()
+  const finish = await holdNext(page, '**/api/budget')
+  const saving = page.waitForRequest('**/api/budget')
+  await cost.getByRole('button', { name: 'Save budget' }).click()
+  await saving
+  try {
+    await expect(limit).toBeDisabled()
+    await expect(spent).toBeDisabled()
+    await expect(cost.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await expect(seeCost).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Blind tests', exact: true })).toBeDisabled()
+    await expect(approve).toBeDisabled()
+  } finally {
+    finish()
+  }
+  await expect(cost).toContainText('$4.00 left')
+  await expect(approve).toBeEnabled()
+
   await page.getByLabel('Approve selected JSONL fields').uncheck()
   await expect(cost).toHaveCount(0)
   await page.getByRole('button', { name: 'Discard' }).click()
@@ -212,6 +275,39 @@ test('a price disappears with the choices it was based on', async ({
   await seeCost.click()
   await expect(page.getByRole('alert')).toContainText('Another save is still running')
   await expect(cost).toHaveCount(0)
+})
+
+test('a lost budget confirmation blocks approval until the saved limit is read', async ({
+  workspace: { page },
+}) => {
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await freezePaidJudge(page)
+  const cost = page.getByRole('region', { name: 'Approve the cost' })
+  const approve = cost.getByRole('button', { name: 'Approve and send' })
+  const seeCost = page.getByRole('button', { name: 'See the cost for 1 development trace' })
+  const budget: string[] = []
+  await page.route('**/api/budget', async (route) => {
+    const { kind } = route.request().postDataJSON()
+    budget.push(kind)
+    if (kind === 'read') return route.continue()
+    const saved = await route.fetch({ maxRedirects: 0 })
+    expect(saved.ok()).toBe(true)
+    return route.abort()
+  })
+  await seeCost.click()
+  await cost.getByLabel('Monthly limit (USD)').fill('5')
+  await cost.getByLabel('Already spent outside faultbook this month (USD)').fill('1')
+  await cost.getByRole('button', { name: 'Save budget' }).click()
+  await expect(cost.getByRole('alert')).toContainText('Could not confirm the budget change')
+  await expect(cost.getByRole('alert')).toContainText('Cancel')
+  await expect(approve).toBeDisabled()
+  await seeCost.click()
+  await expect(cost).toContainText('$4.00 left')
+  await expect(approve).toBeEnabled()
+  expect(budget).toEqual(['read', 'set', 'read'])
 })
 
 test('two paid judges need enough budget for both quotes', async ({ workspace: { page } }) => {
@@ -239,6 +335,12 @@ test('two paid judges need enough budget for both quotes', async ({ workspace: {
   const seeCost = page.getByRole('button', { name: 'See the cost' })
   const cost = page.getByRole('region', { name: 'Approve the cost' })
   const send = cost.getByRole('button', { name: 'Approve and send' })
+  await page.route('**/api/budget', (route) => route.abort(), { times: 1 })
+  await seeCost.click()
+  await expect(cost.getByRole('alert')).toContainText('Cancel')
+  await expect(send).toBeDisabled()
+  await expect(seeCost).toBeDisabled()
+  await cost.getByRole('button', { name: 'Cancel' }).click()
   await page.route(
     '**/api/blind-tests',
     async (route) => {
@@ -266,6 +368,37 @@ test('two paid judges need enough budget for both quotes', async ({ workspace: {
   await expect(send).toBeDisabled()
   await cost.getByRole('button', { name: 'Cancel' }).click()
   await seeCost.click()
+  await page.route(
+    '**/api/blind-tests',
+    (route) => route.fulfill({ status: 503, json: { detail: 'project_busy' } }),
+    { times: 1 },
+  )
   await send.click()
+  await expect(page.getByRole('alert')).toContainText('Another save is still running')
+  await expect(cost).toHaveCount(0)
+  await seeCost.click()
+  const actions: string[] = []
+  await page.route('**/api/blind-tests', async (route) => {
+    const { kind } = route.request().postDataJSON()
+    actions.push(kind)
+    if (kind !== 'start') return route.continue()
+    const accepted = await route.fetch({ maxRedirects: 0 })
+    expect(accepted.ok()).toBe(true)
+    return route.abort()
+  })
+  await send.click()
+  await expect(page.getByRole('alert')).toContainText('Blind test status unknown')
+  await expect(cost).toHaveCount(0)
+  await expect(seeCost).toHaveCount(0)
+  const release = await holdNext(page, '**/api/blind-tests')
+  try {
+    await page.getByRole('button', { name: 'Retry loading blind tests' }).click()
+    await expect(page.getByText('Checking whether the test started…')).toBeVisible()
+    await expect(cost).toHaveCount(0)
+    await expect(seeCost).toHaveCount(0)
+  } finally {
+    release()
+  }
   await expect(page.getByRole('button', { name: 'Open input 1' })).toBeVisible()
+  expect(actions.filter((action) => action !== 'list')).toEqual(['start'])
 })

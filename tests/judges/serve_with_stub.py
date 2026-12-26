@@ -1,23 +1,27 @@
 """Start the real local service with in-memory model services for browser tests."""
 
 import os
+import sys
+from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from faultbook.api import server
 from faultbook.api.__main__ import main
+from faultbook.judges.paid import configured, openai
 from faultbook.judges.paid.config import ModelConfig
 from faultbook.judges.paid.configured import ConfiguredProvider
-from faultbook.judges.paid.openai import OpenAI
+from scripts.check_tests import block_network
 from tests.judges.openai_stub import KEY, Stub
 
 if __name__ == "__main__":
+    sys.addaudithook(block_network)
     # Never use a real key from the developer's shell.
     os.environ["OPENAI_API_KEY"] = KEY
     stub = Stub()
 
-    def create_client(key: str) -> OpenAI:
-        return OpenAI(key, stub.client.connect)
+    def connect(host: str, timeout: int) -> HTTPConnection:
+        return stub.client.connect()
 
     local = Stub()
     local.answer = lambda request: (
@@ -28,8 +32,6 @@ if __name__ == "__main__":
     def create_service(config: ModelConfig, key: str | None) -> ConfiguredProvider:
         return ConfiguredProvider(config, key, lambda _: local.client.connect())
 
-    setattr(server, "OpenAI", create_client)  # noqa: B010
-    setattr(server, "ConfiguredProvider", create_service)  # noqa: B010
     with TemporaryDirectory() as folder:
         path = Path(folder) / "models.toml"
         path.write_text(
@@ -43,4 +45,8 @@ if __name__ == "__main__":
             """
         )
         os.environ["FAULTBOOK_MODELS"] = str(path)
-        main()
+        with (
+            patch.object(openai, "HTTPSConnection", connect),
+            patch.object(configured, "ConfiguredProvider", create_service),
+        ):
+            main()

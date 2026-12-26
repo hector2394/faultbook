@@ -4,8 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from faultbook.ingest.otlp import summary
 from faultbook.ingest.otlp.adapter import reader, summarize_stored
-from faultbook.ingest.otlp.genai import count_tool_calls, reply_text
+from faultbook.ingest.otlp.genai import reply_text, requested_calls
 from faultbook.ingest.otlp.reader import OtlpError
 from faultbook.ingest.otlp.values import INPUT, OUTPUT, RESULT, Value
 
@@ -69,7 +70,8 @@ def test_a_tool_only_reply_survives_import_and_counts_once(tmp_path: Path, key: 
     assert any(part.key == OUTPUT and part.value == reply for part in rows[0].steps[0].parts)
     report = summarize_stored(_facts(rows), source="api")
     fields = next(span.fields for span in report.spans if span.operation == "model")
-    assert count_tool_calls(fields) == 1 and reply_text(fields) is None
+    assert requested_calls(fields) == [(None, "lookup")]
+    assert reply_text(fields) is None
 
 
 def test_stored_summary_joins_only_observations_and_checks_integrity() -> None:
@@ -85,6 +87,34 @@ def test_stored_summary_joins_only_observations_and_checks_integrity() -> None:
     damaged = {**original, "scope": "tampered"}
     with pytest.raises(ValueError):
         summarize_stored([(field, damaged)], source="api")
+
+
+def test_stored_spans_and_logs_have_the_same_size_limit_as_the_originals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = 'meter "水" 🌊'
+    facts = _facts(
+        [
+            row
+            for name in ("spans.jsonl", "logs.jsonl")
+            for row in reader(Capture(), source=source)(FIXTURES / name)
+        ]
+    )
+    total = 0
+    for _, original in facts:
+        assert isinstance(original, dict)
+        payload = [
+            original.get("span", original.get("log")),
+            original["envelope"],
+            original["resource"],
+            original["scope"],
+        ]
+        total += len(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())
+    monkeypatch.setattr(summary, "MAX_TRACE_BYTES", total)
+    assert summarize_stored(facts, source=source).model_calls == 1
+    monkeypatch.setattr(summary, "MAX_TRACE_BYTES", total - 1)
+    with pytest.raises(ValueError, match="summary limit"):
+        summarize_stored(reversed(facts), source=source)
 
 
 def test_tool_results_keep_missing_empty_failure_and_truncation(tmp_path: Path) -> None:

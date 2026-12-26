@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { Evidence, Item, Span } from '@/ingest/display'
@@ -24,7 +24,10 @@ export function TraceExplorer({
   step,
   state: { filtered, select, resolve, groups },
 }: Props) {
-  const item = evidence ? { ...execution, ...evidence } : execution
+  const item = useMemo(
+    () => (evidence && evidence !== execution ? { ...execution, ...evidence } : execution),
+    [execution, evidence],
+  )
   const { trace } = item
   const index = filtered.indexOf(execution)
   const inList = index >= 0

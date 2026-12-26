@@ -1,40 +1,119 @@
-import { itemHref } from '@/local/itemRoutes'
-import type { LocalApi } from '@/local/api'
-import { useState } from 'react'
+import { accessProblem, type LocalApi } from '@/local/api'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { current, exportNotes, modes } from './session'
+import { focusPanel, keepFocusVisible } from '@/components/utils'
+import { current, exportNotes, modes, type Mode } from './session'
 import { Editor } from './Editor'
+import { NoteBlock } from './NoteBlock'
 import { control, type Props } from './fields'
+
+const notesPerBlock = 32
+
+function showExportError(message: HTMLParagraphElement | null) {
+  if (document.activeElement === document.body) focusPanel(message)
+}
 
 export function Modes(props: Props & { api: LocalApi; project: string }) {
   const { state, save, busy, dirty } = props
-  const options = modes(state)
+  const options = useMemo(() => modes(state), [state])
   const [editing, setEditing] = useState<number>()
+  const [restore, setRestore] = useState<number>()
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
+  const list = useRef<HTMLDivElement>(null)
+  const following = useRef(false)
+  function stopFollowing() {
+    following.current = false
+  }
+  useLayoutEffect(() => {
+    const pane = list.current!
+    const stop = keepFocusVisible(pane)
+    let frame = 0
+    // Blocks above a focused note can change height after the browser scrolls.
+    function revealNote() {
+      if (!following.current) return
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const active = document.activeElement
+        if (following.current && active && pane.contains(active))
+          active.scrollIntoView({ block: 'nearest' })
+      })
+    }
+    pane.addEventListener('contentvisibilityautostatechange', revealNote, true)
+    return () => {
+      cancelAnimationFrame(frame)
+      pane.removeEventListener('contentvisibilityautostatechange', revealNote, true)
+      stop?.()
+    }
+  }, [])
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0
+  }, [filter, query])
   const [selected, setSelected] = useState<number[]>([])
   const [target, setTarget] = useState(options[0]?.id ?? 0)
-  const notes = [...current(state).values()].filter((label) => label.value === 'Fail')
-  const shown = notes.filter((label) => {
-    const groups = state.groups[label.id] ?? []
-    return (
-      label.note.toLowerCase().includes(query.toLowerCase()) &&
-      (filter === 'all' || (filter === 'none' ? !groups.length : groups.includes(Number(filter))))
-    )
-  })
+  const { notes, blocks, counts } = useMemo(() => {
+    const byId = new Map(options.map((mode) => [mode.id, mode]))
+    const counts = new Map<number, number>()
+    const notes = [...current(state).values()]
+      .filter((label) => label.value === 'Fail')
+      .map((note) => {
+        const groups: Mode[] = []
+        for (const id of state.groups[note.id] ?? []) {
+          const mode = byId.get(id)
+          if (mode) groups.push(mode)
+          counts.set(id, (counts.get(id) ?? 0) + 1)
+        }
+        return { note, groups }
+      })
+    const blocks = []
+    for (let i = 0; i < notes.length; i += notesPerBlock) {
+      blocks.push(notes.slice(i, i + notesPerBlock))
+    }
+    return { notes, blocks, counts }
+  }, [state, options])
+  const searchNotes = useMemo(() => {
+    let texts: string[] | undefined
+    return (needle: string) => {
+      if (!needle) {
+        texts = undefined
+        return notes
+      }
+      const index = (texts ??= notes.map(({ note }) => note.note.toLowerCase()))
+      return notes.filter((_, i) => index[i]!.includes(needle))
+    }
+  }, [notes])
+  const shown = useMemo(() => {
+    const matches = new Set<number>()
+    for (const { note } of searchNotes(query.toLowerCase())) {
+      const groups = state.groups[note.id] ?? []
+      if (
+        filter === 'all' ||
+        (filter === 'none' ? !groups.length : groups.includes(Number(filter)))
+      )
+        matches.add(note.id)
+    }
+    return matches
+  }, [searchNotes, state.groups, query, filter])
   function noteCount(id: number) {
-    const count = notes.filter((note) => state.groups[note.id]?.includes(id)).length
+    const count = counts.get(id) ?? 0
     return count === 1 ? '1 note' : count + ' notes'
   }
-  const checked = shown.filter((note) => selected.includes(note.id)).map((note) => note.id)
+  const toggle = useCallback((id: number, checked: boolean) => {
+    setSelected((ids) => (checked ? [...ids, id] : ids.filter((value) => value !== id)))
+  }, [])
+  const selection = new Set(selected)
+  const checked = [...shown].filter((id) => selection.has(id))
   async function group(operation: 'add' | 'move' | 'remove') {
-    if (await save({ kind: 'group', operation, notes: checked, mode: target })) setSelected([])
+    if (await save({ kind: 'group', operation, notes: checked, mode: target })) {
+      const submitted = new Set(checked)
+      setSelected((ids) => ids.filter((id) => !submitted.has(id)))
+    }
   }
   return (
-    <main className="page grid w-full gap-8 overflow-y-auto [overflow-wrap:anywhere] lg:grid-cols-[1.4fr_1fr]">
-      <section className="min-w-0 space-y-4">
+    <main className="page grid w-full gap-8 overflow-y-auto [overflow-wrap:anywhere] lg:flex-1 lg:grid-cols-[1.4fr_1fr] lg:grid-rows-[minmax(0,1fr)]">
+      <section className="min-w-0 space-y-4 lg:flex lg:flex-col lg:overflow-y-auto lg:px-1">
         <h1>Group failure notes</h1>
         <p className="text-secondary">
           Group problems that need the same fix. A note can support several modes.
@@ -52,7 +131,7 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
             aria-label="Filter notes"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
-            className={control + ' max-w-48'}
+            className={control + ' max-w-48 max-sm:max-w-1/2'}
           >
             <option value="all">All notes ({notes.length})</option>
             <option value="none">Ungrouped</option>
@@ -63,7 +142,10 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
             ))}
           </select>
         </div>
-        <fieldset disabled={busy || exporting} className="space-y-2 rounded-lg bg-muted p-3">
+        <fieldset
+          disabled={busy || exporting}
+          className="min-w-0 space-y-2 rounded-lg bg-muted p-3"
+        >
           <select
             className={control}
             value={target}
@@ -114,7 +196,10 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
               try {
                 await exportNotes(props.api, checked, state)
               } catch (reason) {
-                setExportError(reason instanceof Error ? reason.message : 'Export failed.')
+                setExportError(
+                  accessProblem(reason) ??
+                    (reason instanceof Error ? reason.message : 'Export failed.'),
+                )
               } finally {
                 setExporting(false)
               }
@@ -122,68 +207,67 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
           >
             {exporting ? 'Exporting…' : `Export selected (${checked.length})`}
           </Button>
+          <a className="text-link underline" href="#/regressions">
+            Build a regression pair
+          </a>
           {exportError && (
-            <p role="alert" className="text-danger">
+            <p ref={showExportError} tabIndex={-1} role="alert" className="scroll-mt-2 text-danger">
               {exportError}
             </p>
           )}
         </fieldset>
-        {!shown.length && (
+        {!shown.size && (
           <p className="text-secondary">
             {notes.length
               ? 'No matching notes.'
               : 'Save a Fail with a note in Outcome to start grouping.'}
           </p>
         )}
-        {shown.map((note) => (
-          <div key={note.id} className="flex gap-3 border-b pb-4">
-            <input
-              type="checkbox"
-              className="mt-1 size-4 shrink-0"
-              id={'note-' + note.id}
-              checked={selected.includes(note.id)}
-              onChange={(event) =>
-                setSelected(
-                  event.target.checked
-                    ? [...selected, note.id]
-                    : selected.filter((id) => id !== note.id),
-                )
-              }
+        <div
+          ref={list}
+          hidden={!shown.size}
+          role="region"
+          aria-label="Failure notes"
+          onFocus={(event) => {
+            following.current = event.target !== event.currentTarget
+          }}
+          onBlur={stopFollowing}
+          onKeyDown={(event) => {
+            if (event.key !== ' ' || !(event.target instanceof HTMLInputElement)) stopFollowing()
+          }}
+          onPointerDown={stopFollowing}
+          onWheel={stopFollowing}
+          onClick={(event) => {
+            // A pointer click focuses the checkbox again after pointerdown. Space has no click count.
+            if (event.detail > 0) stopFollowing()
+            if ((editing !== undefined || busy) && event.target instanceof HTMLAnchorElement)
+              event.preventDefault()
+          }}
+          className="-mx-1 space-y-4 overflow-y-auto p-1 max-lg:max-h-[50dvh] lg:min-h-32"
+        >
+          {blocks.map((block, index) => (
+            <NoteBlock
+              key={index}
+              rows={block.map(({ note, groups }) => ({
+                note,
+                groups,
+                visible: shown.has(note.id),
+                checked: selection.has(note.id),
+              }))}
+              project={props.project}
+              toggle={toggle}
             />
-            <div className="space-y-1">
-              <a
-                className="text-xs text-link hover:underline"
-                href={itemHref(props.project, note.execution)}
-                onClick={(event) => {
-                  if (editing !== undefined || busy) event.preventDefault()
-                }}
-              >
-                Inspect trace #{note.execution}
-              </a>
-              <label
-                className="block cursor-pointer whitespace-pre-wrap"
-                htmlFor={'note-' + note.id}
-              >
-                {note.note}
-              </label>
-              {options
-                .filter((m) => state.groups[note.id]?.includes(m.id))
-                .map((m) => (
-                  <span key={m.id} className="badge mr-1 bg-accent text-link">
-                    {m.name}
-                  </span>
-                ))}
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </section>
-      <section className="min-w-0 space-y-4">
+      <section className="min-w-0 space-y-4 lg:overflow-y-auto lg:p-1">
         {editing !== undefined ? (
           <Editor
             {...props}
             mode={options.find((m) => m.id === editing)}
             close={() => {
               dirty(false)
+              setRestore(editing)
               setEditing(undefined)
             }}
           />
@@ -191,7 +275,7 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
           <>
             <div className="flex items-center justify-between">
               <h2>Failure modes</h2>
-              <Button size="sm" onClick={() => setEditing(0)}>
+              <Button size="sm" autoFocus={restore === 0} onClick={() => setEditing(0)}>
                 New mode
               </Button>
             </div>
@@ -199,7 +283,12 @@ export function Modes(props: Props & { api: LocalApi; project: string }) {
               <article key={m.id} className="space-y-2 rounded-lg border p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h2>{m.name}</h2>
-                  <Button size="sm" variant="outline" onClick={() => setEditing(m.id)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    autoFocus={restore === m.id}
+                    onClick={() => setEditing(m.id)}
+                  >
                     Edit
                   </Button>
                 </div>

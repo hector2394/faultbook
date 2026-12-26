@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { LocalApiError, type LocalApi } from '@/local/api'
+import type { LocalApi } from '@/local/api'
 import type { components } from '@/local/openapi'
+import { judgeProblem, outcomeUnknown } from '../useStatusCheck'
 import { BudgetForm } from './BudgetForm'
 import { dollars } from './money'
 
@@ -12,6 +13,7 @@ type Props = {
   second?: Types['Quote']
   judges?: number[]
   busy: boolean
+  setPending: (label: string) => void
   approve: () => void
   cancel: () => void
 }
@@ -36,10 +38,19 @@ function budgetWarning(budget: Types['BudgetState'] | undefined, maximum: number
   )
 }
 
-export function CostApproval({ api, quote, second, judges, busy, approve, cancel }: Props) {
+export function CostApproval({
+  api,
+  quote,
+  second,
+  judges,
+  busy,
+  setPending,
+  approve,
+  cancel,
+}: Props) {
   const [budget, setBudget] = useState<Types['BudgetState']>()
   const [error, setError] = useState('')
-  const [saving, setSaving] = useState(false)
+  const [edited, setEdited] = useState(false)
   const panel = useRef<HTMLElement>(null)
   const quotes = second ? [quote, second] : [quote]
   const maximum = quote.maximum + (second?.maximum ?? 0)
@@ -48,22 +59,33 @@ export function CostApproval({ api, quote, second, judges, busy, approve, cancel
   const missing = missingKey
     ? `Set ${missingKey} in the terminal and restart faultbook to send these requests.`
     : budgetWarning(budget, maximum)
-  function update(request: Promise<Types['BudgetState']>) {
+  function update(request: Promise<Types['BudgetState']>, signal?: AbortSignal) {
     return request
       .then((next) => {
+        if (signal?.aborted) return
         setBudget(next)
+        setEdited(false)
         setError('')
       })
-      .catch((reason: unknown) =>
+      .catch((reason: unknown) => {
+        if (signal?.aborted) return
+        if (!signal && outcomeUnknown(reason)) setBudget(undefined)
         setError(
-          (reason instanceof LocalApiError ? reason.problem : undefined) ??
-            'The budget could not be read. Get the cost again.',
-        ),
-      )
+          judgeProblem(
+            reason,
+            signal
+              ? 'The budget could not be read. Choose Cancel, then See the cost.'
+              : 'Could not confirm the budget change. Choose Cancel, then See the cost to check the saved limit.',
+          ),
+        )
+      })
   }
   useEffect(() => {
-    if (maximum) void update(api.updateBudget({ kind: 'read' }))
-    // A new price can follow a budget change made in another tab.
+    if (!maximum) return
+    const controller = new AbortController()
+    const { signal } = controller
+    void update(api.updateBudget({ kind: 'read' }, signal), signal)
+    return () => controller.abort()
   }, [api, quote, maximum])
   // The panel opens below the button that asked for it, often off screen.
   useEffect(() => panel.current?.focus(), [])
@@ -84,12 +106,13 @@ export function CostApproval({ api, quote, second, judges, busy, approve, cancel
             <BudgetForm
               key={`${budget.month} ${budget.limit} ${budget.elsewhere}`}
               budget={budget}
-              busy={busy || saving}
+              busy={busy}
+              changed={setEdited}
               save={(limit, elsewhere) => {
-                setSaving(true)
+                setPending('Saving budget…')
                 void update(
                   api.updateBudget({ kind: 'set', month: budget.month, limit, elsewhere }),
-                ).finally(() => setSaving(false))
+                ).finally(() => setPending(''))
               }}
             />
           )}
@@ -97,13 +120,15 @@ export function CostApproval({ api, quote, second, judges, busy, approve, cancel
             <p role="alert" className="text-danger">
               {error}
             </p>
+          ) : edited ? (
+            <p role="status">Save your budget changes before approving.</p>
           ) : (
             missing && <p role="status">{missing}</p>
           )}
         </>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || saving || !!(missing || error)} onClick={approve}>
+        <Button disabled={busy || !!(edited || missing || error)} onClick={approve}>
           {sending.length ? 'Approve and send' : 'Record the results'}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={cancel}>

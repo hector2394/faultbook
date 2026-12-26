@@ -4,12 +4,16 @@ from http.client import HTTPConnection, HTTPSConnection
 from urllib.parse import SplitResult, urlsplit
 
 from faultbook.judges.checks import AskModel, ModelName, Payload, Snapshot
-from faultbook.judges.paid.config import ModelConfig
+from faultbook.judges.paid.config import ModelConfig, Rates
 from faultbook.judges.paid.formats import parse_reply, render
 from faultbook.judges.paid.models import ModelOption
 from faultbook.judges.paid.provider import Estimate, ProviderError, Reply
 from faultbook.judges.paid.request import MAX_OUTPUT_TOKENS, likely_tokens
 from faultbook.judges.paid.transport import TIMEOUT_SECONDS, credential, post
+
+
+def _maximum(rates: Rates) -> int:
+    return rates.price.amount(rates.max_input_tokens, MAX_OUTPUT_TOKENS)
 
 
 def _connect(url: SplitResult) -> HTTPConnection:
@@ -54,13 +58,17 @@ class ConfiguredProvider:
         rates = self.config.price
         if rates == "free":
             return Estimate(0, 0)
-        maximum = rates.price.amount(rates.max_input_tokens, MAX_OUTPUT_TOKENS)
+        maximum = _maximum(rates)
         likely = rates.price.amount(*likely_tokens(body))
         return Estimate(min(likely, maximum), maximum)
 
     def charge(self, model: ModelName, reply: Reply) -> int:
         rates = self.config.price
-        return 0 if rates == "free" else rates.price.amount(reply.inputs, reply.outputs)
+        if rates == "free":
+            return 0
+        cost = rates.price.amount(reply.inputs, reply.outputs)
+        # The configured rates cannot establish what a substitute model cost.
+        return cost if reply.model == model else max(cost, _maximum(rates))
 
     def send(self, body: str) -> Reply:
         config = self.config

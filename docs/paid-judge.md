@@ -20,7 +20,7 @@ This works without a key and costs nothing.
 
 1. Open **Review**, then **Judges**, and choose a failure mode.
 2. Under **Check**, select **Model judge**. Choose a model and check the destination below it.
-3. Select the evidence the model may read. **Tool calls and results** includes each call's arguments and full result. If the model asked for a call that the trace does not record, that is **Missing evidence**.
+3. Select the evidence the model may read. **Tool calls and results** includes each call's arguments and full result. If a requested call is missing or the recorded ID or tool name contradicts the request, the judge records **Missing evidence** and sends nothing for that trace.
 4. Choose a development trace, then **Preview exact request**.
 
 The request holds the failure mode, its decision rule, your two approved examples, your instructions and the selected evidence. References, notes, labels and reserved inputs are left out. A [blind test](blind-tests.md) sends the selected evidence of its reserved inputs, after a separate approval.
@@ -29,7 +29,7 @@ The request holds the failure mode, its decision rule, your two approved example
 
 1. Save the draft and freeze it, then choose **See the cost**.
 2. For a paid model, set your monthly limit and what you have spent elsewhere this month. Every project in the same faultbook folder shares this budget. If faultbook closes during a paid run, the money for unsent requests stays on hold until you open that project again. Services configured as free skip the budget.
-3. Check the destination, the evidence and the maximum, then choose **Approve and send**.
+3. Check the destination, the evidence and the maximum, then choose **Approve and send**. Save any budget changes first, or restore the amounts you had before. If you lose the save confirmation, choose **Cancel**, then **See the cost** to check the saved limit.
 
 An approval covers those exact requests once. Faultbook asks again if the evidence or judge changes, a new month begins, another model run starts first or the server restarts. A frozen revision keeps its original service, destination and model. If the service changes, restore its settings or save and freeze a new draft.
 
@@ -45,7 +45,8 @@ The built-in estimate allows one token per byte, formatting overhead and a full 
 | A configured service returns an error, the connection drops after sending or a paid service omits usage | Stops and shows why | The approved maximum for that request, since it may have been billed |
 | OpenAI refuses one trace because of what it says | Records **Check error** for that trace and stops. Check your instructions, then continue with the rest | Nothing |
 | A readable reply contains a refusal, a cut-off answer or a malformed verdict | Records **Check error** and carries on | The price of the reported usage |
-| The service reports a different model or a cost above the approved maximum | Stops before accepting the verdict | The price of the reported usage at the selected rates |
+| A configured service replies with a different model | Stops before accepting the verdict | The approved maximum or the reported usage at the selected rates, whichever is higher |
+| A built-in judge replies with a different model, or any request exceeds its approved maximum | Stops before accepting the verdict | The price of the reported usage at the selected rates |
 | The answer arrives but cannot be saved | Stops and says so. Continuing sends that request again | The price of the reported usage each time |
 | You change the failure mode during a run | Stops before the next request | The requests already sent |
 | Evidence is missing or the built-in service rejects an oversized input | Records **Missing evidence** and carries on | Nothing |

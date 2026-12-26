@@ -5,7 +5,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Literal, get_args
+from typing import Literal, TypeGuard, get_args
 
 from pydantic import with_config
 
@@ -22,12 +22,13 @@ class Absent(Enum):
 
 
 ABSENT = Absent.VALUE
+_ENCODER = json.JSONEncoder(sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def canonical(value: Json) -> str:
     """Compare decoded JSON without losing type, string content or array order."""
     _validate_json(value)
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return _ENCODER.encode(value)
 
 
 def _validate_json(value: Json) -> None:
@@ -148,6 +149,28 @@ class Step:
                 raise ValueError("Expected step text")
 
 
+def valid_grader_version(value: object) -> TypeGuard[str]:
+    return (
+        type(value) is str
+        and len(value) <= 256
+        and bool(value.strip())
+        and not re.search(r"[\ud800-\udfff]", value)
+    )
+
+
+@dataclass(frozen=True)
+class ExternalGrade:
+    passed: bool | None
+    error: Json
+    version: str | None
+
+    def __post_init__(self) -> None:
+        if self.passed is not None and type(self.passed) is not bool:
+            raise ValueError("Invalid external decision")
+        if self.version is not None and not valid_grader_version(self.version):
+            raise ValueError("Invalid external version")
+
+
 @dataclass(frozen=True)
 class Record:
     """Repeat execution and step IDs to add evidence. Omit unknown fields."""
@@ -162,3 +185,4 @@ class Record:
     metadata: dict[str, Json] = field(default_factory=dict[str, Json])
     parts: tuple[Part, ...] = ()
     steps: tuple[Step, ...] = ()
+    external: ExternalGrade | None = None

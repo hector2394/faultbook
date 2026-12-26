@@ -161,6 +161,27 @@ def test_a_project_cannot_route_a_request_or_swap_an_unconfigured_model(tmp_path
         assert not ui.post(JUDGES, json=INSPECT).json()["candidates"] and not stub.requests
 
 
+@pytest.mark.parametrize("inputs", [40, 9000])
+def test_substituted_model_counts_at_least_the_approved_maximum(
+    tmp_path: Path, inputs: int
+) -> None:
+    stub = Stub()
+    service = configured(stub, "judge")
+    usage = {"input_tokens": inputs, "output_tokens": 15}
+    stub.answer = lambda _: (200, {**JUDGE, "model": "another-model", "usage": usage})
+    with client(Project("trial", home=tmp_path), service) as ui:
+        setup(ui, ROW)
+        action = freeze(ui, settings(service))
+        set_budget(ui)
+        price = quote(ui, action)
+        request = {**action, "kind": "run", "approval": price["token"]}
+        ui.post(JUDGES, json=request).raise_for_status()
+        (run,) = ui.post(JUDGES, json=INSPECT).raise_for_status().json()["runs"]
+        assert (run["status"], run["completed"]) == ("interrupted", 0)
+        assert "different model" in run["problem"]
+        assert read_budget(ui)["spent"] == max(price["maximum"], inputs + 30)
+
+
 def test_a_missing_service_key_only_blocks_its_own_model(tmp_path: Path) -> None:
     stub = Stub()
     service = replace(configured(stub), key=None)

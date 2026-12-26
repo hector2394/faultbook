@@ -10,6 +10,8 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Verdict } from '@/components/Comparison'
+import { countActivity } from '@/layout/activity'
+import { Feedback } from '@/layout/Help'
 import type { Example } from '@/model'
 import type { PracticeControls } from './usePractice'
 
@@ -29,7 +31,13 @@ function Prediction({ practice, item }: { practice: PracticeControls; item: Exam
     )
   if (!exposed)
     return (
-      <Button variant="outline" onClick={() => practice.reveal(inputId)}>
+      <Button
+        variant="outline"
+        onClick={() => {
+          practice.reveal(inputId)
+          countActivity('demo', 'reveals')
+        }}
+      >
         <Eye /> Reveal judge
       </Button>
     )
@@ -40,6 +48,9 @@ function Prediction({ practice, item }: { practice: PracticeControls; item: Exam
       </h3>
       <p className="mt-2">{item.prediction.reason}</p>
       <p className="mt-2 text-xs text-secondary">Further edits are informed by this verdict.</p>
+      <div className="mt-2 text-xs">
+        <Feedback />
+      </div>
     </div>
   )
 }
@@ -58,7 +69,7 @@ function Reset({ onReset }: { onReset: () => void }) {
         <DialogDescription className="my-4 text-secondary">
           Clear all practice labels, notes and undo history in this tab. The reports stay unchanged.
         </DialogDescription>
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <DialogClose asChild>
             <Button variant="outline">Cancel</Button>
           </DialogClose>

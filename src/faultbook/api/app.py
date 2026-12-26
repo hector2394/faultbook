@@ -1,13 +1,15 @@
 import hmac
 import sqlite3
+from asyncio import Lock, wrap_future
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from faultbook.api.evidence_history import historical_evidence, history
 from faultbook.api.evidence_models import (
@@ -32,6 +34,9 @@ from faultbook.api.models import (
 )
 from faultbook.api.staging import stage_jobs
 from faultbook.api.upload import receive_file
+from faultbook.comparison.batches import batches
+from faultbook.comparison.models import Compare, Comparison, Difference, InspectPair, SavedBatch
+from faultbook.comparison.session import compare, inspect
 from faultbook.ingest.database import ProjectChanged
 from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.item_search import ItemPage, search_items
@@ -40,9 +45,12 @@ from faultbook.ingest.project import Project
 from faultbook.ingest.ui_evidence import EvidenceUnavailable
 from faultbook.ingest.ui_jobs import SamplingSelectionConflict, StaleJob
 from faultbook.ingest.ui_mappings import SavedMappingStale
-from faultbook.judges.blind.models import BlindCommand, BlindTests
+from faultbook.judges.blind.models import BlindCommand, BlindTests, LabelInput, OpenInput
 from faultbook.judges.blind.predictions import recover_costs
-from faultbook.judges.blind.session import blind_tests
+from faultbook.judges.blind.report import PlanningLimits, SamplePlan, plan_sample
+from faultbook.judges.blind.session import blind_tests, labeling
+from faultbook.judges.external.models import ExternalVerdicts, ListVerdicts, RevealVerdicts
+from faultbook.judges.external.session import external_verdicts
 from faultbook.judges.jobs import interrupt_pending
 from faultbook.judges.models import JudgeCommand, JudgeState
 from faultbook.judges.paid.budget import Budget
@@ -51,6 +59,8 @@ from faultbook.judges.paid.models import BudgetCommand, BudgetState
 from faultbook.judges.paid.openai import OpenAI
 from faultbook.judges.paid.provider import Provider
 from faultbook.judges.session import judge
+from faultbook.regressions.models import RegressionCommand, RegressionState
+from faultbook.regressions.session import regressions
 from faultbook.review.models import Command, ReviewState
 from faultbook.review.session import ReviewError, review
 
@@ -81,13 +91,14 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-        with stage_jobs(project) as jobs:
+        with stage_jobs(project) as jobs, labeling(project.ui_database) as label:
             interrupt_pending(project.ui_database)
             paid.release_unsent()
             with project.ui_database.transaction() as db:
                 if db.execute("SELECT 1 FROM blind_tests WHERE status='interrupted'").fetchone():
                     recover_costs(db, paid)
             app.state.jobs = jobs
+            app.state.label = label
             yield
 
     app = FastAPI(title="Faultbook local ingest", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -106,7 +117,12 @@ def create_app(
                 return _error(401, "access_required")
             if request.headers.get("x-faultbook-project") != scope:
                 return _error(409, "project_changed")
-        return secure_headers(await call_next(request))
+        # The route's wrapped receive channel can miss a disconnect while queued.
+        request.state.is_disconnected = request.is_disconnected
+        try:
+            return secure_headers(await call_next(request))
+        finally:
+            del request.state.is_disconnected
 
     app.add_exception_handler(ProjectChanged, _project_changed)
     app.add_exception_handler(sqlite3.OperationalError, _database_error)
@@ -132,24 +148,62 @@ def _is_local(request: Request, origin: str) -> bool:
     )
 
 
+@asynccontextmanager
+async def _inspection(request: Request, queue: Lock) -> AsyncGenerator[None]:
+    async with queue:
+        # A tab can leave while waiting for a large project to finish loading.
+        if await request.state.is_disconnected():
+            raise HTTPException(409, "Inspection canceled")
+        yield
+
+
 def _routes(project: Project, scope: str, paid: PaidJudge) -> APIRouter:
     router = APIRouter(
         prefix="/api", responses={key: dict(value) for key, value in _API_ERRORS.items()}
     )
 
     evidence = LocalEvidenceReview(project.ui_database)
+    verified_observations: set[bytes] = set()
+    verified_test_observations: set[bytes] = set()
+    # Concurrent tabs can reuse verified observations after the first scan finishes.
+    inspecting = Lock()
+    listing = Lock()
 
     @router.post("/judges", max_body_size=_MAX_SETTINGS_BYTES)
-    def update_judge(action: JudgeCommand, tasks: BackgroundTasks) -> JudgeState:
+    async def update_judge(
+        action: JudgeCommand, tasks: BackgroundTasks, request: Request
+    ) -> JudgeState:
         try:
-            return judge(project.ui_database, action, tasks, paid)
+            async with (
+                _inspection(request, inspecting) if action.kind == "inspect" else nullcontext()
+            ):
+                return await run_in_threadpool(
+                    judge, project.ui_database, action, tasks, paid, verified_observations
+                )
         except ReviewError as error:
             raise HTTPException(409, str(error)) from None
 
+    @router.post("/blind-tests/plan", max_body_size=_MAX_SETTINGS_BYTES)
+    def sample_size(limits: PlanningLimits) -> SamplePlan:
+        return plan_sample(limits)
+
     @router.post("/blind-tests", max_body_size=_MAX_SETTINGS_BYTES)
-    def update_blind_test(action: BlindCommand, tasks: BackgroundTasks) -> BlindTests:
+    async def update_blind_test(
+        action: BlindCommand, tasks: BackgroundTasks, request: Request
+    ) -> BlindTests:
         try:
-            return blind_tests(project.ui_database, action, tasks, paid)
+            if isinstance(action, OpenInput | LabelInput):
+                result: BlindTests = await wrap_future(request.app.state.label(action))
+                return result
+            async with _inspection(request, listing) if action.kind == "list" else nullcontext():
+                return await run_in_threadpool(
+                    blind_tests,
+                    project.ui_database,
+                    action,
+                    tasks,
+                    paid,
+                    verified_test_observations,
+                )
         except ReviewError as error:
             raise HTTPException(409, str(error)) from None
 
@@ -168,6 +222,43 @@ def _routes(project: Project, scope: str, paid: PaidJudge) -> APIRouter:
             raise HTTPException(409, str(error)) from None
         except DetailUnavailable:
             raise HTTPException(413, "item_evidence_unavailable") from None
+
+    @router.post("/external-verdicts", max_body_size=_MAX_SETTINGS_BYTES)
+    def imported_verdicts(action: ListVerdicts | RevealVerdicts) -> ExternalVerdicts:
+        try:
+            with project.ui_database.transaction() as db:
+                return external_verdicts(db, action)
+        except ReviewError as error:
+            raise HTTPException(409, str(error)) from None
+
+    @router.post("/regressions", max_body_size=_MAX_SETTINGS_BYTES)
+    def regression_cases(action: RegressionCommand) -> RegressionState:
+        try:
+            with project.ui_database.transaction() as db:
+                return regressions(db, action)
+        except ReviewError as error:
+            raise HTTPException(409, str(error)) from None
+
+    @router.get("/batches")
+    def available_batches() -> list[SavedBatch]:
+        with project.ui_database.read_connection() as db:
+            return [batch.summary for batch in batches(db).values()]
+
+    @router.post("/compare", max_body_size=_MAX_SETTINGS_BYTES)
+    def compare_runs(spec: Compare) -> Comparison:
+        try:
+            with project.ui_database.transaction() as db:
+                return compare(db, spec)
+        except ReviewError as error:
+            raise HTTPException(409, str(error)) from None
+
+    @router.post("/compare/evidence", max_body_size=_MAX_SETTINGS_BYTES)
+    def inspect_runs(spec: InspectPair) -> Difference:
+        try:
+            with project.ui_database.transaction() as db:
+                return inspect(db, spec)
+        except ReviewError as error:
+            raise HTTPException(409, str(error)) from None
 
     @router.get("/items")
     def items() -> Items:

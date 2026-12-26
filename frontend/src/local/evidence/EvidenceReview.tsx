@@ -1,13 +1,9 @@
 import { useCallback, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import {
-  LocalApiError,
-  accessProblem,
-  projectBusyNotice,
-  type EvidenceReview,
-  type LocalApi,
-} from '../api'
+import { focusIfLost } from '@/components/utils'
+import { LocalApiError, accessProblem, type EvidenceReview, type LocalApi } from '../api'
 import { itemHref } from '../itemRoutes'
+import { ReadError } from '../ReadError'
 import { useLocalRead } from '../useLocalRead'
 import { EvidenceText } from './EvidenceText'
 import { ReviewCases } from './ReviewCases'
@@ -58,7 +54,9 @@ function ReviewRead({
   saved: boolean
   reload: (saved: boolean) => void
 }) {
-  const result = useLocalRead(useCallback(() => api.getEvidenceReview(item), [api, item]))
+  const result = useLocalRead(
+    useCallback((signal) => api.getEvidenceReview(item, signal), [api, item]),
+  )
   if (result?.kind === 'ready') {
     return (
       <ReviewView api={api} project={project} data={result.value} saved={saved} reload={reload} />
@@ -71,7 +69,9 @@ function ReviewRead({
       {result?.kind === 'missing' && <h1>Example unavailable</h1>}
       {result?.kind === 'over-budget' && <h1>Evidence review unavailable</h1>}
       {result?.kind === 'error' && (
-        <p role="alert">{result.message ?? 'Could not load evidence review.'}</p>
+        <ReadError {...result} heading="Review evidence">
+          Could not load evidence review.
+        </ReadError>
       )}
     </>
   )
@@ -105,6 +105,7 @@ function ReviewView({
   reload: (saved: boolean) => void
 }) {
   const [state, setState] = useState<SaveState>('idle')
+  const [submitted, setSubmitted] = useState<string>()
   const locked = useRef(false)
   const canSave = !!data.snapshot
   const hasCases = !!(data.conflicts.length || data.matches.length || data.input)
@@ -112,6 +113,7 @@ function ReviewView({
   async function save(choice: ReviewChoice) {
     if (!data.snapshot || !canSave || locked.current) return
     locked.current = true
+    setSubmitted(choice.choice)
     setState('saving')
     try {
       await api.saveEvidenceReview(data.run.item, { ...choice, snapshot: data.snapshot })
@@ -141,17 +143,15 @@ function ReviewView({
               ? 'This review is out of date. Reload the evidence before making a decision.'
               : 'Saving this decision could not be confirmed. Reload the evidence before trying again.'}
           </p>
-          <Button type="button" onClick={() => reload(false)}>
+          <Button type="button" ref={focusIfLost} onClick={() => reload(false)}>
             Reload evidence
           </Button>
         </div>
       ) : (
         <>
-          {saved && state === 'idle' && <p role="status">Decision saved.</p>}
-          {state === 'saving' && <p role="status">Saving decision…</p>}
-          {state === 'busy' && (
-            <p className="text-warning" role="alert">
-              {projectBusyNotice}
+          {saved && state === 'idle' && (
+            <p role="status" tabIndex={-1} ref={focusIfLost}>
+              Decision saved.
             </p>
           )}
           <p className="text-secondary">
@@ -172,6 +172,7 @@ function ReviewView({
           <ReviewCases
             project={project}
             review={data}
+            submitted={submitted}
             disabled={state === 'saving'}
             onSave={canSave ? (choice) => void save(choice) : undefined}
           />

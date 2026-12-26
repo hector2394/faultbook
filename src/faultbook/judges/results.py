@@ -1,15 +1,16 @@
 import sqlite3
 from collections import defaultdict
+from dataclasses import dataclass, field
 
 from faultbook.judges.checks import Result
 from faultbook.judges.evidence import Trace
 from faultbook.judges.models import Prediction, Reveal, Run
 from faultbook.review.exposure import BlindSnapshot, blind_snapshots
-from faultbook.review.models import ReviewState
-from faultbook.review.session import ReviewError
+from faultbook.review.models import Decide, Mode, ReviewState, Undo
+from faultbook.review.session import ReviewError, read_changes
 
 
-def _decisions(review: ReviewState, traces: dict[str, Trace]) -> dict[int, list[int]]:
+def decisions_by_group(review: ReviewState, traces: dict[str, Trace]) -> dict[int, list[int]]:
     modes = {0: 0, **{m.id: m.revision for m in review.modes}}
     labels = {
         (label.execution, label.mode): label
@@ -28,109 +29,137 @@ def _decisions(review: ReviewState, traces: dict[str, Trace]) -> dict[int, list[
     return groups
 
 
-def _relevant_labels(
-    review: ReviewState, traces: dict[str, Trace], mode: int
-) -> tuple[dict[int, list[int]], dict[int, int]]:
-    revisions = {0: 0, **{m.id: m.revision for m in review.modes}}
-    relevant = {0, mode}
-    label_mode = {label.id: label.mode for label in review.history}
-    active = {
-        (label.execution, label.mode): label
-        for label in review.history
-        if not label.reversed
-        and label.mode in relevant
-        and label.revision == traces[label.execution].revision
-        and revisions.get(label.mode) == label.rubric
-    }
-    groups: dict[int, list[int]] = defaultdict(list)
+@dataclass
+class _Decisions:
+    remaining: int = 0
+    scoped_remaining: int = 0
+    relabeled: bool = True
+    labels: list[int] = field(default_factory=list[int])
+
+
+def _active(
+    db: sqlite3.Connection, traces: dict[str, Trace], revisions: dict[int, int]
+) -> tuple[int, dict[int, int], dict[str, dict[int, int]]]:
+    version = 0
+    label_mode: dict[int, int] = {}
+    decisions: dict[int, tuple[str, int, bool]] = {}
+    for version, _, change in read_changes(db):
+        if isinstance(change, Undo):
+            decisions.pop(change.target, None)
+        elif isinstance(change, Decide) and change.execution in traces:
+            label_mode[version] = change.mode
+            if (
+                change.revision == traces[change.execution].revision
+                and revisions.get(change.mode) == change.rubric
+            ):
+                complete = change.value not in ("Defer", "Unreviewed")
+                decisions[version] = change.execution, change.mode, complete
+
+    active: dict[str, dict[int, int]] = defaultdict(dict)
+    for key, (execution, mode, complete) in decisions.items():
+        if complete:
+            active[execution][mode] = key
+        else:
+            active[execution].pop(mode, None)
+    return version, label_mode, active
+
+
+def _decisions(
+    db: sqlite3.Connection,
+    modes: dict[int, Mode],
+    traces: dict[str, Trace],
+    mode: int,
+    saved: dict[int, BlindSnapshot],
+    reveal: Reveal | None,
+) -> tuple[int, dict[int, _Decisions]]:
+    revisions = {0: 0, **{m.id: m.revision for m in modes.values()}}
+    version, label_mode, active = _active(db, traces, revisions)
+    target = traces.get(reveal.execution) if reveal else None
+    groups: dict[int, _Decisions] = defaultdict(_Decisions)
+    scoped: dict[int, list[int]] = defaultdict(list)
     for trace in traces.values():
-        for target in (0, mode):
-            label = active.get((trace.key, target))
-            groups[trace.group].append(
-                label.id if label and label.value not in ("Defer", "Unreviewed") else 0
-            )
-    return groups, label_mode
+        group = groups[trace.group]
+        labels = active.get(trace.key, {})
+        group.remaining += len(revisions) - len(labels)
+        group.scoped_remaining += (0 not in labels) + (mode not in labels)
+        if trace.group in saved:
+            scoped[trace.group].extend((labels.get(0, 0), labels.get(mode, 0)))
+        # Only the first reveal needs the full list, in queue and rubric order.
+        elif target and trace.group == target.group:
+            group.labels.extend(labels.get(m, 0) for m in revisions)
+    if saved:
+        for key, current in scoped.items():
+            previous = [i for i in saved[key].labels if label_mode.get(i) in (0, mode)]
+            groups[key].relabeled = previous != current
+    return version, groups
 
 
 def history(
     db: sqlite3.Connection,
-    review: ReviewState,
+    modes: dict[int, Mode],
     traces: dict[str, Trace],
     mode: int,
     stale: set[int],
     reveal: Reveal | None,
 ) -> list[Run]:
-    decisions = _decisions(review, traces)
-    scoped, label_mode = _relevant_labels(review, traces, mode)
-    group_snapshots = blind_snapshots(db)
-    mode_snapshots = blind_snapshots(db, mode=mode)
-    runs: list[Run] = []
-    found = False
-    for run, candidate, status, problem in db.execute(
+    records = db.execute(
         """
         SELECT j.id,j.candidate,j.status,j.problem FROM judge_runs j
         JOIN judge_revisions c ON j.candidate=c.id WHERE c.mode=? ORDER BY j.id DESC
     """,
         (mode,),
-    ):
+    ).fetchall()
+    if not records and reveal is None:
+        return []
+    mode_snapshots = blind_snapshots(db, mode=mode)
+    review_version, decisions = _decisions(db, modes, traces, mode, mode_snapshots, reveal)
+    runs: list[Run] = []
+    found = False
+    for run, candidate, status, problem in records:
         rows = db.execute(
             """
-            SELECT k.key,r.revision,r.result,r.blind_labels FROM judge_results r
+            SELECT k.key,r.revision,r.result,r.blind_labels IS NOT NULL FROM judge_results r
             JOIN ui_item_keys k ON k.item_id=r.item WHERE r.run=? ORDER BY r.item
         """,
             (run,),
         ).fetchall()
         predictions: list[Prediction] = []
-        for key, revision, raw, blind in rows:
+        for key, revision, raw, revealed in rows:
             trace = traces.get(key)
             if trace is None:
                 continue
-            labels = decisions[trace.group]
-            scoped_labels = scoped[trace.group]
-            remaining = scoped_labels.count(0) if blind is not None else labels.count(0)
+            group = decisions[trace.group]
+            remaining = group.scoped_remaining if revealed else group.remaining
             changed = revision != trace.revision
             if reveal and reveal.run == run and reveal.execution == key:
-                if remaining or changed or raw is None or reveal.review_version != review.version:
+                if remaining or changed or raw is None or reveal.review_version != review_version:
                     raise ReviewError("Complete blind review for every run of this input first.")
                 found = True
-                if blind is None:
-                    earliest = group_snapshots.get(trace.group)
-                    first_version = (
-                        min(earliest.version, review.version)
-                        if earliest is not None
-                        else review.version
-                    )
-                    first = mode_snapshots.setdefault(
-                        trace.group, BlindSnapshot(version=first_version, labels=labels)
-                    )
-                    group_snapshots.setdefault(trace.group, first)
-                    blind = first.model_dump_json()
+                if not revealed:
+                    first = mode_snapshots.get(trace.group)
+                    if first is None:
+                        earliest = blind_snapshots(db).get(trace.group)
+                        version = (
+                            min(earliest.version, review_version) if earliest else review_version
+                        )
+                        first = BlindSnapshot(version=version, labels=group.labels)
+                        group.relabeled = False
                     db.execute(
                         """UPDATE judge_results SET blind_labels=?,revealed=CURRENT_TIMESTAMP
                                WHERE run=? AND item=?""",
-                        (blind, run, trace.item),
+                        (first.model_dump_json(), run, trace.item),
                     )
-            saved = mode_snapshots.get(trace.group)
-            saved_scoped = (
-                [label_id for label_id in saved.labels if label_mode.get(label_id) in (0, mode)]
-                if saved is not None
-                else None
-            )
+                    revealed = True
             predictions.append(
                 Prediction(
                     execution=key,
                     revision=revision,
                     remaining=remaining,
                     done=raw is not None,
-                    stale=changed
-                    or candidate in stale
-                    or (
-                        blind is not None
-                        and (saved_scoped is None or saved_scoped != scoped_labels)
-                    ),
+                    stale=changed or candidate in stale or (bool(revealed) and group.relabeled),
                     result=(
                         Result.model_validate_json(raw)
-                        if blind is not None and raw is not None and not remaining
+                        if revealed and raw is not None and not remaining
                         else None
                     ),
                 )

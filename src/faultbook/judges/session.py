@@ -29,9 +29,9 @@ from faultbook.judges.models import (
 )
 from faultbook.judges.paid.judge import PaidJudge, PaidRun
 from faultbook.judges.results import history
-from faultbook.review.models import Mode
-from faultbook.review.queue import enqueue_new
-from faultbook.review.session import ReviewError, open_queue, read_queue
+from faultbook.review.models import Mode, ReviewItem
+from faultbook.review.queue import enqueue, enqueue_new
+from faultbook.review.session import ReviewError, read_modes
 
 
 def _candidates(
@@ -101,7 +101,11 @@ def _run(
 
 
 def judge(
-    database: UiDatabase, action: JudgeCommand, tasks: BackgroundTasks, paid: PaidJudge
+    database: UiDatabase,
+    action: JudgeCommand,
+    tasks: BackgroundTasks,
+    paid: PaidJudge,
+    verified_observations: set[bytes] | None = None,
 ) -> JudgeState:
     pricing = isinstance(action, Transition) and action.kind == "quote"
     reading = isinstance(action, Inspect) or pricing
@@ -111,13 +115,15 @@ def judge(
     if isinstance(action, Transition) and action.kind == "run":
         paid_run = _approve(database, action, paid)
     with database.read_connection() if reading else database.transaction() as db:
-        review = read_queue(db) if reading else open_queue(db)
-        mode = next((m for m in reversed(review.modes) if m.id == action.mode), None)
+        if not reading:
+            enqueue(db)
+        modes = read_modes(db)
+        mode = modes.get(action.mode)
         if not mode or mode.revision != action.rubric:
             raise ReviewError("Rubric changed. Reload before continuing.")
         traces = development(db)
         sources = source_fields(db)
-        eligible = eligible_traces(db, traces)
+        eligible = eligible_traces(db, traces, verified_observations)
         batch = batch_digest(eligible)
         candidates = _candidates(db, mode, batch, sources, paid)
         latest = candidates[-1] if candidates else None
@@ -171,7 +177,7 @@ def judge(
         candidates = _candidates(db, mode, batch, sources, paid)
         runs = history(
             db,
-            review,
+            modes,
             traces,
             mode.id,
             {c.id for c in candidates if c.stale},
@@ -184,7 +190,7 @@ def judge(
             candidates=candidates,
             runs=runs,
             batch=batch,
-            items=review.items,
+            items=[ReviewItem(id=t.key, revision=t.revision) for t in traces.values()],
             eligible=[t.key for t in eligible],
             preview=preview,
             request=request,

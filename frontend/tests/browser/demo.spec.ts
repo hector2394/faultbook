@@ -40,6 +40,12 @@ test('review fits a small laptop screen below the banner', async ({ page }) => {
     )
     expect(hidden, `install section ${state}`).toBeLessThanOrEqual(0)
   }
+  await page.setViewportSize({ width: 1024, height: 320 })
+  await transcript.scrollIntoViewIfNeeded()
+  await expect(transcript.getByRole('heading', { name: 'Question' })).toBeInViewport({ ratio: 1 })
+  await expect(
+    transcript.getByText('How much energy did Beacon Solar generate yesterday?'),
+  ).toBeInViewport({ ratio: 1 })
 })
 
 test('the example stays on the first phone screen below the banner', async ({ page }) => {
@@ -47,5 +53,33 @@ test('the example stays on the first phone screen below the banner', async ({ pa
   await page.goto('/')
   await expect(page.getByRole('link', { name: 'Review trace' })).toBeInViewport({ ratio: 1 })
   await page.getByText('Install or read the code').click()
+  await checkLayout(page)
+})
+
+test('start the exercise from the banner and choose whether to give public feedback', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const about = page.getByRole('complementary', { name: 'About this demo' })
+  await about.getByRole('link', { name: 'Try two runs yourself' }).click()
+  await expect(page).toHaveURL(/#\/review\/evidence\/try-001$/)
+  await expect(page.getByRole('heading', { name: 'try-001' })).toBeVisible()
+  const feedback = page.getByRole('main').getByRole('link', { name: 'Give feedback on GitHub' })
+  await expect(feedback).toHaveCount(0)
+  await page.keyboard.press('p')
+  await expect(page.getByText(/1 of 4 reviewed/)).toBeVisible()
+  await page.keyboard.press('j')
+  await expect(page.getByRole('heading', { name: 'try-002' })).toBeVisible()
+  await page.keyboard.press('p')
+  await expect(page.getByText(/2 of 4 reviewed/)).toBeVisible()
+  await expect(feedback).toHaveCount(0)
+  await page.getByText('Reveal judge').click()
+  await expect(feedback).toHaveAttribute(
+    'href',
+    'https://github.com/hector2394/faultbook/issues/new?template=review.yml',
+  )
+  await expect(feedback).toHaveAttribute('rel', /noreferrer/)
+  await expect(page.getByText('Use fictional examples only.', { exact: false })).toBeVisible()
+  await page.setViewportSize({ width: 375, height: 667 })
   await checkLayout(page)
 })

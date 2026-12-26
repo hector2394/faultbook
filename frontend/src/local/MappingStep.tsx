@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
+import { focusPanel } from '@/components/utils'
 import type { MappingSubmission, SavedMapping } from './api'
 import { MappingForm } from './MappingForm'
 import { mappingFields } from './mapping'
@@ -36,7 +37,9 @@ function SavedMappingForm({
 
   return (
     <form className="space-y-4 rounded-lg border bg-panel p-4 sm:p-5" onSubmit={validate}>
-      <h2>Review saved JSONL mapping</h2>
+      <h2 ref={focusPanel} tabIndex={-1} className="scroll-mt-2">
+        Review saved JSONL mapping
+      </h2>
       <p className="text-secondary">Saved mapping, version {saved.version}</p>
       <dl className="grid gap-3 sm:grid-cols-2">
         {mappingFields.map(([key, label]) => {
@@ -97,7 +100,7 @@ export function MappingStep({
   validated: boolean
   onValidate: (payload: MappingSubmission) => Promise<void>
 }) {
-  const [selected, setSelected] = useState<string>()
+  const [selected, setSelected] = useState<string | null>()
 
   if (selected && validated) return <p role="status">Mapping validated.</p>
   if (offer && selected === offer.revision) {
@@ -107,7 +110,7 @@ export function MappingStep({
         saved={offer}
         disabled={disabled}
         onValidate={onValidate}
-        onManual={() => setSelected(undefined)}
+        onManual={() => setSelected(null)}
       />
     )
   }
@@ -137,7 +140,12 @@ export function MappingStep({
           <StructuralDrift count={offer.new_fields} />
         </section>
       )}
-      <MappingForm disabled={disabled} validated={validated} onValidate={onValidate} />
+      <MappingForm
+        autoFocus={selected === null}
+        disabled={disabled}
+        validated={validated}
+        onValidate={onValidate}
+      />
     </>
   )
 }

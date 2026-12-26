@@ -120,12 +120,7 @@ class Project:
     def _read(self, item: int, *, bounded: bool) -> Item | None:
         connection = self.ui_database.transaction() if bounded else transaction(self._database)
         with connection as db:
-            detail = read_development_item(db, item, bounded=bounded)
-            if detail is not None:
-                policy.expose(
-                    db, detail.group_id, item, detail.revision, context_incomplete=bounded
-                )
-            return detail
+            return read_and_expose(db, item, bounded=bounded)
 
     def resolve(self, item: int, revision: int, selected: Fact, reason: str) -> None:
         """Choose a conflicting value at the revision the caller inspected."""
@@ -160,6 +155,13 @@ class Project:
             policy.retire(db, _group(db, item), reason)
 
 
+def read_and_expose(db: sqlite3.Connection, item: int, *, bounded: bool) -> Item | None:
+    detail = read_development_item(db, item, bounded=bounded)
+    if detail is not None:
+        policy.expose(db, detail.group_id, item, detail.revision, context_incomplete=bounded)
+    return detail
+
+
 def read_development_item(db: sqlite3.Connection, item: int, *, bounded: bool) -> Item | None:
     """Read the evidence within the caller's project transaction."""
     return _read_split(db, item, "development", bounded=bounded)
@@ -170,16 +172,20 @@ def read_test_item(db: sqlite3.Connection, item: int) -> Item | None:
     return _read_split(db, item, "test", bounded=True)
 
 
+def check_detail(db: sqlite3.Connection, item: int, split: Split) -> bool:
+    """Check the split and size limit before reading evidence in this transaction."""
+    row = db.execute(
+        "SELECT group_id FROM item_state WHERE id = ? AND split = ?", (item, split)
+    ).fetchone()
+    if row is None:
+        return False
+    enforce_detail_budget(db, item, row[0], max_rows=_VIEW_MAX_ROWS, max_bytes=_VIEW_MAX_BYTES)
+    return True
+
+
 def _read_split(db: sqlite3.Connection, item: int, split: Split, *, bounded: bool) -> Item | None:
-    if bounded:
-        group = db.execute(
-            "SELECT group_id FROM item_state WHERE id = ? AND split = ?", (item, split)
-        ).fetchone()
-        if group is None:
-            return None
-        enforce_detail_budget(
-            db, item, group[0], max_rows=_VIEW_MAX_ROWS, max_bytes=_VIEW_MAX_BYTES
-        )
+    if bounded and not check_detail(db, item, split):
+        return None
     db.row_factory = sqlite3.Row
     row = db.execute(
         """SELECT group_id, source, execution_id, revision, provisional, needs_confirmation,

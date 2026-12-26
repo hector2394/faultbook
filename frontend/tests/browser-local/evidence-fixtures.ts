@@ -26,7 +26,30 @@ export const test = base.extend<{ workspace: Workspace }>({
   },
 })
 
-type Row = { input: string; result: string; run?: string; input_id?: string }
+export async function holdNext(page: Page, path: string) {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(
+    path,
+    async (route) => {
+      await held
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  return release
+}
+
+type Row = {
+  input: string
+  result?: string
+  run?: string
+  input_id?: string
+  error?: string
+  calls?: string[]
+}
 const template = '{"input":"example","result":"example","run":"example","input_id":"example"}'
 
 export async function uploadEvidence(
@@ -54,6 +77,10 @@ export async function uploadEvidence(
   await page.getByRole('textbox', { name: /^Synthetic JSON template/ }).fill(template)
   await page.getByLabel('Input', { exact: true }).fill('/input')
   await page.getByLabel('Actual response', { exact: true }).fill('/result')
+  if (all.some((r) => r.error))
+    await page.getByLabel('Execution error', { exact: true }).fill('/error')
+  if (all.some((r) => r.calls))
+    await page.getByLabel('Ordered evidence', { exact: true }).fill('/calls')
   if (all[0]?.run) await page.getByLabel('Execution ID', { exact: true }).fill('/run')
   if (all[0]?.input_id) await page.getByLabel('Input ID', { exact: true }).fill('/input_id')
   await page.getByLabel('Confirm actual response', { exact: true }).check()
@@ -84,11 +111,11 @@ export async function openReview(page: Page) {
   await expect(page.getByRole('heading', { name: 'Review evidence', exact: true })).toBeVisible()
 }
 
-export async function createMode(page: Page) {
+export async function createMode(page: Page, name = 'Units') {
   await page.getByText('Group notes').click()
   await page.getByText('New mode').click()
   for (const [label, value] of Object.entries({
-    Name: 'Units',
+    Name: name,
     Definition: 'Units are missing',
     'Decision rule': 'Require a unit',
     'Pass example': '8 m',
@@ -97,5 +124,5 @@ export async function createMode(page: Page) {
     await page.getByLabel(label, { exact: true }).fill(value)
   }
   await page.getByText('Save mode').click()
-  await expect(page.getByLabel('Target mode').getByRole('option', { name: 'Units' })).toHaveCount(1)
+  await expect(page.getByLabel('Target mode').getByRole('option', { name })).toHaveCount(1)
 }

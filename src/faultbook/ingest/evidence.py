@@ -4,6 +4,7 @@ import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from faultbook.ingest.errors import ImportRejected
 from faultbook.ingest.records import (
     ABSENT,
     Identity,
@@ -19,6 +20,12 @@ from faultbook.ingest.records import (
 
 type Field = tuple[list[Json], Json]
 
+# Only repeated fields can conflict. Separate counts let SQLite use both covering indexes.
+ITEM_CONFLICT = """CASE WHEN
+    (SELECT count(*) FROM facts WHERE item_id=i.id)
+    > (SELECT count(DISTINCT field) FROM facts WHERE item_id=i.id)
+THEN i.conflicting ELSE 0 END"""
+
 
 @dataclass(frozen=True)
 class Fact:
@@ -33,37 +40,62 @@ class Fact:
 
 
 def read_facts(db: sqlite3.Connection, item: int) -> Iterator[Fact]:
+    sources: dict[int, list[int]] = {}
+    for fact, batch in db.execute(
+        """SELECT DISTINCT c.fact_id, f.batch_id FROM facts t
+           JOIN contributions c ON c.fact_id = t.id
+           JOIN fragments f ON f.id = c.fragment_id
+           WHERE t.item_id = ? ORDER BY c.fact_id, f.batch_id""",
+        (item,),
+    ):
+        sources.setdefault(fact, []).append(batch)
     for key, value, first, fact in db.execute(
         "SELECT field, value, first_batch, id FROM facts WHERE item_id = ? ORDER BY field, digest",
         (item,),
     ):
-        sources = db.execute(
-            """SELECT DISTINCT f.batch_id FROM contributions c
-               JOIN fragments f ON f.id = c.fragment_id WHERE c.fact_id = ? ORDER BY f.batch_id""",
-            (fact,),
-        )
-        yield Fact(tuple(json.loads(key)), json.loads(value), first, tuple(b for (b,) in sources))
+        yield Fact(tuple(json.loads(key)), json.loads(value), first, tuple(sources.pop(fact, [])))
 
 
 def stage(db: sqlite3.Connection, batch: int, item: int, row: Record, digest: str) -> None:
-    fragment: int = db.execute(
-        "INSERT INTO fragments(batch_id, item_id, line, pointer) VALUES (?,?,?,?) RETURNING id",
+    fragment = db.execute(
+        "INSERT INTO fragments(batch_id, item_id, line, pointer) VALUES (?,?,?,?)",
         (batch, item, row.location.line, row.location.pointer),
-    ).fetchone()[0]
+    ).lastrowid
+    if row.external:
+        grade = row.external
+        created = db.execute(
+            """INSERT INTO external_verdicts(batch,item,passed,error,version)
+               VALUES (?,?,?,?,?) ON CONFLICT(batch,item) DO NOTHING""",
+            (
+                batch,
+                item,
+                grade.passed,
+                canonical(grade.error) if grade.error is not None else None,
+                canonical(grade.version) if grade.version is not None else None,
+            ),
+        )
+        if not created.rowcount:
+            raise ImportRejected("Supply one external verdict per execution in a batch.")
     for path, value in fields(row, digest):
         key = canonical(path)
         encoded = canonical(value)
         token = hashlib.sha256(encoded.encode()).hexdigest()
-        db.execute(
+        inserted = db.execute(
             """INSERT INTO facts(item_id, field, value, digest, first_batch) VALUES (?,?,?,?,?)
                ON CONFLICT(item_id, field, digest) DO NOTHING""",
             (item, key, encoded, token, batch),
         )
+        fact = inserted.lastrowid
+        if not inserted.rowcount:
+            # A repeated value must link to the original fact.
+            fact = db.execute(
+                "SELECT id FROM facts WHERE item_id = ? AND field = ? AND digest = ?",
+                (item, key, token),
+            ).fetchone()[0]
         db.execute(
-            """INSERT INTO contributions(fragment_id, fact_id)
-               SELECT ?, id FROM facts WHERE item_id = ? AND field = ? AND digest = ?
+            """INSERT INTO contributions(fragment_id, fact_id) VALUES (?, ?)
                ON CONFLICT(fragment_id, fact_id) DO NOTHING""",
-            (fragment, item, key, token),
+            (fragment, fact),
         )
 
 
@@ -134,6 +166,8 @@ def validate(row: Record) -> None:
     if type(row) is not Record or type(row.location) is not Location:
         raise ValueError("Expected a located record")
     _check_ids(row.input_id, row.execution_id, row.conversation_id)
+    if row.external and (row.input_id is None or row.execution_id is None):
+        raise ValueError("An external grade needs input and execution identities")
     for step in row.steps:
         if type(step) is not Step:
             raise ValueError("Expected a step")

@@ -13,9 +13,9 @@ from faultbook.judges.blind.report import BlindPlan, summarize
 from faultbook.judges.checks import Payload, Result, Snapshot
 from faultbook.judges.jobs import run_check
 from faultbook.stats.scoring import Observation
-from tests.api.test_blind_tests import PLAN, freeze, lock, meter, send
+from tests.api.test_blind_tests import PLAN, freeze, label, lock, meter, refuse, send, start
 from tests.api.test_ingest import ROW, client
-from tests.api.test_judges import setup
+from tests.api.test_judges import INSPECT, JUDGES, setup
 
 
 def test_upgrade_from_25_preserves_scored_and_interrupted_tests(
@@ -102,3 +102,29 @@ def test_upgrade_from_25_preserves_scored_and_interrupted_tests(
         assert saved == scored
         assert (ready["status"], ready["read"]) == ("ready", 2)
         assert calls == [remaining]
+
+
+def test_previous_text_checks_keep_reports_but_cannot_resume_after_upgrade(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        setup(ui, ROW)
+        freeze(ui)
+        lock(ui, meter(1))
+        send(ui, **start(ui))
+        report = label(ui, 1, lambda _: "Absent")["tests"][0]["report"]
+        assert report
+        lock(ui, meter(2), meter(3))
+        send(ui, **start(ui))
+    with project.ui_database.transaction() as db:
+        db.execute("UPDATE judge_revisions SET snapshot=json_set(snapshot,'$.check_version',1)")
+        db.execute("UPDATE blind_tests SET status='interrupted' WHERE id=2")
+        db.execute("UPDATE blind_test_items SET result=NULL WHERE test=2 AND position=2")
+    with client(Project("trial", home=tmp_path)) as ui:
+        state = send(ui, kind="list")
+        stopped, scored = state["tests"]
+        assert scored["report"] == report and scored["stale"]
+        assert stopped["stale"] and stopped["read"] == 1
+        assert state["judge"] is None
+        assert "changed" in refuse(ui, kind="resume", test=2)
+        (candidate,) = ui.post(JUDGES, json=INSPECT).raise_for_status().json()["candidates"]
+        assert candidate["stale"]

@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 
 from faultbook.ingest.database import MIGRATIONS
+from faultbook.ingest.jsonl.diagnostics import IdentityKeys
 from faultbook.ingest.project import Project
 from faultbook.ingest.records import Batch, Json, Location, Outcome, Part, Record, Step, canonical
+from faultbook.ingest.ui_reservations import issues_allowed
 
 PROMPT: list[Json] = [{"role": "user", "content": "Which meter?"}]
 LOG = Record(
@@ -84,6 +86,7 @@ def test_a_reply_is_not_a_candidate_input(project: Project, source: Path) -> Non
         [],
         [{"role": "user", "content": [{"type": "tool_result", "content": "South"}]}],
         [{"role": "user", "parts": [{"functionResponse": {"name": "lookup"}}]}],
+        [{"role": "user", "parts": {"functionResponse": {"name": "lookup"}}}],
     ],
 )
 def test_a_reserved_plain_question_cannot_reappear_in_one_user_message(
@@ -95,6 +98,31 @@ def test_a_reserved_plain_question_cannot_reappear_in_one_user_message(
     part = replace(INPUT_PART, value=[block, *history])
     project.import_file(TRACE, source, lambda _: [replace(LOG, parts=(part,), steps=())])
     assert project.development_ids() == ()
+
+
+@pytest.mark.parametrize("standalone", [False, True])
+@pytest.mark.parametrize("reserved_first", [False, True])
+@pytest.mark.parametrize("field", ["content", "parts"])
+def test_a_single_text_object_shares_a_plain_reservation(
+    project: Project, source: Path, field: str, reserved_first: bool, standalone: bool
+) -> None:
+    block: Json = {"type": "input_text", "text": "Which meter?"}
+    message: Json = {"role": "user", field: block}
+    plain = replace(ROW, input="Which meter?")
+    trace = replace(
+        ROW, input_id=None, input=message if standalone else [message], execution_id="other"
+    )
+    if reserved_first:
+        project.import_file(AUDIT, source, lambda _: [plain])
+        with project.ui_database.read_connection() as db:
+            assert not issues_allowed(db, (IdentityKeys.from_record(trace, TRACE.source),))
+    source.write_bytes(b"second export")
+    project.import_file(TRACE, source, lambda _: [trace])
+    if not reserved_first:
+        source.write_bytes(b"reserved")
+        project.import_file(AUDIT, source, lambda _: [plain])
+    assert project.development_ids() == ()
+    assert project.read(1) is None and project.read(2) is None
 
 
 def test_different_system_context_stays_independent(project: Project, source: Path) -> None:

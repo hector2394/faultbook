@@ -1,5 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react'
-import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
+import { memo, useEffect, useMemo, useRef } from 'react'
+import {
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+  type ColumnDef,
+  type Row,
+} from '@tanstack/react-table'
 import { Outcome } from './Outcome'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/components/utils'
@@ -67,6 +73,21 @@ function columns(groups: InputGroups): ColumnDef<Item>[] {
   ]
 }
 
+const ItemRow = memo(function ItemRow({ row, current }: { row: Row<Item>; current: boolean }) {
+  return (
+    <tr
+      data-current={current}
+      className="hover:bg-muted focus-within:bg-accent data-[current=true]:bg-accent"
+    >
+      {row.getVisibleCells().map((cell) => (
+        <td key={cell.id} data-title={cell.column.id}>
+          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+        </td>
+      ))}
+    </tr>
+  )
+})
+
 export function ItemTable({ state }: { state: ItemsState }) {
   const { filtered, selected, select } = state
   const selection = filtered.findIndex((item) => item.trace.id === selected)
@@ -93,10 +114,9 @@ export function ItemTable({ state }: { state: ItemsState }) {
       const step = moveBy(event)
       if (!step) return
       event.preventDefault()
-      const current = filtered.findIndex(
-        (item) => document.activeElement?.getAttribute('href') === itemLink(item.trace.id),
-      )
-      const next = filtered[current < 0 ? start : current + step]
+      const active = document.activeElement?.getAttribute('href')
+      const current = data.findIndex((item) => active === itemLink(item.trace.id))
+      const next = filtered[current < 0 ? start : start + current + step]
       if (next) {
         if (next.trace.id === selected)
           body.current?.querySelector<HTMLAnchorElement>('tr[data-current=true] a')?.focus()
@@ -105,7 +125,7 @@ export function ItemTable({ state }: { state: ItemsState }) {
     }
     window.addEventListener('keydown', navigate)
     return () => window.removeEventListener('keydown', navigate)
-  }, [filtered, selected, select, start])
+  }, [data, filtered, selected, select, start])
   return (
     <>
       <div className="panel">
@@ -126,17 +146,7 @@ export function ItemTable({ state }: { state: ItemsState }) {
           </thead>
           <tbody ref={body}>
             {table.getRowModel().rows.map((row) => (
-              <tr
-                key={row.id}
-                data-current={row.id === selected}
-                className="hover:bg-muted focus-within:bg-accent data-[current=true]:bg-accent"
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <td key={cell.id} data-title={cell.column.id}>
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </td>
-                ))}
-              </tr>
+              <ItemRow key={row.id} row={row} current={row.id === selected} />
             ))}
           </tbody>
         </table>

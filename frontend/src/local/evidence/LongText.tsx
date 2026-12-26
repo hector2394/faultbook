@@ -1,27 +1,35 @@
-import { useEffect, useRef, useState } from 'react'
+import { watchOverflow } from '@/components/utils'
+
+// WebKit can stop painting the tail of a long word. Extra breaks slow Firefox down.
+const wordLimit = 2048
+
+function wrapLongWords(text: string) {
+  if (text.length <= wordLimit || !globalThis.CSS?.supports('-webkit-hyphens', 'none')) return text
+  const parts: React.ReactNode[] = []
+  let start = 0
+  for (const match of text.matchAll(/[^ \r\n\t]+/g)) {
+    const word = match[0]
+    if (word.length <= wordLimit) continue
+    const graphemes = new Intl.Segmenter().segment(word)
+    for (let i = wordLimit; i < word.length; i += wordLimit) {
+      const end = match.index + graphemes.containing(i)!.index
+      if (end <= start) continue
+      parts.push(text.slice(start, end), <wbr key={end} />)
+      start = end
+    }
+  }
+  if (!start) return text
+  parts.push(text.slice(start))
+  return parts
+}
 
 export function LongText({ text }: { text: string }) {
-  const box = useRef<HTMLPreElement>(null)
-  const [scrolls, setScrolls] = useState(false)
-
-  useEffect(() => {
-    const element = box.current
-    if (!element) return
-    const observer = new ResizeObserver(() =>
-      setScrolls(element.scrollHeight > element.clientHeight),
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [text])
-
   return (
     <pre
-      ref={box}
+      ref={watchOverflow}
       className="max-h-96 overflow-auto font-mono whitespace-pre-wrap [overflow-wrap:anywhere]"
-      // Keyboard users can only scroll a box that takes focus.
-      tabIndex={scrolls ? 0 : undefined}
     >
-      {text === '' ? 'Empty text' : text}
+      {text === '' ? 'Empty text' : wrapLongWords(text)}
     </pre>
   )
 }

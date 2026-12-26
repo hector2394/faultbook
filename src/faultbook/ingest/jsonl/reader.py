@@ -69,7 +69,7 @@ def _check_shape(value: Json, remaining: int = MAX_VALUES, depth: int = 0, width
     return remaining
 
 
-def _decode(raw: bytes) -> dict[str, Json]:
+def decode_object(raw: bytes) -> dict[str, Json]:
     if not raw.strip(b" \t\r\n"):
         raise Problem("blank_line")
     try:
@@ -169,7 +169,7 @@ def _process_row(
     *,
     check_reuse: bool,
 ) -> Record | None:
-    row = _decode(raw)
+    row = decode_object(raw)
     report.objects += 1
     if is_otlp(row):
         raise Problem("otlp")
@@ -274,7 +274,7 @@ def preview_jsonl(
 
 def _row_identity(raw: bytes, mapping: FieldMapping, line: int) -> Record | None:
     try:
-        return mapped_identity(_decode(raw), mapping, line)
+        return mapped_identity(decode_object(raw), mapping, line)
     except Problem:
         return None
 

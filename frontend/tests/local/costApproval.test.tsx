@@ -24,6 +24,7 @@ function show(requests: number, skipped: number, second?: Partial<Props['quote']
       quote={quote}
       second={second ? { ...quote, token: 'other', ...second } : undefined}
       busy={false}
+      setPending={() => {}}
       approve={() => {}}
       cancel={() => {}}
     />,

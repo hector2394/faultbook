@@ -4,6 +4,7 @@ import type { LocalApi } from '@/local/api'
 import type { components } from '@/local/openapi'
 import { control } from '@/review/local/fields'
 import { describeRule } from './BlindReport'
+import { SampleAdvice, useSamplePlan } from './SampleAdvice'
 import { describeLeftOut } from './leftOut'
 
 type Types = components['schemas']
@@ -14,18 +15,21 @@ type Start = Omit<Extract<BlindCommand, { kind: 'start' }>, 'mode'>
 const text = { required: true, maxLength: 4000, pattern: '.*\\S.*', title: 'Enter some text' }
 
 export function StartForm({
+  plan,
   judge,
   alternatives,
   locked,
   busy,
   start,
 }: {
+  plan: LocalApi['planBlindTest']
   alternatives?: Types['FrozenJudge'][]
   judge: Types['FrozenJudge']
   locked: Types['LockedInputs']
   busy: boolean
   start: (action: Start) => void
 }) {
+  const advice = useSamplePlan(plan, locked.available)
   const [compare, setCompare] = useState(0)
   const comparison = alternatives?.find((item) => item.id === compare)
   const [drawn, setDrawn] = useState('')
@@ -70,7 +74,7 @@ export function StartForm({
       aria-label="Start a blind test"
       onSubmit={(event) => {
         event.preventDefault()
-        submit(new FormData(event.currentTarget))
+        if (!advice.pending) submit(new FormData(event.currentTarget))
       }}
     >
       <fieldset disabled={busy} className="min-w-0 space-y-4 rounded-lg border p-5">
@@ -139,15 +143,17 @@ export function StartForm({
                 max="100"
                 step="any"
                 name={name}
+                onChange={(event) => advice.change(name, event.target.value)}
                 className={control}
               />
             </label>
           ))}
         </div>
-        <p className="text-secondary">
-          Even a perfect judge needs 17 failures to meet a 20% miss limit and 36 to meet 10%. False
-          alarms need the same number of passes.
-        </p>
+        <SampleAdvice
+          available={locked.available}
+          pending={advice.pending}
+          result={advice.result}
+        />
         {sources.length > 0 && (
           <div className="space-y-2">
             {sources.map((source) => (
@@ -165,7 +171,7 @@ export function StartForm({
           <input type="checkbox" required /> I will label every input. Labels are final and these
           inputs cannot be tested again
         </label>
-        <Button type="submit">
+        <Button type="submit" disabled={advice.pending}>
           {rule.check === 'model' || comparison?.snapshot.settings.rule.check === 'model'
             ? 'See the cost'
             : 'Start blind test'}

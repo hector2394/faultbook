@@ -6,20 +6,22 @@ For OTLP messages, a judge can read plain strings and text blocks in `parts` or 
 
 ## In the app
 
-1. Choose **Import**, then a source name and a file. Use the same source name for every export from the same agent, and for the span and log files of the same runs.
+1. Choose **Import**, then a file up to 125 MiB and a source name. Use the same source name for every export from the same agent, and for the span and log files of the same runs.
 2. Choose how the runs will be used. **Development** and **Challenge cases** are for reading and labeling. **Reserved test** and **Reserved audit** stay hidden.
 3. For ordinary JSONL, map the fields using a made-up example row with the same shape, and confirm which field holds the actual response. OTLP files skip this step, even with a `.jsonl` extension.
-4. Read the validation result and confirm the save. No run is added before you confirm.
+4. The app moves focus to the validation result. Correct any errors or choose **Confirm import** to save. No run is added before you confirm.
 
-Importing the same file again adds nothing. A later file with the same execution IDs fills gaps in the runs you already have.
+If the file is too large, the app keeps your source and sampling role. Choose a smaller file and try again. Importing the same file again adds nothing. A later file with the same execution IDs fills gaps in the runs you already have.
 
 If the service restarts during an import, upload the file again unless the receipt says it was saved.
 
 ### Mapping
 
+If the file already contains a grader’s decisions, [map external verdicts](external-verdicts.md) to keep them hidden until review ends.
+
 Map **Ordered evidence** to an array to read its entries in order. **Private metadata (optional)** keeps extra fields in the project without showing their values. Its paths cannot overlap other mapped fields.
 
-After a successful development import, the app can offer the same mapping for that source. It checks every row first and asks you to confirm the response field again. When a mapping cannot be reused, the receipt says why.
+After a successful development import, the app can offer the same mapping for that source. Review the fields and confirm the response again, or choose **Use a new mapping** to start with a blank form. The app checks every row before you can save. When a mapping cannot be reused, the receipt says why.
 
 For development files, the receipt lists up to 20 validation errors with line numbers. Reserved files show counts only. If a project holds reserved runs and faultbook cannot tell which run an invalid row belongs to, it also shows counts only.
 
@@ -27,13 +29,15 @@ For development files, the receipt lists up to 20 validation errors with line nu
 
 A reserved import returns counts and nothing else. A rerun of a reserved question stays reserved, even if a later file is imported as Development. If you had already opened that run, it becomes unavailable and its history records that you saw it.
 
-One user message containing only a single text block shares the reservation of the same plain question. System instructions and extra fields can distinguish requests. Faultbook checks existing projects when you open them and keeps the original evidence. Sharing a reservation never merges the runs.
+A single user message with one text block shares the reservation of the same plain question. The message and the block can each appear on their own or in a list. System instructions and extra fields can distinguish requests. Faultbook checks existing projects when you open them and keeps the original evidence. Sharing a reservation never merges the runs.
 
 Challenge cases are hand-picked, so they cannot estimate how often a failure happens. The app has no option to declare a random sample. The local API accepts one with its population and procedure, but refuses it for a file already imported as Challenge under the same source. Faultbook does not check that a sample is representative.
 
 ### Browse and compare
 
-In **Items**, search by input, source or producer ID, or filter by outcome or **Conflict**. Use J and K or the arrow keys to move and Enter to open a run. Each page shows up to 25 development runs. Listing a run counts as seeing it.
+In **Items**, search the input and producer ID previews or the source. You can also filter by outcome, **Conflict** or **Needs review**. Choose **Search** to apply changes before paging. If the producer ID is missing or too large to preview, the list shows the trace number instead.
+
+Search brings the first match into focus. Use J and K or the arrow keys to move and Enter to open a run. **Back to items** returns to the same row. Each page shows up to 25 development runs. Listing a run counts as seeing it.
 
 A run shows every call with its full input and result. If a trace holds more than two million characters or 512 calls, the page says that some evidence is missing. Ordered evidence from a JSONL row has the same character limit.
 

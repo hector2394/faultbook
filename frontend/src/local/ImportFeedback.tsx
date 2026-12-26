@@ -1,3 +1,4 @@
+import { LoaderCircle } from 'lucide-react'
 import {
   isReserved,
   type ImportSplit,
@@ -117,8 +118,26 @@ function CheckedFile({ format, rows }: { format: ImportStatus['format']; rows: n
   )
 }
 
+function showProgress(message: HTMLParagraphElement | null) {
+  message?.scrollIntoView({ block: 'nearest' })
+}
+
 export function ImportFeedback({ job, busy }: { job?: ImportStatus; busy: string }) {
-  if (busy) return <p role="status">{busy}</p>
+  if (busy) {
+    return (
+      <p
+        role="status"
+        ref={showProgress}
+        className="flex scroll-my-2 items-center gap-2 font-medium"
+      >
+        <LoaderCircle
+          aria-hidden="true"
+          className="size-4 shrink-0 text-link motion-safe:animate-spin"
+        />
+        {busy}
+      </p>
+    )
+  }
   if (!job) return null
   const reserved = isReserved(job.split)
   switch (job.status) {

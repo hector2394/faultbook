@@ -5,6 +5,7 @@ import pytest
 from faultbook.ingest.records import (
     ABSENT,
     Batch,
+    ExternalGrade,
     Json,
     Location,
     Outcome,
@@ -34,6 +35,11 @@ def test_batch_preserves_provenance_and_rechecks_mapping() -> None:
     assert replace(batch, adapter="jsonl/2").mapping_fingerprint != batch.mapping_fingerprint
     assert reordered.versions["model"] is None
     assert reordered.file_fingerprint == batch.file_fingerprint
+
+
+def test_external_grade_rejects_invalid_unicode_even_without_a_jsonl_mapping() -> None:
+    with pytest.raises(ValueError, match="Invalid external version"):
+        ExternalGrade(True, None, "release\ud800")
 
 
 def test_partial_evidence_distinguishes_unobserved_and_explicit_null() -> None:

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import type { Item, Span } from '@/ingest/display'
 import { evidenceLink } from '@/layout/navigation'
 import { useCalls } from '@/trace/Transcript'
@@ -23,17 +23,23 @@ export function useEvidence(item: Item, step?: Span) {
     locating.current = false
   }, [step, inspect])
 
-  function locate(callId: string) {
-    const span = item.spans.find((entry) => entry.callId === callId)
-    if (!span) return
-    if (span === step) return focusStep(span)
-    locating.current = true
-    window.location.hash = evidenceLink(item, span.id)
-  }
-  function open(span: Span) {
-    if (span !== step) window.location.hash = evidenceLink(item, span.id)
-    else if (span.callId) inspect(span.callId)
-  }
+  const locate = useCallback(
+    (callId: string) => {
+      const span = item.spans.find((entry) => entry.callId === callId)
+      if (!span) return
+      if (span === step) return focusStep(span)
+      locating.current = true
+      window.location.hash = evidenceLink(item, span.id)
+    },
+    [item, step],
+  )
+  const open = useCallback(
+    (span: Span) => {
+      if (span !== step) window.location.hash = evidenceLink(item, span.id)
+      else if (span.callId) inspect(span.callId)
+    },
+    [item, step, inspect],
+  )
 
   return { calls, open, locate }
 }

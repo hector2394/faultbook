@@ -1,7 +1,7 @@
-import { Button } from '@/components/ui/button'
-import { itemHref } from '@/local/itemRoutes'
+import { memo, useMemo } from 'react'
 import type { components } from '@/local/openapi'
 import type { State } from '@/review/local/session'
+import { Predictions } from './Predictions'
 
 type Types = components['schemas']
 
@@ -36,19 +36,27 @@ export function Changes({
   )
 }
 
-export function History({
-  data,
-  state,
-  project,
-  reveal,
-  disabled,
-}: {
+type HistoryProps = {
   data: Types['JudgeState']
   state: State
   project: string
   reveal: (run: number, id: string) => void
-  disabled: boolean
-}) {
+  revealed?: { run: number; execution: string }
+}
+
+export function History({ disabled, ...props }: HistoryProps & { disabled: boolean }) {
+  return (
+    <fieldset className="min-w-0" disabled={disabled} aria-label="Judge history">
+      <Entries {...props} />
+    </fieldset>
+  )
+}
+
+const Entries = memo(function Entries({ data, state, project, reveal, revealed }: HistoryProps) {
+  const positions = useMemo(
+    () => new Map(state.items.map(({ id, revision }, index) => [id, { index, revision }])),
+    [state.items],
+  )
   return (
     <section className="space-y-4">
       <h2>Revision history</h2>
@@ -99,47 +107,17 @@ export function History({
               Unsuccessful checks · {count('Missing evidence') + count('Check error')}
             </p>
             {run.predictions.length < run.total && <p>Some traces are no longer available.</p>}
-            {run.predictions.map((p) => {
-              const index = state.items.findIndex((t) => t.id === p.execution)
-              const changed = state.items[index]?.revision !== p.revision
-              return (
-                <div key={p.execution} className="space-y-1 border-t pt-3 text-sm">
-                  <a className="text-link underline" href={itemHref(project, p.execution)}>
-                    {changed ? 'Current trace' : 'Trace'} #{index + 1}
-                  </a>{' '}
-                  · Evidence v{p.revision}
-                  {p.stale ? ' · Stale' : ''}
-                  {p.result ? (
-                    <p>
-                      <strong>{p.result.status}</strong> · {p.result.reason}
-                    </p>
-                  ) : !p.done ? (
-                    <p>No result recorded yet.</p>
-                  ) : changed ? (
-                    <p>Evidence changed. Run a fresh revision.</p>
-                  ) : p.remaining ? (
-                    <p>
-                      Hidden · {p.remaining} blind decisions left for this input. Finish Outcome and
-                      all failure modes.
-                    </p>
-                  ) : (
-                    <div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={disabled}
-                        onClick={() => reveal(run.id, p.execution)}
-                      >
-                        Reveal result
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )
-            })}
+            <Predictions
+              run={run.id}
+              rows={run.predictions}
+              project={project}
+              positions={positions}
+              reveal={reveal}
+              requested={revealed?.run === run.id ? revealed.execution : undefined}
+            />
           </article>
         )
       })}
     </section>
   )
-}
+})

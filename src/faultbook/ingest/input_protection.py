@@ -26,11 +26,15 @@ def _request_keys(value: Json) -> Iterator[str]:
         normalized = [plain_request(message) for message in value]
         if normalized != value:
             yield fingerprint(normalized)
-        match normalized:
-            case [{"role": "user", "content": str(text)} as message] if len(message) == 2:
-                yield fingerprint(text)
-            case _:
-                return
+    elif isinstance(value, dict):
+        normalized = [plain_request(value)]
+    else:
+        return
+    match normalized:
+        case [{"role": "user", "content": str(text)} as message] if len(message) == 2:
+            yield fingerprint(text)
+        case _:
+            return
 
 
 def _digests(field: str, content: str) -> Iterator[str]:
@@ -63,10 +67,10 @@ def input_digests(messages: Json) -> Iterator[str]:
 
 def refresh_text_links(db: sqlite3.Connection) -> None:
     # Older importers can add batches without indexing equivalent message formats.
-    db.execute("""CREATE TABLE IF NOT EXISTS linked_text_batches (
+    db.execute("""CREATE TABLE IF NOT EXISTS linked_request_batches (
         batch INTEGER PRIMARY KEY REFERENCES batches
     ) STRICT""")
-    pending = db.execute("SELECT id FROM batches EXCEPT SELECT batch FROM linked_text_batches")
+    pending = db.execute("SELECT id FROM batches EXCEPT SELECT batch FROM linked_request_batches")
     for (batch,) in pending:
         link_inputs(db, batch=batch)
 
@@ -75,7 +79,7 @@ def link_inputs(db: sqlite3.Connection, *, batch: int, prior: int = 0) -> None:
     for item, field, content in db.execute(_INPUTS + " AND first_batch=?", (batch,)):
         for digest in _digests(field, content):
             _link(db, item, digest, prior)
-    db.execute("INSERT INTO linked_text_batches VALUES (?)", (batch,))
+    db.execute("INSERT INTO linked_request_batches VALUES (?)", (batch,))
 
 
 def _link(db: sqlite3.Connection, item: int, digest: str, prior: int) -> None:
