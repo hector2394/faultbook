@@ -1,11 +1,12 @@
 import { href } from './navigation'
+import { Help } from './Help'
 
 declare const __VERSION__: string
 
 const repository = 'https://github.com/hector2394/faultbook'
 const wheel = `${repository}/releases/download/v${__VERSION__}/faultbook-${__VERSION__}-py3-none-any.whl`
 
-export function DemoBanner() {
+export function DemoBanner({ practicing }: { practicing: boolean }) {
   return (
     <aside
       aria-label="About this demo"
@@ -21,7 +22,8 @@ export function DemoBanner() {
         </a>
       </p>
       <p className="mt-1 text-xs">
-        All data here is fictional. On GitHub Pages, GitHub records visitors&apos; IP addresses.
+        All data here is fictional. On GitHub Pages, GitHub records visitors&apos; IP addresses.{' '}
+        <Help area="demo" practicing={practicing} />
       </p>
       <details className="mt-1">
         <summary className="cursor-pointer text-link">Install or read the code</summary>

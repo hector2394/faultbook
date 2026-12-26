@@ -14,6 +14,12 @@ The judge report shows observed counts for paired verdicts. A missing verdict me
 - **[Review](src/review/ReviewPage.tsx)** shows saved development decisions or an editable practice queue. Press `?` for shortcuts. Number keys switch modes outside Practice. In Practice they leave the current item selected. A failed answer needs a note. Defer leaves the run unresolved. Reveal the judge only after labeling every run for the same input.
 - **[Practice history](src/review/labels.ts)** stays in the current tab until reload or **Reset practice**. Undo records a reversal. Editing after reveal marks a decision as informed. Practice never changes the reports.
 
+## Optional activity counts
+
+Open **Help & activity** to turn on a local tally for a walkthrough. Counting starts with the current page. Each reload adds a page load. Entering Practice adds a visit, moving between its traces keeps the same visit, and revealing a judge adds one reveal. An import counts when you confirm the simulation. The installed app keeps a separate tally of page loads and successful import confirmations for all projects at the current local address. Restoring a receipt after reload does not count again.
+
+Only the totals go into browser storage. You can select them to share manually. The app never sends them. Choose **Turn off and erase counts** to remove them. A different browser or address has its own setting. Concurrent tabs and interrupted requests can miss events. These counts cannot establish how many people used the app.
+
 ## Try a simulated import
 
 Open **Items** and choose **Import examples**. The tab holds the simulated executions, mappings and decisions until reload. No files are read, uploaded or saved. Validation, matching and conflict counts follow scripted examples. They do not measure importer performance.

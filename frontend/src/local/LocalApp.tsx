@@ -1,6 +1,7 @@
 import { Workspace } from '@/review/local/Workspace'
 import { useEffect, useRef, useState } from 'react'
 import { ThemeMenu } from '@/layout/ThemeMenu'
+import { Help } from '@/layout/Help'
 import { ImportedVerdicts } from './ImportedVerdicts'
 import { Regressions } from './regressions/Regressions'
 import { CompareRuns } from './compare/CompareRuns'
@@ -130,6 +131,7 @@ export function LocalApp(connection: WorkspaceConnection) {
           <span className="ml-auto text-secondary">
             {mode === 'read-only' ? 'Read-only demo' : 'Local project'}
           </span>
+          {mode === 'local' && <Help area="local" />}
           <ThemeMenu />
         </div>
       </header>

@@ -83,7 +83,7 @@ export function ImportWizard({ adapter, workspace, apply }: Props) {
           <span className="badge bg-accent text-link">Simulation</span>
         </div>
         <p className="mt-2 text-[13px] text-secondary">
-          Synthetic data only. Nothing is uploaded or saved. Reloading clears this tab’s imports.
+          Synthetic data only. No files are uploaded. Reloading clears this tab’s imports.
         </p>
       </div>
       {stage.kind !== 'choose' && (

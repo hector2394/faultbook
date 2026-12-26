@@ -51,6 +51,8 @@ The guides cover [importing your own runs](docs/import.md), [comparing saved bat
 
 ## Configuration
 
+**Help & activity** offers [optional counts](frontend/README.md#optional-activity-counts) for a walkthrough. Counting starts off. Totals stay in the browser until you erase them or clear site data.
+
 | Name | Required | What it does |
 |---|---|---|
 | `--project` | No | Opens or creates a project by name. The default is `default`. |
