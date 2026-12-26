@@ -5,7 +5,7 @@ import { test } from './evidence-fixtures'
 test('blindly review a Promptfoo-style export before revealing the external verdicts', async ({
   workspace: { page },
 }) => {
-  const version = 'meter-check-v2'
+  const version = 'meter-check-v2-🔬'
   const testInput = { vars: { case_id: 'one', question: 'Report the reading' }, grader: version }
   const entries = [
     {

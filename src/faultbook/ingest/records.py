@@ -5,7 +5,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Literal, get_args
+from typing import Literal, TypeGuard, get_args
 
 from pydantic import with_config
 
@@ -148,6 +148,15 @@ class Step:
                 raise ValueError("Expected step text")
 
 
+def valid_grader_version(value: object) -> TypeGuard[str]:
+    return (
+        type(value) is str
+        and len(value) <= 256
+        and bool(value.strip())
+        and not re.search(r"[\ud800-\udfff]", value)
+    )
+
+
 @dataclass(frozen=True)
 class ExternalGrade:
     passed: bool | None
@@ -157,9 +166,7 @@ class ExternalGrade:
     def __post_init__(self) -> None:
         if self.passed is not None and type(self.passed) is not bool:
             raise ValueError("Invalid external decision")
-        if self.version is not None and (
-            type(self.version) is not str or not self.version.strip() or len(self.version) > 256
-        ):
+        if self.version is not None and not valid_grader_version(self.version):
             raise ValueError("Invalid external version")
 
 

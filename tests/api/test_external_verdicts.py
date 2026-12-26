@@ -183,6 +183,59 @@ def test_grade_paths_cannot_enter_evidence_or_shared_fields(tmp_path: Path) -> N
         assert not pending(ui)["batches"]
 
 
+@pytest.mark.parametrize("unpaired", ["\ud800", "\udfff"])
+def test_invalid_grader_unicode_rejects_the_file_without_showing_versions(
+    tmp_path: Path, unpaired: str
+) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        settings = {"source": "synthetic", "template": TEMPLATE, "mapping": MAPPING}
+        receipt = ui.post("/api/imports", json=settings).raise_for_status().json()
+        route = "/api/imports/" + receipt["id"]
+        rows = [
+            grade("one", True, grader=r"\ud800"),
+            grade("two", False, grader=PRIVATE + unpaired),
+        ]
+        rejected = put(ui, route, *rows).raise_for_status().json()
+        assert rejected["status"] == "rejected" and PRIVATE not in str(rejected)
+        assert rejected["issues"] == [{"line": 2, "path": "/grader", "kind": "incompatible_type"}]
+        assert ui.post(route + "/confirm").status_code == 409
+        assert not pending(ui)["batches"]
+
+
+def test_legacy_malformed_versions_never_absorb_valid_grades(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        literal = r"\ud800"
+        unicode_version = "測" * 255 + "\U0001f52c"
+        import_grades(
+            ui,
+            grade("one", False, "a", grader="legacy"),
+            grade("two", True, "b", grader=literal),
+            grade("three", True, "c", grader=unicode_version),
+            grade("four", False, "d", grader=unicode_version),
+        )
+        with project.ui_database.transaction() as db:
+            db.execute(
+                "UPDATE external_verdicts SET version=? WHERE version=?",
+                (json.dumps("\ud800"), json.dumps("legacy")),
+            )
+        state = ui.post(URL, json=OPEN).raise_for_status().json()
+        for item in state["items"]:
+            state = label(ui, item, state["version"], "Pass")
+        (ready,) = pending(ui)["batches"]
+        report = ui.post(EXTERNAL, json=reveal(ready)).raise_for_status().json()["report"]
+        invalid, escaped, valid = report["summaries"]
+        assert "Invalid Unicode" in invalid["version"] and invalid["false_alarms"] == 1
+        assert escaped["version"] == literal and escaped["false_alarms"] == 0
+        assert valid["version"] == unicode_version and valid["graded"] == 2
+        assert [row["version"] for row in report["rows"]] == [
+            invalid["version"],
+            literal,
+            unicode_version,
+            unicode_version,
+        ]
+
+
 def test_external_reveals_respect_mode_labels_and_keep_versions_separate(tmp_path: Path) -> None:
     from tests.api.test_judges import DEFINE
 

@@ -13,6 +13,7 @@ from ..records import (
     Outcome,
     Part,
     Record,
+    valid_grader_version,
 )
 from .mapping import ADAPTER, FieldMapping
 from .pointers import Problem, kind, resolve, walk
@@ -148,9 +149,7 @@ def _grade(values: dict[str, Json], paths: dict[str, str]) -> ExternalGrade | No
     if grade is not None and not isinstance(grade, bool):
         raise Problem("incompatible_type", paths["external_verdict"])
     version = values.get("external_version")
-    if version is not None and (
-        not isinstance(version, str) or not version.strip() or len(version) > 256
-    ):
+    if version is not None and not valid_grader_version(version):
         raise Problem("incompatible_type", paths["external_version"])
     error = values.get("external_error")
     return ExternalGrade(grade, None if error is False or error == "" else error, version)

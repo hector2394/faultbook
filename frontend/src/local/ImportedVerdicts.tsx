@@ -109,8 +109,8 @@ function VerdictReport({
         informed reviews stay out of the totals.
       </p>
       <div className="space-y-3">
-        {report.summaries.map((summary) => (
-          <div key={JSON.stringify(summary.version)} className="bg-muted p-3 rounded-md">
+        {report.summaries.map((summary, index) => (
+          <div key={index} className="bg-muted p-3 rounded-md">
             <h3>Grader · {summary.version ?? 'Version unknown'}</h3>
             <p>
               {summary.graded} graded · {summary.ungraded} ungraded · {summary.errors}{' '}

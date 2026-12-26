@@ -5,7 +5,7 @@ from functools import cache
 
 from faultbook.api.evidence_projection import safe_text
 from faultbook.comparison.batches import Batch, batches
-from faultbook.ingest.records import fingerprint
+from faultbook.ingest.records import fingerprint, valid_grader_version
 from faultbook.judges.evidence import Trace, development
 from faultbook.judges.external.models import (
     ExternalResult,
@@ -135,7 +135,10 @@ def _report(
         human = outcomes.get(key)
         if not human or human.value not in ("Pass", "Fail"):
             raise ReviewError("Finish the outcome review first.")
-        version = safe_text(json.loads(raw_version), limit=256) if raw_version else None
+        version = json.loads(raw_version) if raw_version is not None else None
+        if version is not None and not valid_grader_version(version):
+            # Early imports could store unpaired surrogates as JSON escapes.
+            version = f"Invalid Unicode · {raw_version}"
         row = ExternalResult(
             key=key,
             execution=safe_text(execution, limit=4096),
@@ -151,7 +154,7 @@ def _report(
             error=_error(error),
             stale=human.informed or changed,
         )
-        summaries.setdefault(version, VerdictSummary(version=version)).add(row)
+        summaries.setdefault(raw_version, VerdictSummary(version=version)).add(row)
         if start <= total < start + _PAGE_SIZE:
             rows.append(row)
         total += 1

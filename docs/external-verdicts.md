@@ -18,7 +18,7 @@ In **Import**, choose [verdicts.jsonl](../examples/quickstart/verdicts.jsonl) an
 | Actual response | `/response/output` | Answer shown during review |
 | External verdict | `/gradingResult/pass` | Whether the whole answer passed |
 | Grader error | `/grader_error` | Optional failure of the check itself |
-| Grader version | `/grader` | Optional nonempty string, up to 256 characters |
+| Grader version | `/grader` | Optional nonempty Unicode string, up to 256 characters |
 
 The IDs, question, version and error paths in this example are choices for this file. Check your actual export. [Promptfoo’s format guide](https://www.promptfoo.dev/docs/configuration/outputs/#jsonl-format) says to “treat missing grades as ungraded.” A false `success` flag alone cannot tell you whether a judge failed an answer. If you have only a test index, join the original input and stable IDs to the export before importing. If any value is missing from the source, recover it from your own records.
 
@@ -33,3 +33,5 @@ A verdict can be a boolean or the text Pass or Fail, ignoring case. Use one type
 Each reveal preserves the first labels for that batch. New attempts require review. Later changes to the labels for an input exclude its related attempts from the current counts. The table still shows the original review. Test and audit inputs stay hidden.
 
 Each version gets separate counts. Keep different unversioned graders in different files. Counts describe the executions in this batch, which can include several attempts at the same question. They cannot establish accuracy on unseen inputs.
+
+If a version contains an unpaired Unicode surrogate, validation rejects the file and identifies the line and field. Correct the version in the source export before trying again. Older projects keep these entries under **Invalid Unicode** with the original JSON spelling, separate from valid versions.
