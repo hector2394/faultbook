@@ -103,6 +103,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/external-verdicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Imported Verdicts */
+        post: operations["imported_verdicts_api_external_verdicts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports": {
         parameters: {
             query?: never;
@@ -830,6 +847,35 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** ExternalResult */
+        ExternalResult: {
+            /** Error */
+            error: string | null;
+            /** Execution */
+            execution: string;
+            /**
+             * Human
+             * @enum {string}
+             */
+            human: "Pass" | "Fail";
+            /** Key */
+            key: string;
+            /** Stale */
+            stale: boolean;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "Pass" | "Fail" | "Ungraded" | "Error";
+            /** Version */
+            version: string | null;
+        };
+        /** ExternalVerdicts */
+        ExternalVerdicts: {
+            /** Batches */
+            batches: components["schemas"]["VerdictBatch"][];
+            report?: components["schemas"]["VerdictReport"] | null;
+        };
         /** FieldConflict */
         FieldConflict: {
             /** Label */
@@ -1100,6 +1146,14 @@ export interface components {
             /** Mode */
             mode: number;
         };
+        /** ListVerdicts */
+        ListVerdicts: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "list";
+        };
         /** LockedInputs */
         LockedInputs: {
             /** Available */
@@ -1128,6 +1182,12 @@ export interface components {
             evidence?: string | null;
             /** Execution Id */
             execution_id?: string | null;
+            /** External Error */
+            external_error?: string | null;
+            /** External Verdict */
+            external_verdict?: string | null;
+            /** External Version */
+            external_version?: string | null;
             /** Input */
             input: string;
             /** Input Id */
@@ -1571,6 +1631,23 @@ export interface components {
             /** Run */
             run: number;
         };
+        /** RevealVerdicts */
+        RevealVerdicts: {
+            /** Batch */
+            batch: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "reveal";
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /** Token */
+            token: string;
+        };
         /** @enum {string} */
         ReviewAction: "choose_field" | "replay" | "separate" | "choose_input";
         /** ReviewDecision */
@@ -1969,6 +2046,79 @@ export interface components {
         };
         /** @enum {string} */
         ValueKind: "null" | "boolean" | "integer" | "number" | "string" | "object" | "array";
+        /** VerdictBatch */
+        VerdictBatch: {
+            /** Filename */
+            filename: string;
+            /** Id */
+            id: string;
+            /** Remaining */
+            remaining: number;
+            /** Source */
+            source: string;
+            /** Token */
+            token: string;
+            /** Total */
+            total: number;
+        };
+        /** VerdictReport */
+        VerdictReport: {
+            /** Batch */
+            batch: string;
+            /** More */
+            more: boolean;
+            /** Page */
+            page: number;
+            /** Rows */
+            rows: components["schemas"]["ExternalResult"][];
+            /** Summaries */
+            summaries: components["schemas"]["VerdictSummary"][];
+        };
+        /** VerdictSummary */
+        VerdictSummary: {
+            /**
+             * Errors
+             * @default 0
+             */
+            errors: number;
+            /**
+             * Failures
+             * @default 0
+             */
+            failures: number;
+            /**
+             * False Alarms
+             * @default 0
+             */
+            false_alarms: number;
+            /**
+             * Graded
+             * @default 0
+             */
+            graded: number;
+            /**
+             * Misses
+             * @default 0
+             */
+            misses: number;
+            /**
+             * Passes
+             * @default 0
+             */
+            passes: number;
+            /**
+             * Stale
+             * @default 0
+             */
+            stale: number;
+            /**
+             * Ungraded
+             * @default 0
+             */
+            ungraded: number;
+            /** Version */
+            version: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -2474,6 +2624,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Difference"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    imported_verdicts_api_external_verdicts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListVerdicts"] | components["schemas"]["RevealVerdicts"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalVerdicts"];
                 };
             };
             /** @description Unauthorized */

@@ -47,6 +47,8 @@ from faultbook.judges.blind.models import BlindCommand, BlindTests
 from faultbook.judges.blind.predictions import recover_costs
 from faultbook.judges.blind.report import PlanningLimits, SamplePlan, plan_sample
 from faultbook.judges.blind.session import blind_tests
+from faultbook.judges.external.models import ExternalVerdicts, ListVerdicts, RevealVerdicts
+from faultbook.judges.external.session import external_verdicts
 from faultbook.judges.jobs import interrupt_pending
 from faultbook.judges.models import JudgeCommand, JudgeState
 from faultbook.judges.paid.budget import Budget
@@ -173,6 +175,14 @@ def _routes(project: Project, scope: str, paid: PaidJudge) -> APIRouter:
             raise HTTPException(409, str(error)) from None
         except DetailUnavailable:
             raise HTTPException(413, "item_evidence_unavailable") from None
+
+    @router.post("/external-verdicts", max_body_size=_MAX_SETTINGS_BYTES)
+    def imported_verdicts(action: ListVerdicts | RevealVerdicts) -> ExternalVerdicts:
+        try:
+            with project.ui_database.transaction() as db:
+                return external_verdicts(db, action)
+        except ReviewError as error:
+            raise HTTPException(409, str(error)) from None
 
     @router.post("/regressions", max_body_size=_MAX_SETTINGS_BYTES)
     def regression_cases(action: RegressionCommand) -> RegressionState:

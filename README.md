@@ -43,7 +43,7 @@ Both runs say **42 MWh**. Only one retrieved the reading. [Follow the evidence](
 
 ![Fictional example. The judge passes both answers. The reviewer fails the run whose retry returned no rows. Four unusable verdicts leave the separate test inconclusive.](assets/review.gif)
 
-The guides cover [importing your own runs](docs/import.md), [comparing saved batches](docs/compare.md), [reviewing them](docs/review.md), [saving regression pairs](docs/review.md#regression-pairs), [running local checks](docs/judges.md), [using a paid model as the judge](docs/paid-judge.md), [testing a judge blind](docs/blind-tests.md), [importing from Python](docs/python-import.md) and [the statistics](docs/statistics.md).
+The guides cover [importing your own runs](docs/import.md), [comparing saved batches](docs/compare.md), [reviewing them](docs/review.md), [saving regression pairs](docs/review.md#regression-pairs), [checking an existing judge export](docs/external-verdicts.md), [running local checks](docs/judges.md), [using a paid model as the judge](docs/paid-judge.md), [testing a judge blind](docs/blind-tests.md), [importing from Python](docs/python-import.md) and [the statistics](docs/statistics.md).
 
 ## Configuration
 

@@ -1,6 +1,7 @@
 import { Workspace } from '@/review/local/Workspace'
 import { useEffect, useRef, useState } from 'react'
 import { ThemeMenu } from '@/layout/ThemeMenu'
+import { ImportedVerdicts } from './ImportedVerdicts'
 import { Regressions } from './regressions/Regressions'
 import { CompareRuns } from './compare/CompareRuns'
 import type { Compare, WorkspaceConnection } from './api'
@@ -42,15 +43,17 @@ export function LocalApp(connection: WorkspaceConnection) {
     const title =
       hash === '#/review' && mode === 'local'
         ? 'Review'
-        : route.kind === 'regressions'
-          ? 'Regression pairs'
-          : route.kind === 'compare'
-            ? 'Compare runs'
-            : route.kind === 'import'
-              ? 'Import'
-              : route.kind === 'report'
-                ? 'Judge report'
-                : 'Items'
+        : route.kind === 'verdicts'
+          ? 'Imported verdicts'
+          : route.kind === 'regressions'
+            ? 'Regression pairs'
+            : route.kind === 'compare'
+              ? 'Compare runs'
+              : route.kind === 'import'
+                ? 'Import'
+                : route.kind === 'report'
+                  ? 'Judge report'
+                  : 'Items'
     document.title = title + (mode === 'read-only' ? ' · Read-only demo' : '') + ' · faultbook'
   }, [hash, mode, route.kind])
 
@@ -100,6 +103,15 @@ export function LocalApp(connection: WorkspaceConnection) {
                 Regression pairs
               </a>
             )}
+            {mode === 'local' && (
+              <a
+                className="text-link underline"
+                aria-current={route.kind === 'verdicts' ? 'page' : undefined}
+                href="#/verdicts"
+              >
+                Verdicts
+              </a>
+            )}
             {mode === 'read-only' && (
               <a
                 className="text-link underline"
@@ -140,6 +152,9 @@ export function LocalApp(connection: WorkspaceConnection) {
         )}
         {mode === 'local' && route.kind === 'regressions' && (
           <Regressions api={api} project={project} />
+        )}
+        {mode === 'local' && route.kind === 'verdicts' && (
+          <ImportedVerdicts api={api} project={project} />
         )}
         {route.kind === 'execution' && (
           <ExecutionPage key={route.id} {...connection} id={route.id} />

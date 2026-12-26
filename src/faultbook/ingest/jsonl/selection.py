@@ -2,7 +2,18 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Literal
 
-from ..records import ABSENT, Absent, Batch, Identity, Json, Location, Outcome, Part, Record
+from ..records import (
+    ABSENT,
+    Absent,
+    Batch,
+    ExternalGrade,
+    Identity,
+    Json,
+    Location,
+    Outcome,
+    Part,
+    Record,
+)
 from .mapping import ADAPTER, FieldMapping
 from .pointers import Problem, kind, resolve, walk
 
@@ -36,7 +47,7 @@ def _outcome(values: dict[str, Json], paths: dict[str, str]) -> Outcome:
 
 def _resolve_mapped_field(row: dict[str, Json], path: str, mapping: FieldMapping) -> Json | Absent:
     parents: dict[str, str] = {}
-    response = mapping.paths["response"]
+    response = path if path in mapping.external else mapping.paths["response"]
     value = resolve(row, path, parents=parents, response_path=response)
     for pointer, container in parents.items():
         expected = mapping.schema.get(pointer)
@@ -125,6 +136,26 @@ def _evidence_parts(path: str, items: list[Json]) -> tuple[Part, ...]:
     return tuple(Part(f"{path}/{i}", "evidence", item) for i, item in enumerate(items))
 
 
+def _grade(values: dict[str, Json], paths: dict[str, str]) -> ExternalGrade | None:
+    if "external_verdict" not in paths:
+        return None
+    for role in ("input_id", "execution_id"):
+        if values.get(role) is None:
+            raise Problem("incompatible_type", paths[role])
+    grade = values.get("external_verdict")
+    if isinstance(grade, str) and grade.casefold() in ("pass", "fail"):
+        grade = grade.casefold() == "pass"
+    if grade is not None and not isinstance(grade, bool):
+        raise Problem("incompatible_type", paths["external_verdict"])
+    version = values.get("external_version")
+    if version is not None and (
+        not isinstance(version, str) or not version.strip() or len(version) > 256
+    ):
+        raise Problem("incompatible_type", paths["external_version"])
+    error = values.get("external_error")
+    return ExternalGrade(grade, None if error is False or error == "" else error, version)
+
+
 def build_record(row: dict[str, Json], mapping: FieldMapping, line: int) -> Record:
     selected = _validated_fields(row, mapping)
     paths = mapping.paths
@@ -143,6 +174,7 @@ def build_record(row: dict[str, Json], mapping: FieldMapping, line: int) -> Reco
         outcome=outcome,
         reference=values.get("reference", ABSENT),
         metadata=_private_metadata(selected, mapping, outcome),
+        external=_grade(values, paths),
         parts=_evidence_parts(paths["evidence"], evidence) if evidence else (),
     )
 

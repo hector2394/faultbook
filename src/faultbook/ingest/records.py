@@ -149,6 +149,21 @@ class Step:
 
 
 @dataclass(frozen=True)
+class ExternalGrade:
+    passed: bool | None
+    error: Json
+    version: str | None
+
+    def __post_init__(self) -> None:
+        if self.passed is not None and type(self.passed) is not bool:
+            raise ValueError("Invalid external decision")
+        if self.version is not None and (
+            type(self.version) is not str or not self.version.strip() or len(self.version) > 256
+        ):
+            raise ValueError("Invalid external version")
+
+
+@dataclass(frozen=True)
 class Record:
     """Repeat execution and step IDs to add evidence. Omit unknown fields."""
 
@@ -162,3 +177,4 @@ class Record:
     metadata: dict[str, Json] = field(default_factory=dict[str, Json])
     parts: tuple[Part, ...] = ()
     steps: tuple[Step, ...] = ()
+    external: ExternalGrade | None = None

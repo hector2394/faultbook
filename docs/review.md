@@ -12,7 +12,7 @@ Open **Review** in the local workspace. The queue shuffles new inputs and keeps 
 
 If evidence conflicts or Faultbook cannot check it for conflicts, you can defer the execution or leave a mode unreviewed. Choose **Review evidence** to inspect the available choices. Return to **Review** after resolving conflicts to record a verdict.
 
-Decisions stay in the local project. The browser remembers queue positions and filters when local storage is available. If preferences cannot be loaded or saved, Review shows a warning and you can keep labeling. If another tab changes the review, reload before saving again. Opening a project upgrades its database to version 27. Keep a backup before upgrading if you need to reopen it with an older release.
+Decisions stay in the local project. The browser remembers queue positions and filters when local storage is available. If preferences cannot be loaded or saved, Review shows a warning and you can keep labeling. If another tab changes the review, reload before saving again. Opening a project upgrades its database to version 28. Keep a backup before upgrading if you need to reopen it with an older release.
 
 ## Regression pairs
 

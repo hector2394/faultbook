@@ -1,6 +1,6 @@
 import type { MappingRequest, Json, Mapping } from './api'
 
-export const mappingFields = [
+export const evidenceFields = [
   ['input', 'Input'],
   ['response', 'Actual response'],
   ['reference', 'Reference'],
@@ -10,6 +10,14 @@ export const mappingFields = [
   ['error', 'Execution error'],
   ['missing', 'Missing outcome'],
 ] as const
+
+export const gradeFields = [
+  ['external_verdict', 'External verdict'],
+  ['external_error', 'Grader error'],
+  ['external_version', 'Grader version'],
+] as const
+
+export const mappingFields = [...evidenceFields, ...gradeFields] as const
 
 export type MappingField = (typeof mappingFields)[number][0]
 

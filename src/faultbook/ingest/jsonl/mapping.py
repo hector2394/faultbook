@@ -9,7 +9,9 @@ from . import MAPPING_VERSION
 from .pointers import Problem, ancestors, is_within, kind, resolve, tokens, walk
 
 MAX_PREVIEW_FIELDS = 256
+_EXTERNAL = {"external_verdict", "external_error", "external_version"}
 _ROLES = {
+    *_EXTERNAL,
     "input",
     "response",
     "error",
@@ -66,11 +68,15 @@ class FieldMapping:
     def roots(self) -> tuple[str, ...]:
         return (*self.paths.values(), *self.metadata)
 
+    @property
+    def external(self) -> tuple[str, ...]:
+        return tuple(path for role, path in self.paths.items() if role in _EXTERNAL)
+
     def validate_sharing(self, protected: tuple[str, ...] = ()) -> None:
         for path in (*self.judge, *self.export):
             if not any(is_within(path, root) for root in self.roots):
                 raise Problem("unmapped_field")
-            if any(is_within(path, key) for key in (*self.verdicts, *protected)):
+            if any(is_within(path, key) for key in (*self.verdicts, *protected, *self.external)):
                 raise Problem("private_field")
             if any(
                 "label" in key.casefold() or "verdict" in key.casefold() for key in tokens(path)
@@ -114,9 +120,19 @@ def _parse_choices(options: dict[str, Json], schema: dict[str, tuple[str, ...]])
             raise Problem("ambiguous_mapping")
     if len(set(paths.values())) != len(paths):
         raise Problem("ambiguous_mapping")
+    metadata = _paths(options.get("metadata", []))
+    if _EXTERNAL.intersection(paths):
+        if not {"external_verdict", "input_id", "execution_id"} <= paths.keys():
+            raise Problem("invalid_mapping")
+        for role in _EXTERNAL.intersection(paths):
+            path = paths[role]
+            others = [p for name, p in paths.items() if name != role]
+            for other in (*others, *metadata):
+                if is_within(path, other) or is_within(other, path):
+                    raise Problem("ambiguous_mapping")
     return FieldMapping(
         paths,
-        _paths(options.get("metadata", [])),
+        metadata,
         _paths(options.get("judge", [])),
         _paths(options.get("export", [])),
         _paths(options.get("verdicts", [])),
@@ -142,7 +158,8 @@ def _template_schema(
         types[nested].add(field_type)
     parents: dict[str, str] = {}
     for path in mapping.roots:
-        value = resolve(template, path, parents=parents, response_path=mapping.paths["response"])
+        nullable = path if path in mapping.external else mapping.paths["response"]
+        value = resolve(template, path, parents=parents, response_path=nullable)
         if value is ABSENT:
             if path == mapping.paths["input"]:
                 raise Problem("missing_input", path)

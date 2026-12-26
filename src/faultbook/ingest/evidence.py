@@ -4,6 +4,7 @@ import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from faultbook.ingest.errors import ImportRejected
 from faultbook.ingest.records import (
     ABSENT,
     Identity,
@@ -50,6 +51,21 @@ def stage(db: sqlite3.Connection, batch: int, item: int, row: Record, digest: st
         "INSERT INTO fragments(batch_id, item_id, line, pointer) VALUES (?,?,?,?) RETURNING id",
         (batch, item, row.location.line, row.location.pointer),
     ).fetchone()[0]
+    if row.external:
+        grade = row.external
+        created = db.execute(
+            """INSERT INTO external_verdicts(batch,item,passed,error,version)
+               VALUES (?,?,?,?,?) ON CONFLICT(batch,item) DO NOTHING""",
+            (
+                batch,
+                item,
+                grade.passed,
+                canonical(grade.error) if grade.error is not None else None,
+                canonical(grade.version) if grade.version is not None else None,
+            ),
+        )
+        if not created.rowcount:
+            raise ImportRejected("Supply one external verdict per execution in a batch.")
     for path, value in fields(row, digest):
         key = canonical(path)
         encoded = canonical(value)
@@ -134,6 +150,8 @@ def validate(row: Record) -> None:
     if type(row) is not Record or type(row.location) is not Location:
         raise ValueError("Expected a located record")
     _check_ids(row.input_id, row.execution_id, row.conversation_id)
+    if row.external and (row.input_id is None or row.execution_id is None):
+        raise ValueError("An external grade needs input and execution identities")
     for step in row.steps:
         if type(step) is not Step:
             raise ValueError("Expected a step")

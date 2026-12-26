@@ -9,7 +9,7 @@ from faultbook.review.models import ReviewState
 from faultbook.review.session import ReviewError
 
 
-def _decisions(review: ReviewState, traces: dict[str, Trace]) -> dict[int, list[int]]:
+def decisions_by_group(review: ReviewState, traces: dict[str, Trace]) -> dict[int, list[int]]:
     modes = {0: 0, **{m.id: m.revision for m in review.modes}}
     labels = {
         (label.execution, label.mode): label
@@ -60,7 +60,7 @@ def history(
     stale: set[int],
     reveal: Reveal | None,
 ) -> list[Run]:
-    decisions = _decisions(review, traces)
+    decisions = decisions_by_group(review, traces)
     scoped, label_mode = _relevant_labels(review, traces, mode)
     group_snapshots = blind_snapshots(db)
     mode_snapshots = blind_snapshots(db, mode=mode)

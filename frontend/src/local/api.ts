@@ -15,6 +15,9 @@ export type ItemPage = Schemas['ItemPage']
 export type RegressionCommand =
   paths['/api/regressions']['post']['requestBody']['content']['application/json']
 export type RegressionState = Schemas['RegressionState']
+export type VerdictRequest =
+  paths['/api/external-verdicts']['post']['requestBody']['content']['application/json']
+export type Verdicts = Schemas['ExternalVerdicts']
 export type SavedBatch = Schemas['SavedBatch']
 export type Compare = Schemas['Compare']
 export type Pair = Schemas['Pair']
@@ -306,6 +309,7 @@ export function createLocalApi(project: string, token: string) {
 
   return {
     regressions: (action: RegressionCommand) => postJson<RegressionState>('/regressions', action),
+    externalVerdicts: (action: VerdictRequest) => postJson<Verdicts>('/external-verdicts', action),
     listBatches,
     compare: (spec: Compare) => postJson<Schemas['Comparison']>('/compare', spec),
     inspect: (spec: Schemas['InspectPair']) =>
