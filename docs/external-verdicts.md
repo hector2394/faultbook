@@ -32,6 +32,8 @@ A verdict can be a boolean or the text Pass or Fail, ignoring case. Use one type
 
 Each reveal preserves the first labels for that batch. New attempts require review. Later changes to the labels for an input exclude its related attempts from the current counts. The table still shows the original review. Test and audit inputs stay hidden.
 
+If two files from the same source reuse an execution ID and disagree, resolve the conflict in **Review evidence**. Faultbook counts a grade only if its file contains the input ID, question and outcome you reviewed. Other grades stay visible as **Excluded**. Two graders can still score the same answer when all three fields match.
+
 Each version gets separate counts. Keep different unversioned graders in different files. Counts describe the executions in this batch, which can include several attempts at the same question. They cannot establish accuracy on unseen inputs.
 
 If a version contains an unpaired Unicode surrogate, validation rejects the file and identifies the line and field. Correct the version in the source export before trying again. Older projects keep these entries under **Invalid Unicode** with the original JSON spelling, separate from valid versions.

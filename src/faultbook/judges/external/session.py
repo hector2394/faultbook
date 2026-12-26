@@ -119,9 +119,17 @@ def _report(
     summaries: dict[str | None, VerdictSummary] = {}
     start = (page - 1) * _PAGE_SIZE
     rows: list[ExternalResult] = []
+    # An execution ID can recur with a different input or outcome across exports.
     results = db.execute(
         """
-        SELECT k.key,i.execution_id,v.passed,v.error,v.version,v.review
+        SELECT k.key,i.execution_id,v.passed,v.error,v.version,v.review,
+            (SELECT count(DISTINCT f.field)=3
+             FROM fragments b JOIN contributions c ON c.fragment_id=b.id
+             JOIN effective_facts f ON f.id=c.fact_id
+             LEFT JOIN current_resolutions r ON r.item_id=f.item_id AND r.field=f.field
+             WHERE b.item_id=v.item AND b.batch_id=v.batch
+               AND f.field IN ('["input_id"]','["input"]','["outcome"]')
+               AND (r.fact_id IS NULL OR r.fact_id=f.id)) AS aligned
         FROM external_verdicts v JOIN items i ON i.id=v.item
         JOIN ui_item_keys k ON k.item_id=i.id JOIN input_groups g ON g.id=i.group_id
         WHERE v.batch=? AND g.split='development' AND NOT g.retired ORDER BY i.id
@@ -129,7 +137,7 @@ def _report(
         (batch.number,),
     )
     total = 0
-    for key, execution, passed, error, raw_version, saved in results:
+    for key, execution, passed, error, raw_version, saved, aligned in results:
         trace = traces[key]
         outcomes, changed = original(saved, trace.group)
         human = outcomes.get(key)
@@ -152,7 +160,7 @@ def _report(
             if passed
             else "Fail",
             error=_error(error),
-            stale=human.informed or changed,
+            stale=human.informed or changed or not aligned,
         )
         summaries.setdefault(raw_version, VerdictSummary(version=version)).add(row)
         if start <= total < start + _PAGE_SIZE:

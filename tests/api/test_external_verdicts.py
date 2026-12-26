@@ -275,6 +275,51 @@ def test_external_reveals_respect_mode_labels_and_keep_versions_separate(tmp_pat
             assert db.execute("SELECT count(*) FROM external_reviews").fetchone() == (1,)
 
 
+@pytest.mark.parametrize(
+    ("field", "selected"),
+    [("outcome", 2), ("outcome", 1), ("input", 2), ("input_id", 2)],
+)
+def test_only_grades_for_the_reviewed_input_and_outcome_count(
+    tmp_path: Path, field: str, selected: int
+) -> None:
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        import_grades(ui, grade("same", False, grader="first"))
+        changes = {
+            "outcome": {"response": {"output": "Corrected answer"}},
+            "input": {"vars": {"case_id": "a", "question": "Corrected question"}},
+            "input_id": {"vars": {"case_id": "b", "question": "Question a"}},
+        }
+        import_grades(ui, grade("same", True, grader="second") | changes[field])
+        (number,) = project.development_ids()
+        evidence = project.read(number)
+        assert evidence and evidence.conflicting
+        chosen = next(
+            f for f in evidence.facts if f.field == (field,) and f.first_batch == selected
+        )
+        project.resolve(number, evidence.revision, chosen, "Verified the original record.")
+        state = ui.post(URL, json=OPEN).raise_for_status().json()
+        (item,) = state["items"]
+        human = "Pass" if selected == 2 else "Fail"
+        label(ui, item, state["version"], human)
+    with client(Project("trial", home=tmp_path)) as ui:
+        batches = pending(ui)["batches"]
+        assert len(batches) == 2
+        for index, batch in enumerate(batches, 1):
+            report = ui.post(EXTERNAL, json=reveal(batch)).raise_for_status().json()["report"]
+            (row,) = report["rows"]
+            (summary,) = report["summaries"]
+            assert row["verdict"] == ("Fail" if index == 1 else "Pass")
+            assert row["human"] == human
+            assert summary["misses"] == summary["false_alarms"] == 0
+            if index == selected:
+                assert not row["stale"] and summary["graded"] == 1
+                assert summary["passes"] + summary["failures"] == 1
+            else:
+                assert row["stale"] and summary["stale"] == 1
+                assert summary["graded"] == summary["passes"] == summary["failures"] == 0
+
+
 def test_reuse_keeps_multiple_grader_exports_off_the_evidence_timeline(tmp_path: Path) -> None:
     with client(Project("trial", home=tmp_path)) as ui:
         first = grade("one", True)
@@ -301,6 +346,8 @@ def test_reuse_keeps_multiple_grader_exports_off_the_evidence_timeline(tmp_path:
             for batch in (first_batch, second_batch)
         ]
         assert [r["rows"][0]["verdict"] for r in reports] == ["Pass", "Fail"]
+        assert [r["summaries"][0]["graded"] for r in reports] == [1, 1]
+        assert [r["summaries"][0]["false_alarms"] for r in reports] == [0, 1]
 
 
 def test_quickstart_grade_mapping_counts_each_execution_once(tmp_path: Path) -> None:

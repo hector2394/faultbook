@@ -105,8 +105,8 @@ function VerdictReport({
   return (
     <div className="space-y-4">
       <p>
-        Counts describe these executions. Repeated inputs can appear more than once. Changed or
-        informed reviews stay out of the totals.
+        We count executions, so an input can appear more than once. We exclude changed or informed
+        reviews and grades for a different input or outcome.
       </p>
       <div className="space-y-3">
         {report.summaries.map((summary, index) => (
