@@ -28,6 +28,10 @@ The build checks every archive member, including the frontend assets, migrations
 
 The `required` job needs first-attempt results from every suite. Missing, skipped, empty or retried runs cannot clear the gate. Use `actionlint .github/workflows/ci.yml` to check workflow syntax locally. The Python suite checks coverage separately for a random sample and a fixed batch with ten failures.
 
+## Refresh the fictional reports
+
+Edit the scenarios in [the report generator](../scripts/demo_reports.py), then run `uv run --offline --locked python -m scripts.demo_reports`. The generator scores fictional observations and writes the figures used by the static demo. Run the same command with `--check` to detect stale figures without changing them. CI runs that check before building the frontend.
+
 ## ADK example
 
 The example uses its own environment. Its [workspace helper](../examples/adk-case-study/src/_workspace.py) links to the same standard-library file as the importer. Keep that link intact when checking out the repository. The isolated test runner copies the helper into its temporary project and rejects unexpected Python source links.
