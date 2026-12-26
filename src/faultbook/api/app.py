@@ -32,6 +32,9 @@ from faultbook.api.models import (
 )
 from faultbook.api.staging import stage_jobs
 from faultbook.api.upload import receive_file
+from faultbook.comparison.batches import batches
+from faultbook.comparison.models import Compare, Comparison, Difference, InspectPair, SavedBatch
+from faultbook.comparison.session import compare, inspect
 from faultbook.ingest.database import ProjectChanged
 from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.item_search import ItemPage, search_items
@@ -163,6 +166,27 @@ def _routes(project: Project, scope: str, paid: PaidJudge) -> APIRouter:
             raise HTTPException(409, str(error)) from None
         except DetailUnavailable:
             raise HTTPException(413, "item_evidence_unavailable") from None
+
+    @router.get("/batches")
+    def available_batches() -> list[SavedBatch]:
+        with project.ui_database.read_connection() as db:
+            return [batch.summary for batch in batches(db).values()]
+
+    @router.post("/compare", max_body_size=_MAX_SETTINGS_BYTES)
+    def compare_runs(spec: Compare) -> Comparison:
+        try:
+            with project.ui_database.transaction() as db:
+                return compare(db, spec)
+        except ReviewError as error:
+            raise HTTPException(409, str(error)) from None
+
+    @router.post("/compare/evidence", max_body_size=_MAX_SETTINGS_BYTES)
+    def inspect_runs(spec: InspectPair) -> Difference:
+        try:
+            with project.ui_database.transaction() as db:
+                return inspect(db, spec)
+        except ReviewError as error:
+            raise HTTPException(409, str(error)) from None
 
     @router.get("/items")
     def items() -> Items:

@@ -141,7 +141,7 @@ def _text(
             return None
         value = value.get("value")
     if name == "input" and isinstance(value, list) and not mapped:
-        calls = _turn(spans)
+        calls = model_turn(spans)
         first = calls and calls[0].fields.get(INPUT) == value
         value = message_text(value, "user") if first else None
     # Never stringify mapped containers: later keys can include labels or references.
@@ -150,13 +150,13 @@ def _text(
 
 def _final_text(spans: list[SpanEvidence]) -> str | None:
     """Return what the last model call wrote. A run that ends in a tool call has no answer."""
-    calls = _turn(spans)
+    calls = model_turn(spans)
     if not calls or calls[-1].status == "error":
         return None
     return reply_text(calls[-1].fields)
 
 
-def _turn(spans: list[SpanEvidence]) -> list[SpanEvidence]:
+def model_turn(spans: list[SpanEvidence]) -> list[SpanEvidence]:
     """Return the model calls of a run, or none if a side call could pass for the agent."""
     calls = [span for span in spans if span.operation == "model"]
     ordered = all(call.start_ns is not None for call in calls)

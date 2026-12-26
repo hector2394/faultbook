@@ -43,7 +43,7 @@ Both runs say **42 MWh**. Only one retrieved the reading. [Follow the evidence](
 
 ![Fictional example. The judge passes both answers. The reviewer fails the run whose retry returned no rows. Four unusable verdicts leave the separate test inconclusive.](assets/review.gif)
 
-The guides cover [importing your own runs](docs/import.md), [reviewing them](docs/review.md), [running local checks](docs/judges.md), [using a paid model as the judge](docs/paid-judge.md), [testing a judge blind](docs/blind-tests.md), [importing from Python](docs/python-import.md) and [the statistics](docs/statistics.md).
+The guides cover [importing your own runs](docs/import.md), [comparing saved batches](docs/compare.md), [reviewing them](docs/review.md), [running local checks](docs/judges.md), [using a paid model as the judge](docs/paid-judge.md), [testing a judge blind](docs/blind-tests.md), [importing from Python](docs/python-import.md) and [the statistics](docs/statistics.md).
 
 ## Configuration
 
@@ -61,6 +61,7 @@ The guides cover [importing your own runs](docs/import.md), [reviewing them](doc
 ```text
 src/faultbook/       # Python package
   ingest/            # readers, replay detection, splits and storage
+  comparison/        # saved executions matched by input ID
   review/            # labels and failure modes
   judges/            # local checks, paid model judges and blind tests
   stats/             # error rates and intervals

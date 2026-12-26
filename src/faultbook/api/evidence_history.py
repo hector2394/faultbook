@@ -110,14 +110,14 @@ def _source(
             filename=safe_text(filename, limit=256) if filename else None,
             adapter=safe_text(adapter, limit=128),
             origin=safe_text(origin, limit=256) if origin is not None else None,
-            versions=_versions(versions),
+            versions=version_fields(versions),
             selection=_selection(selection),
         ),
         batch,
     )
 
 
-def _versions(encoded: str) -> dict[str, str]:
+def version_fields(encoded: str) -> dict[str, str]:
     try:
         version: Json = json.loads(encoded)
     except (ValueError, RecursionError):

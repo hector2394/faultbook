@@ -1,7 +1,8 @@
 import { Workspace } from '@/review/local/Workspace'
 import { useEffect, useRef, useState } from 'react'
 import { ThemeMenu } from '@/layout/ThemeMenu'
-import type { WorkspaceConnection } from './api'
+import { CompareRuns } from './compare/CompareRuns'
+import type { Compare, WorkspaceConnection } from './api'
 import { HistoricalEvidencePage } from './evidence/EvidenceHistory'
 import { EvidenceReviewPage } from './evidence/EvidenceReview'
 import { DemoReport } from './DemoReport'
@@ -14,6 +15,7 @@ export function LocalApp(connection: WorkspaceConnection) {
   const { api, project, mode } = connection
   const [hash, setHash] = useState(window.location.hash)
   const [query, setQuery] = useState(initialSearch)
+  const [comparison, setComparison] = useState<Compare>()
   const reviewLocked = useRef(false)
   const main = useRef<HTMLElement>(null)
   const route = readLocalRoute(hash, project, mode)
@@ -39,11 +41,13 @@ export function LocalApp(connection: WorkspaceConnection) {
     const title =
       hash === '#/review' && mode === 'local'
         ? 'Review'
-        : route.kind === 'import'
-          ? 'Import'
-          : route.kind === 'report'
-            ? 'Judge report'
-            : 'Items'
+        : route.kind === 'compare'
+          ? 'Compare runs'
+          : route.kind === 'import'
+            ? 'Import'
+            : route.kind === 'report'
+              ? 'Judge report'
+              : 'Items'
     document.title = title + (mode === 'read-only' ? ' · Read-only demo' : '') + ' · faultbook'
   }, [hash, mode, route.kind])
 
@@ -57,7 +61,7 @@ export function LocalApp(connection: WorkspaceConnection) {
           <span className="font-semibold">faultbook</span>
           <nav
             aria-label={mode === 'local' ? 'Local workspace' : 'Read-only demo menu'}
-            className="flex gap-3"
+            className="flex flex-wrap gap-3"
           >
             <a
               className="text-link underline"
@@ -73,6 +77,15 @@ export function LocalApp(connection: WorkspaceConnection) {
                 href="#/import"
               >
                 Import
+              </a>
+            )}
+            {mode === 'local' && (
+              <a
+                className="text-link underline"
+                aria-current={route.kind === 'compare' ? 'page' : undefined}
+                href="#/compare"
+              >
+                Compare
               </a>
             )}
             {mode === 'read-only' && (
@@ -110,6 +123,9 @@ export function LocalApp(connection: WorkspaceConnection) {
           ))}
         {mode === 'read-only' && route.kind === 'report' && <DemoReport api={api} />}
         {mode === 'local' && route.kind === 'import' && <ImportPage api={api} project={project} />}
+        {mode === 'local' && route.kind === 'compare' && (
+          <CompareRuns api={api} project={project} spec={comparison} update={setComparison} />
+        )}
         {route.kind === 'execution' && (
           <ExecutionPage key={route.id} {...connection} id={route.id} />
         )}

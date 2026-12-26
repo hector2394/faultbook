@@ -1,0 +1,3 @@
+{"input_id":"count","run":"count-2","input":"Count the meters","error":"no rows","calls":["connect","empty"]}
+{"input_id":"meter","run":"meter-2","input":"Read the total","result":"42 MWh","calls":["connect","42 MWh"]}
+{"input_id":"unit","run":"unit-2","input":"Give the unit","result":"Megawatt hours"}
