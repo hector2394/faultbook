@@ -28,6 +28,7 @@ def _file(name: str) -> list[Fragment]:
 
 def test_repeated_out_of_order_logs_fill_gaps_once_and_prefer_matching_span() -> None:
     model, root = _file("spans.jsonl")
+    assert summarize_trace([model, root]) == summarize_trace([model, root, root, model])
     request, reply = _file("logs.jsonl")
     assert model.parent_id == root.span_id
     assert conversation(model.attributes) == "synthetic-session"
@@ -114,6 +115,7 @@ def test_tool_calls_include_failures_and_missing_results_but_skip_merged_spans()
     line = json.dumps({"resourceSpans": [{"scopeSpans": [{"spans": records}]}]})
     rows = list(read_fragments([line], source="synthetic"))
     trace = summarize_trace([*rows, *rows[1:4]])
+    assert trace == summarize_trace(rows) == summarize_trace(rows + rows)
     assert trace.tool_calls == 9 and trace.model_calls == 0
     assert trace.spans[0].operation == "wrapper" and not trace.spans[0].tool_flags
     assert [s.tool_flags for s in trace.spans[1:]] == [

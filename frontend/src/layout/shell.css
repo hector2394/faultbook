@@ -12,6 +12,19 @@
   .nav-link:hover {
     background: var(--hover);
   }
+  .workspace-links a {
+    flex: 1;
+    padding: 8px 12px;
+    border-radius: 7px;
+    color: var(--body);
+    text-align: center;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .workspace-links a:hover {
+    background: var(--hover);
+  }
+  .workspace-links a[aria-current],
   .nav-active,
   .nav-active:hover {
     color: var(--link);
@@ -40,7 +53,7 @@
     .review-frame {
       display: flex;
       flex-direction: column;
-      height: calc(100dvh - 56px);
+      height: calc(100dvh - 3.5rem);
     }
     /* The demo banner changes height, so the frame takes the space left below it. */
     .demo-column:has(.review-frame) {
@@ -58,7 +71,7 @@
     .review-grid {
       display: grid;
       flex: 1;
-      min-height: 0;
+      min-height: min(60dvh, 12rem);
       grid-template-columns: minmax(0, 1fr) max(32%, 348px);
     }
     /* Keeps the hidden screen reader labels inside the panes that scroll. */
@@ -70,6 +83,9 @@
     }
   }
   @media (max-width: 639px) {
+    .workspace-links a {
+      padding-inline: 6px;
+    }
     .page {
       padding: 24px 16px 40px;
     }

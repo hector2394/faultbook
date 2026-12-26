@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Page, type Route } from '@playwright/test'
 import { checkLayout } from '../browser/checks'
 import { createMode, test, uploadEvidence } from './evidence-fixtures'
 
@@ -28,6 +28,39 @@ async function label(page: Page, position: number) {
   await save.click()
 }
 
+test('a hidden judge waits for the tab to return before checking progress', async ({
+  workspace: { page },
+}) => {
+  await uploadEvidence(page, 'reading.jsonl', { input: 'Meter', run: 'one', result: '8 metres' })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await createMode(page)
+  await page.getByRole('button', { name: 'Judges', exact: true }).click()
+  await freezeJudge(page)
+  await page.clock.install()
+  const actions = await page.evaluateHandle(() => {
+    const calls: string[] = []
+    const send = window.fetch
+    window.fetch = (input, init) => {
+      if (String(input).endsWith('/api/judges') && typeof init?.body === 'string') {
+        calls.push(JSON.parse(init.body).kind)
+      }
+      return send(input, init)
+    }
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+    return calls
+  })
+  await page.getByRole('button', { name: /Run on 1 development/ }).click()
+  await expect(page.getByText('Run 1 · Judge #1 · running · 0/1')).toBeVisible()
+  await page.clock.runFor(2000)
+  expect(await actions.jsonValue()).toEqual(['run'])
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: false })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(page.getByText('Run 1 · Judge #1 · complete · 1/1')).toBeVisible()
+  expect(await actions.jsonValue()).toEqual(['run', 'inspect'])
+})
+
 test('a frozen judge is scored on reserved inputs only after the last label', async ({
   workspace: { page },
 }) => {
@@ -45,7 +78,7 @@ test('a frozen judge is scored on reserved inputs only after the last label', as
     page,
     'reserved.jsonl',
     ['8 metres', '8', '9'].map((result, i) => ({
-      input: `Reserved question ${i}`,
+      input: `Reserved question ${i}` + ' with more context'.repeat(100),
       run: `reserved-${i}`,
       result,
     })),
@@ -71,14 +104,64 @@ test('a frozen judge is scored on reserved inputs only after the last label', as
   await expect(page.getByRole('article', { name: 'Input 1 of 3' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Reference' })).toHaveCount(0)
   await checkLayout(page)
+  await page.setViewportSize({ width: 360, height: 640 })
+  let saving: Route | undefined
+  let opening: Route | undefined
+  await page.route('**/api/blind-tests', (route) => {
+    const { kind } = route.request().postDataJSON()
+    if (kind === 'label') saving = route
+    else if (kind === 'open') opening = route
+    else return route.continue()
+  })
   await label(page, 1)
-  await expect(page.getByRole('article', { name: 'Input 2 of 3' })).toBeVisible()
+  await expect.poll(() => !!saving).toBe(true)
+  await expect(page.getByRole('button', { name: 'Saving label…' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Label saved' })).toHaveCount(0)
+  await saving!.continue()
+  await expect.poll(() => !!opening).toBe(true)
+  await expect(page.getByRole('article', { name: 'Input 1 of 3' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: /Absent/ })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Label saved' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Saving label…' })).toHaveCount(0)
+  const pending = page.getByRole('status').filter({ hasText: 'Label saved. Opening next input' })
+  await expect(pending).toBeInViewport({ ratio: 1 })
+  await opening!.fulfill({ status: 503, json: { detail: 'project_busy' } })
+  await page.unroute('**/api/blind-tests')
+  await expect(page.getByRole('alert')).toBeInViewport()
+  await expect(pending).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /1 of 3 labeled/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Open input 2' }).click()
+  const second = page.getByRole('article', { name: 'Input 2 of 3' })
+  await expect(second).toBeVisible()
+  await expect(second.getByRole('region', { name: 'Input', exact: true })).toBeInViewport()
+  await expect(second).toBeFocused()
+  await second.getByRole('button', { name: 'Jump to decision' }).click()
+  await expect(page.getByRole('radio', { name: /Present/ })).toBeInViewport()
+  await page.getByRole('button', { name: 'Back to evidence' }).click()
+  await expect(second).toBeFocused()
   await page.reload()
   await page.getByRole('button', { name: 'Open input 2' }).click()
+  const actions: string[] = []
+  await page.route('**/api/blind-tests', async (route) => {
+    const { kind } = route.request().postDataJSON()
+    actions.push(kind)
+    if (kind !== 'label' || actions.length > 1) return route.continue()
+    const accepted = await route.fetch({ maxRedirects: 0 })
+    expect(accepted.ok()).toBe(true)
+    return route.abort()
+  })
   await label(page, 2)
+  await expect(page.getByRole('alert')).toContainText('Could not confirm the label')
+  await expect(page.getByRole('button', { name: 'Save final label' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Retry loading blind tests' }).click()
+  await page.getByRole('button', { name: 'Open input 3' }).click()
+  expect(actions).toEqual(['label', 'list', 'open'])
   await label(page, 3)
 
   const report = page.getByRole('region', { name: 'Blind test 1' })
+  await expect(report).toBeFocused()
+  await expect(report.getByRole('heading', { name: 'Blind test #1' })).toBeInViewport()
+  await page.setViewportSize({ width: 1360, height: 840 })
   const rates = report.getByRole('table', { name: 'Error rates on locked test' })
   await expect(rates.getByRole('row', { name: /^Misses/ })).toContainText('0 / 1')
   await expect(rates.getByRole('row', { name: /^False alarms/ })).toContainText('1 / 2')
@@ -129,7 +212,16 @@ test('a refused label shows what is saved and explains what a new test leaves ou
   await start.click()
 
   await page.getByRole('button', { name: 'Open input 1' }).click()
+  await page.setViewportSize({ width: 320, height: 480 })
   await page.getByRole('radio', { name: 'Absent' }).check()
+  await page.route('**/api/blind-tests', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'project_busy' } }),
+  )
+  await page.getByRole('button', { name: 'Save final label' }).click()
+  await expect(page.getByRole('alert')).toContainText('Another save is still running')
+  await expect(page.getByRole('alert')).toBeInViewport()
+  await expect(page.getByRole('radio', { name: 'Absent' })).toBeChecked()
+  await page.unroute('**/api/blind-tests')
   const other = await openTab()
   await uploadEvidence(
     other,
@@ -140,6 +232,7 @@ test('a refused label shows what is saved and explains what a new test leaves ou
   await page.getByRole('button', { name: 'Save final label' }).click()
 
   await expect(page.getByRole('alert')).toContainText('this blind test has ended')
+  await expect(page.getByRole('alert')).toBeInViewport()
   await expect(page.getByRole('article')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Blind test 1' })).toContainText(
     'Ended after 0 of 3 labels',
@@ -204,15 +297,33 @@ test('a failed status check can be retried without a reload', async ({ workspace
   await page.getByLabel('Highest acceptable false alarm rate (%)').fill('10')
   await page.getByLabel('The judge may read these JSONL fields').check()
   await page.getByLabel('I will label every input').check()
-  await page.getByRole('button', { name: 'Start blind test' }).click()
+  const start = page.getByRole('button', { name: 'Start blind test' })
+  await page.route('**/api/blind-tests', (route) => route.abort(), { times: 2 })
+  await start.click()
+  await expect(page.getByRole('alert')).toContainText('Blind test status unknown')
+  await expect(start).toBeHidden()
+  await page.getByRole('button', { name: 'Retry loading blind tests' }).click()
+  await expect(page.getByRole('alert')).toContainText('Could not load blind tests')
+  await expect(start).toBeHidden()
+  await page.getByRole('button', { name: 'Retry loading blind tests' }).click()
+  await expect(start).toBeEnabled()
+  await expect(page.getByLabel('Which inputs should the result describe?')).toHaveValue(
+    'Synthetic readings',
+  )
+  await expect(page.getByLabel('How were these inputs chosen?')).toHaveValue(
+    'Drawn from a synthetic list',
+  )
+  await expect(page.getByLabel('Highest acceptable miss rate (%)')).toHaveValue('20')
+  await expect(page.getByLabel('Highest acceptable false alarm rate (%)')).toHaveValue('10')
+  await start.click()
   const open = page.getByRole('button', { name: 'Open input 1' })
   await expect(open).toBeVisible()
 
-  let checks = 0
+  const checks: string[] = []
   await page.route('**/api/blind-tests', async (route) => {
-    checks += 1
-    if (checks === 2) return route.abort()
-    if (checks > 2) return route.continue()
+    checks.push(route.request().postDataJSON().kind)
+    if (checks.length === 2) return route.abort()
+    if (checks.length > 2) return route.continue()
     const response = await route.fetch({ maxRedirects: 0 })
     const state = await response.json()
     return route.fulfill({
@@ -222,10 +333,32 @@ test('a failed status check can be retried without a reload', async ({ workspace
   })
   await page.reload()
   await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('Could not check blind test progress')
   await expect(page.getByText('0 of 1 inputs read by the judge')).toBeVisible()
   await page.getByRole('button', { name: 'Retry loading blind tests' }).click()
   await expect(open).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(checks).toEqual(['list', 'list', 'list'])
+  await open.click()
+  await page.getByRole('radio', { name: /Present/ }).check()
+  await page.route(
+    '**/api/blind-tests',
+    (route) => {
+      if (route.request().postDataJSON().kind !== 'list') return route.fallback()
+      checks.push('interrupted list')
+      return route.abort()
+    },
+    { times: 2 },
+  )
+  await page.getByRole('button', { name: 'Save final label' }).click()
+  const report = page.getByRole('region', { name: 'Blind test 1' })
+  await expect(report).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('Label saved')
+  await page.getByRole('button', { name: 'Retry loading blind tests' }).click()
+  await expect(page.getByRole('heading', { name: 'No unseen reserved inputs' })).toBeVisible()
+  await expect(report).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(checks.slice(3)).toEqual(['open', 'label', 'interrupted list', 'list'])
 })
 
 test('two frozen judges share labels and reveal separate reports together', async ({

@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from faultbook.ingest import project as ingest_project
+from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.project import Item, Project
 from faultbook.ingest.records import (
     ABSENT,
@@ -229,6 +231,46 @@ def test_unidentified_steps_are_flagged_even_with_stable_item_ids(
     report = project.import_file(BATCH, source, lambda _: [row])
     assert report.unresolved == 1
     assert _read(project).provisional
+
+
+@pytest.mark.parametrize("unit", ["x", "水\0"])
+def test_display_checks_the_budget_before_decoding_an_oversized_source(
+    project: Project, source: Path, monkeypatch: pytest.MonkeyPatch, unit: str
+) -> None:
+    limit = 4096
+    monkeypatch.setattr(ingest_project, "_VIEW_MAX_BYTES", limit)
+    batch = replace(BATCH, source=unit * (limit // len(unit.encode()) + 1))
+    project.import_file(batch, source, lambda _: [ROW])
+
+    def decode(value: bytes) -> str:
+        assert len(value) <= limit
+        return value.decode()
+
+    with project.ui_database.read_connection() as db:
+        db.text_factory = decode
+        with pytest.raises(DetailUnavailable):
+            ingest_project.read_development_item(db, 1, bounded=True)
+
+
+def test_repeated_values_link_once_to_each_contributing_fragment(
+    project: Project, source: Path
+) -> None:
+    first = Step("one", name="lookup")
+    second = Step("two", name="read")
+    rows = [
+        replace(ROW, location=Location(1), steps=(first, first)),
+        replace(ROW, location=Location(2), steps=(second, first)),
+        replace(ROW, location=Location(3), steps=(second,)),
+    ]
+    assert project.import_file(BATCH, source, lambda _: rows).new == 1
+    with project.ui_database.read_connection() as db:
+        links = db.execute(
+            """SELECT f.line, t.value FROM fragments f
+               JOIN contributions c ON c.fragment_id = f.id
+               JOIN facts t ON t.id = c.fact_id
+               WHERE t.field LIKE '["steps",%,"name"]' ORDER BY f.line, t.value"""
+        ).fetchall()
+    assert links == [(1, '"lookup"'), (2, '"lookup"'), (2, '"read"'), (3, '"read"')]
 
 
 def test_fragments_can_share_a_line_and_enrich_a_step_later(project: Project, source: Path) -> None:

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { current, modes, type Mode, type Rubric } from './session'
 import { control, type Props } from './fields'
@@ -43,7 +43,7 @@ export function Editor({
     failed: value.failed.trim(),
   })
   const changed = !!mode && JSON.stringify(normalize(fields)) !== JSON.stringify(normalize(initial))
-  const affected = mode ? current(state, mode).size : 0
+  const affected = useMemo(() => (mode ? current(state, mode).size : 0), [state, mode])
   const history = state.modes.filter((item) => item.id === mode?.id)
   async function submit() {
     if (mode && !reason.trim()) return
@@ -87,6 +87,7 @@ export function Editor({
           <label key={field} className="block font-medium">
             {title}
             <textarea
+              autoFocus={field === 'name'}
               required
               rows={field === 'name' ? 1 : 2}
               maxLength={4000}
@@ -147,7 +148,7 @@ export function Editor({
         {changed && (
           <p className="text-sm text-warning">New revision · {affected} decisions to reassess</p>
         )}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={!!mode && !reason.trim()}>
             Save mode
           </Button>

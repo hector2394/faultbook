@@ -1,9 +1,10 @@
 import sqlite3
-from collections.abc import KeysView
+from collections.abc import Iterator, KeysView
+from typing import Annotated
 
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter
 
-from faultbook.api.trace import trace_of
+from faultbook.api.trace import resolved_trace, trace_of
 from faultbook.ingest.database import UiDatabase
 from faultbook.ingest.project import read_development_item
 from faultbook.review.exposure import blind_snapshots
@@ -22,7 +23,8 @@ from faultbook.review.models import (
 )
 from faultbook.review.queue import enqueue
 
-_CHANGE = TypeAdapter(Change)
+_CHANGE: TypeAdapter[Change] = TypeAdapter(Annotated[Change, Field(discriminator="kind")])
+_LABEL = TypeAdapter(Label)
 
 
 class ReviewError(ValueError):
@@ -52,15 +54,25 @@ def read_modes(db: sqlite3.Connection) -> dict[int, Mode]:
     modes: list[Mode] = []
     for key, raw in db.execute(
         """SELECT id,action_json FROM review_events
-           WHERE json_extract(action_json,'$.kind')='define' ORDER BY id"""
+           WHERE item_id IS NULL AND json_extract(action_json,'$.kind')='define' ORDER BY id"""
     ):
         _define(modes, key, Define.model_validate_json(raw))
     return {mode.id: mode for mode in modes}
 
 
-def _review(db: sqlite3.Connection, command: Command | None) -> ReviewState:
-    if isinstance(command, Open):
-        enqueue(db)
+def read_changes(db: sqlite3.Connection) -> Iterator[tuple[int, str, Change]]:
+    parse = _CHANGE.validator.validate_json
+    for key, reviewer, raw in db.execute(
+        "SELECT id,reviewer,action_json FROM review_events ORDER BY id"
+    ):
+        yield key, reviewer, parse(raw)
+
+
+def _review(db: sqlite3.Connection, command: Change | None) -> ReviewState:
+    if command is not None:
+        version = db.execute("SELECT coalesce(max(id),0) FROM review_events").fetchone()[0]
+        if command.version != version:
+            raise ReviewError("Review changed in another tab. Reload before saving.")
     rows = db.execute("""
         SELECT k.key,q.item_id,q.revision,q.selection,g.policy_id
         FROM review_queue q JOIN ui_item_keys k ON q.item_id=k.item_id
@@ -79,19 +91,30 @@ def _review(db: sqlite3.Connection, command: Command | None) -> ReviewState:
     )
     labels: dict[int, Label] = {}
     groups: dict[int, Group] = {}
+    validate_label = _LABEL.validator.validate_python
 
     def apply(key: int, reviewer: str, action: Change) -> None:
         state.version = key
         if isinstance(action, Define):
             _define(state.modes, key, action)
         elif isinstance(action, Decide) and action.execution in evidence:
-            labels[key] = Label(
-                **action.model_dump(exclude={"reason"}),
-                reason=action.reason.strip(),
-                id=key,
-                reviewer=reviewer,
-                selection=order[action.execution],
-                reversed=False,
+            labels[key] = validate_label(
+                {
+                    "kind": action.kind,
+                    "version": action.version,
+                    "execution": action.execution,
+                    "revision": action.revision,
+                    "mode": action.mode,
+                    "rubric": action.rubric,
+                    "value": action.value,
+                    "note": action.note,
+                    "call": action.call,
+                    "reason": action.reason.strip(),
+                    "id": key,
+                    "reviewer": reviewer,
+                    "selection": order[action.execution],
+                    "reversed": False,
+                }
             )
             state.history.append(labels[key])
         elif isinstance(action, Group):
@@ -102,18 +125,16 @@ def _review(db: sqlite3.Connection, command: Command | None) -> ReviewState:
             else:
                 groups.pop(action.target, None)
 
-    for key, reviewer, raw in db.execute(
-        "SELECT id,reviewer,action_json FROM review_events ORDER BY id"
-    ):
-        apply(key, reviewer, _CHANGE.validate_json(raw))
+    for key, reviewer, change in read_changes(db):
+        apply(key, reviewer, change)
 
-    if command is not None and not isinstance(command, Open):
+    if command is not None:
         if isinstance(command, Undo):
             state.last_group = next(
                 (key for key in reversed(groups) if all(n in labels for n in groups[key].notes)),
                 None,
             )
-        item = _validate(db, state, evidence, command)
+        item = _validate(db, state, evidence, command, labels)
         key, reviewer = db.execute(
             "INSERT INTO review_events(item_id,action_json) VALUES(?,?) RETURNING id,reviewer",
             (item, command.model_dump_json()),
@@ -126,10 +147,13 @@ def _review(db: sqlite3.Connection, command: Command | None) -> ReviewState:
         _apply_group(state, group, key, labels.keys())
     if state.history and db.execute("PRAGMA user_version").fetchone()[0] >= 22:
         snapshots = blind_snapshots(db)
+        if not snapshots:
+            return state
         by_key = {key: snapshots.get(group) for key, _, _, _, group in rows}
         for label in state.history:
             first = by_key[label.execution]
-            label.informed = first is not None and label.id > first.version
+            if first is not None and label.id > first.version:
+                label.informed = True
     return state
 
 
@@ -172,7 +196,11 @@ def _check_evidence(db: sqlite3.Connection, number: int, action: Decide) -> None
     item = read_development_item(db, number, bounded=True)
     if item is None:
         raise ReviewError("Trace unavailable or evidence changed.")
-    trace, conflicting = trace_of(item)
+    if action.call is None:
+        _, _, conflicting = resolved_trace(item)
+        trace = None
+    else:
+        trace, conflicting = trace_of(item)
     if item.conflicting or conflicting is not False:
         raise ReviewError("Resolve evidence conflicts before recording a verdict.")
     if action.call is not None and (
@@ -183,10 +211,12 @@ def _check_evidence(db: sqlite3.Connection, number: int, action: Decide) -> None
 
 
 def _validate(
-    db: sqlite3.Connection, state: ReviewState, keys: dict[str, int], action: Change
+    db: sqlite3.Connection,
+    state: ReviewState,
+    keys: dict[str, int],
+    action: Change,
+    labels: dict[int, Label],
 ) -> int | None:
-    if action.version != state.version:
-        raise ReviewError("Review changed in another tab. Reload before saving.")
     modes = {mode.id: mode for mode in state.modes}
     revisions = {item.id: item.revision for item in state.items}
     if isinstance(action, Define):
@@ -219,16 +249,20 @@ def _validate(
         _check_label(action, modes)
         _check_evidence(db, evidence, action)
         return evidence
+    if isinstance(action, Undo) and state.last_group == action.target:
+        return None
+    targets = [action.target] if isinstance(action, Undo) else action.notes
+    # A newer label can supersede a requested one only within the same mode.
+    needed = {labels[key].mode for key in targets if key in labels}
     active = {
         (label.execution, label.mode): label
         for label in state.history
-        if not label.reversed
+        if label.mode in needed
+        and not label.reversed
         and revisions[label.execution] == label.revision
         and (not label.mode or modes[label.mode].revision == label.rubric)
     }
     if isinstance(action, Undo):
-        if state.last_group == action.target:
-            return None
         for label in active.values():
             if label.id == action.target:
                 return keys[label.execution]
@@ -241,11 +275,12 @@ def _validate(
 
 def review(database: UiDatabase, action: Command) -> ReviewState:
     with database.transaction() as db:
-        return _review(db, action)
+        return open_queue(db) if isinstance(action, Open) else _review(db, action)
 
 
 def open_queue(db: sqlite3.Connection) -> ReviewState:
-    return _review(db, Open(kind="open"))
+    enqueue(db)
+    return read_queue(db)
 
 
 def read_queue(db: sqlite3.Connection) -> ReviewState:

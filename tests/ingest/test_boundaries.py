@@ -1,5 +1,6 @@
 import hashlib
 import os
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from faultbook.ingest.database import ProjectChanged
 from faultbook.ingest.project import Project
 from faultbook.ingest.records import Batch, Location, Outcome, Part, Record, Step
 from faultbook.ingest.storage import ImportRejected
@@ -85,6 +87,110 @@ def test_existing_database_must_stay_private(project: Project, source: Path, pro
         Project("sample", home=source.parent)
     with pytest.raises(ValueError):
         project.import_file(BATCH, source, lambda _: [ROW])
+
+
+def test_worker_ends_each_read_and_rolls_back_a_failed_write(
+    project: Project, source: Path
+) -> None:
+    with project.ui_database.worker() as worker:
+        with worker.read_connection() as db:
+            assert db.execute("SELECT id FROM items").fetchall() == []
+            project.import_file(BATCH, source, lambda _: [ROW])
+            assert db.execute("SELECT id FROM items").fetchall() == []
+        with (
+            pytest.raises(sqlite3.OperationalError, match="readonly"),
+            worker.read_connection() as db,
+        ):
+            db.execute("UPDATE items SET source='invalid'")
+        with pytest.raises(RuntimeError, match="interrupted"), worker.transaction() as db:
+            db.execute("UPDATE items SET source='unfinished'")
+            raise RuntimeError("interrupted")
+        with worker.read_connection() as db:
+            assert db.execute("SELECT source FROM items").fetchall() == [(BATCH.source,)]
+        with worker.transaction() as db:
+            db.execute("UPDATE items SET source='complete'")
+        with project.ui_database.read_connection() as db:
+            assert db.execute("SELECT source FROM items").fetchall() == [("complete",)]
+
+
+@pytest.mark.parametrize("change", ["public", "scope", "replacement"])
+def test_worker_rechecks_project_before_each_access(project: Project, change: str) -> None:
+    with project.ui_database.worker() as worker:
+        with worker.read_connection() as db:
+            assert db.execute("SELECT scope FROM ui_scope").fetchone() == (worker.scope,)
+        if change == "public":
+            worker.path.chmod(0o644)
+        elif change == "scope":
+            with project.ui_database.transaction() as db:
+                db.execute("UPDATE ui_scope SET scope=?", ("a" * 32,))
+        else:
+            project.directory.rename(project.directory.with_name("previous"))
+            Project("sample", home=project.directory.parent)
+        error = ValueError if change == "public" else ProjectChanged
+        with pytest.raises(error), worker.read_connection():
+            pytest.fail("Read a changed project")
+        with pytest.raises(error), worker.transaction():
+            pytest.fail("Wrote to a changed project")
+
+
+@pytest.mark.parametrize("replacement", ["gone", "public", "linked"])
+def test_sidecar_unlinked_during_a_check_is_looked_up_again(
+    project: Project, monkeypatch: pytest.MonkeyPatch, replacement: str
+) -> None:
+    from faultbook.ingest.database import check_project
+
+    database = project.ui_database.path
+    wal = project.directory / "faultbook.db-wal"
+    if replacement != "gone":
+        wal.touch(mode=0o600)
+        if replacement == "public":
+            wal.chmod(0o644)
+        else:
+            (project.directory / "other").hardlink_to(wal)
+    original = Path.lstat
+    unlinked = list(original(database))
+    unlinked[stat.ST_NLINK] = 0
+    first = True
+
+    def during_close(path: Path) -> os.stat_result:
+        nonlocal first
+        if first and path == wal:
+            first = False
+            return os.stat_result(unlinked)
+        return original(path)
+
+    monkeypatch.setattr(Path, "lstat", during_close)
+    if replacement == "gone":
+        check_project(database)
+    else:
+        with pytest.raises(ValueError, match="private"):
+            check_project(database)
+
+
+def test_failed_access_check_only_allows_a_vanished_sidecar(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from faultbook._workspace import WorkspaceError
+    from faultbook.ingest import database
+
+    path = project.ui_database.path
+    sidecar = project.directory / "faultbook.db-shm"
+    sidecar.touch(mode=0o600)
+    check = database.check_access_list
+
+    def failed_access(file: Path) -> None:
+        if file == sidecar:
+            if vanished:
+                file.rename(project.directory / "previous")
+            raise WorkspaceError("Cannot verify access")
+        check(file)
+
+    monkeypatch.setattr(database, "check_access_list", failed_access)
+    vanished = False
+    with pytest.raises(WorkspaceError):
+        database.check_project(path)
+    vanished = True
+    database.check_project(path)
 
 
 def test_database_wal_sidecar_must_stay_private(project: Project, source: Path) -> None:

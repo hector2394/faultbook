@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { Boxes, CornerDownRight, FileCode2 } from 'lucide-react'
 import { cn } from '@/components/utils'
 import type { Item, Span } from '@/ingest/display'
@@ -10,7 +11,7 @@ type Props = {
   inspect: (step: Span) => void
 }
 
-export function SpanTree({ item, active, inspect }: Props) {
+export const SpanTree = memo(function SpanTree({ item, active, inspect }: Props) {
   const children = new Map<string | undefined, Span[]>()
   const calls = new Map(
     item.trace.calls.map((call, index) => [call.id, { index, label: resultLabel(call.result) }]),
@@ -84,4 +85,4 @@ export function SpanTree({ item, active, inspect }: Props) {
       )}
     </section>
   )
-}
+})

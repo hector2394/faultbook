@@ -20,6 +20,7 @@ function show(requests: number, skipped: number) {
       api={{} as Props['api']}
       quote={quote}
       busy={false}
+      setPending={() => {}}
       approve={() => {}}
       cancel={() => {}}
     />,

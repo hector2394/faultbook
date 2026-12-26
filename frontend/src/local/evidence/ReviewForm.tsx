@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import type { ReviewSubmission } from '../api'
+import { projectBusyNotice, type ReviewSubmission } from '../api'
 
 type DecisionChoice = Pick<ReviewSubmission, 'choice' | 'action'>
 export type ReviewChoice = DecisionChoice & Pick<ReviewSubmission, 'reason'>
@@ -12,7 +12,22 @@ export type Option = DecisionChoice & {
 
 export type CaseProps = {
   onSave?: (choice: ReviewChoice) => void
+  submitted?: string
   disabled: boolean
+}
+
+function showPending(message: HTMLParagraphElement | null) {
+  message?.parentElement?.scrollIntoView({ block: 'nearest' })
+}
+
+function showRetry(button: HTMLButtonElement | null) {
+  if (
+    !button ||
+    (!document.activeElement?.matches('body, main') && document.activeElement !== button)
+  )
+    return
+  button.focus({ preventScroll: true })
+  button.parentElement?.scrollIntoView({ block: 'nearest' })
 }
 
 export function DecisionForm({
@@ -20,12 +35,14 @@ export function DecisionForm({
   children,
   options,
   onSave,
+  submitted,
   disabled,
 }: CaseProps & { label: string; children?: ReactNode; options: Option[] }) {
   const title = useId()
   const [picked, setPicked] = useState<number>()
   const [reason, setReason] = useState('')
   const option = picked === undefined ? undefined : options[picked]
+  const showStatus = option && option.choice === submitted
   const valid = !!option && !!reason.trim()
   const card = 'space-y-3 rounded-lg border bg-panel p-4'
 
@@ -89,9 +106,25 @@ export function DecisionForm({
             required
           />
         </label>
-        <Button type="submit" disabled={disabled || !valid}>
-          Save decision
-        </Button>
+        <div className="space-y-2">
+          <Button
+            type="submit"
+            disabled={disabled || !valid}
+            ref={showStatus && !disabled ? showRetry : undefined}
+          >
+            Save decision
+          </Button>
+          {showStatus &&
+            (disabled ? (
+              <p ref={showPending} role="status">
+                Saving decision…
+              </p>
+            ) : (
+              <p className="text-warning" role="alert">
+                {projectBusyNotice}
+              </p>
+            ))}
+        </div>
       </fieldset>
     </form>
   )

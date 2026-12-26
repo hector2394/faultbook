@@ -448,6 +448,33 @@ def test_tool_errors_use_full_spans_and_require_outcome(tmp_path: Path) -> None:
             assert result["status"] == ("Fail" if name == "long" else "Missing evidence")
 
 
+def test_changed_observation_is_rechecked_even_at_the_same_revision(tmp_path: Path) -> None:
+    from tests.api.test_judges import DEFINE, INSPECT, JUDGES
+
+    project = Project("trial", home=tmp_path)
+    with client(project) as ui:
+        _import_spans(
+            ui, [{**tool_span(1, "8 metres"), "traceId": key * 16} for key in ("ab", "cd", "ef")]
+        )
+        items = ui.post(URL, json=OPEN).json()["items"]
+        ids = [item["id"] for item in items]
+        assert len(ids) == 3
+        ui.post(URL, json=DEFINE).raise_for_status()
+        for _ in range(2):
+            assert ui.post(JUDGES, json=INSPECT).json()["eligible"] == ids
+        with project.ui_database.transaction() as db:
+            changed = db.execute(
+                """UPDATE facts SET value=json_set(value,'$.source','changed')
+                   WHERE field LIKE '["steps",%,"attributes","otlp.span.%'
+                   AND item_id = (SELECT item_id FROM ui_item_keys WHERE key=?)""",
+                (ids[1],),
+            )
+            assert changed.rowcount == 1
+        for _ in range(2):
+            state = ui.post(JUDGES, json=INSPECT).raise_for_status().json()
+            assert state["items"] == items and state["eligible"] == [ids[0], ids[2]]
+
+
 def test_unavailable_trace_cannot_interrupt_clean_judge_batch(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:

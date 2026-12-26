@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import type { EvidenceSource, HistoricalEvidence, LocalApi } from '../api'
 import { itemHref, versionHref } from '../itemRoutes'
+import { ReadError } from '../ReadError'
 import { useLocalRead } from '../useLocalRead'
 import { EvidenceText } from './EvidenceText'
 
@@ -55,13 +56,15 @@ export function EvidenceHistoryPanel({
   project: string
   id: string
 }) {
-  const result = useLocalRead(useCallback(() => api.getEvidenceHistory(id), [api, id]))
+  const result = useLocalRead(
+    useCallback((signal) => api.getEvidenceHistory(id, signal), [api, id]),
+  )
   return (
     <section className="space-y-3 rounded-lg border bg-panel p-4" aria-label="Evidence history">
       <h2>Evidence history</h2>
       {!result && <p role="status">Loading source versions…</p>}
       {result?.kind === 'error' && (
-        <p role="alert">{result.message ?? 'Could not load evidence history.'}</p>
+        <ReadError {...result}>Could not load evidence history.</ReadError>
       )}
       {(result?.kind === 'missing' || result?.kind === 'over-budget') && (
         <p role="status">Evidence history is unavailable.</p>
@@ -125,7 +128,7 @@ export function HistoricalEvidencePage({
   entry: string
 }) {
   const result = useLocalRead(
-    useCallback(() => api.getHistoricalEvidence(item, entry), [api, entry, item]),
+    useCallback((signal) => api.getHistoricalEvidence(item, entry, signal), [api, entry, item]),
   )
   return (
     <div className="space-y-4">
@@ -136,7 +139,9 @@ export function HistoricalEvidencePage({
       {result?.kind === 'missing' && <h1>Example unavailable</h1>}
       {result?.kind === 'over-budget' && <h1>Evidence version unavailable</h1>}
       {result?.kind === 'error' && (
-        <p role="alert">{result.message ?? 'Could not load this evidence version.'}</p>
+        <ReadError {...result} heading="Evidence version">
+          Could not load this evidence version.
+        </ReadError>
       )}
       {result?.kind === 'ready' && (
         <>

@@ -38,14 +38,18 @@ def _number(text: str) -> float:
     return number
 
 
+_DECODER = json.JSONDecoder(
+    object_pairs_hook=_unique, parse_constant=_invalid_constant, parse_float=_number
+)
+_ENCODER = json.JSONEncoder(sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
 def load_json(text: str) -> Value:
-    return json.loads(
-        text, object_pairs_hook=_unique, parse_constant=_invalid_constant, parse_float=_number
-    )
+    return _DECODER.decode(text)
 
 
 def canonical(value: Value) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return _ENCODER.encode(value)
 
 
 def as_object(value: Value) -> Fields:

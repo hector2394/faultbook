@@ -77,16 +77,24 @@ def execute(
 ) -> None:
     status, problem = "interrupted", None
     try:
-        for trace in traces:
-            with database.transaction() as db:
-                payload = _prepare_current(db, run, snapshot, trace)
-            # A paid judge can take minutes, so decide without holding the database.
-            result = decide(payload)
-            save_result(
-                database,
-                "UPDATE judge_results SET result=? WHERE run=? AND item=?",
-                (result.model_dump_json(), run, trace.item),
-            )
+        with database.worker() as worker:
+            checked: int | None = None
+            for trace in traces:
+                with worker.transaction() as db:
+                    _check_current(db, run, trace)
+                    # Only other connections can change a rule during this job.
+                    (version,) = db.execute("PRAGMA data_version").fetchone()
+                    if version != checked:
+                        check_rubric(db, snapshot)
+                        checked = version
+                    payload = prepare(db, trace, snapshot)
+                # A paid judge can take minutes, so decide without holding the database.
+                result = decide(payload)
+                save_result(
+                    worker,
+                    "UPDATE judge_results SET result=? WHERE run=? AND item=?",
+                    (result.model_dump_json(), run, trace.item),
+                )
         status = "complete"
     except ReviewError as error:
         problem = str(error)
@@ -102,9 +110,7 @@ def execute(
         )
 
 
-def _prepare_current(
-    db: sqlite3.Connection, run: int, snapshot: Snapshot, trace: Trace
-) -> Payload | Result:
+def _check_current(db: sqlite3.Connection, run: int, trace: Trace) -> None:
     current = db.execute(
         """
         SELECT 1 FROM reviewed_items i JOIN review_queue q ON q.item_id=i.id
@@ -117,8 +123,6 @@ def _prepare_current(
     ).fetchone()
     if not current:
         raise ReviewError("The evidence changed during the run.")
-    check_rubric(db, snapshot)
-    return prepare(db, trace, snapshot)
 
 
 def check_rubric(db: sqlite3.Connection, snapshot: Snapshot) -> None:
