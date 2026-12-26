@@ -1,5 +1,7 @@
+import { truncate, writeFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { restrictToLocal, unlock } from './checks'
+import { holdNext } from './evidence-fixtures'
 
 const producerId = '90071992547409931234'
 const input = 'What did the meter record?'
@@ -35,6 +37,63 @@ async function mapExecution(page: Page) {
   await page.getByLabel('Confirm actual response', { exact: true }).check()
 }
 
+test('an oversized file can be replaced without starting an import', async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  if (!baseURL) throw new Error('Missing local service URL')
+  const externalRequests: string[] = []
+  await restrictToLocal(page.context(), baseURL, externalRequests)
+  await unlock(page)
+  await page.getByRole('link', { name: 'Import', exact: true }).click()
+  const file = testInfo.outputPath('oversized.jsonl')
+  await writeFile(file, '', { flag: 'wx' })
+  await truncate(file, 125 * 1024 * 1024 + 1)
+  let started = false
+  await page.route('**/api/imports', (route) => {
+    started = true
+    return route.abort()
+  })
+  await page.getByLabel('Execution file', { exact: true }).setInputFiles(file)
+  const source = page.getByRole('textbox', { name: /^Source/ })
+  await source.fill('readings')
+  await page.getByRole('button', { name: 'Check file format' }).click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeFocused()
+  expect(started).toBe(false)
+  await expect(alert).toContainText('125 MiB')
+  await expect(source).toHaveValue('readings')
+  await page.unroute('**/api/imports')
+  await checkJsonlFile(page, 'readings')
+  await expect(alert).toBeHidden()
+  await page.getByRole('button', { name: 'Cancel import' }).click()
+  expect(externalRequests).toEqual([])
+})
+
+test('a blank source keeps the error in focus until corrected', async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error('Missing local service URL')
+  const externalRequests: string[] = []
+  await restrictToLocal(page.context(), baseURL, externalRequests)
+  await unlock(page)
+  await page.getByRole('link', { name: 'Import', exact: true }).click()
+  await page.getByLabel('Execution file', { exact: true }).setInputFiles({
+    name: filename,
+    mimeType: 'application/x-ndjson',
+    buffer: Buffer.from(execution),
+  })
+  const field = page.getByRole('textbox', { name: /^Source/ })
+  await field.fill('   ')
+  const error = page.getByRole('alert')
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.getByRole('button', { name: 'Check file format' }).click()
+    await expect(error).toContainText('enter its source')
+    await expect(error).toBeFocused()
+  }
+  await field.fill('readings')
+  await expect(error).toBeHidden()
+  expect(externalRequests).toEqual([])
+})
+
 test('changing source or mapping requires confirming the actual response again', async ({
   page,
   baseURL,
@@ -44,12 +103,30 @@ test('changing source or mapping requires confirming the actual response again',
   await restrictToLocal(page.context(), baseURL, externalRequests)
   await unlock(page)
   await page.getByRole('link', { name: 'Import', exact: true }).click()
+  await page.setViewportSize({ width: 320, height: 480 })
   await checkJsonlFile(page, 'meter')
+  const mapping = page.getByRole('heading', { name: 'Map JSONL fields' })
+  await expect(mapping).toBeFocused()
+  await expect(mapping).toBeInViewport()
   await mapExecution(page)
   const confirmation = page.getByLabel('Confirm actual response', { exact: true })
   await expect(confirmation).toBeChecked()
+  const example = page.getByRole('textbox', { name: /^Synthetic JSON template/ })
+  await example.fill('{')
+  await confirmation.check()
+  const alert = page.getByRole('alert')
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.getByRole('button', { name: 'Validate full file' }).click()
+    await expect(alert).toContainText('Enter a valid synthetic JSON object')
+    await expect(alert).toBeFocused()
+    await expect(alert).toBeInViewport()
+  }
+  await example.fill(template)
+  await expect(alert).toBeHidden()
+  await expect(confirmation).not.toBeChecked()
   await expect(page.getByRole('textbox', { name: /^Source/ })).toBeDisabled()
   await page.getByRole('button', { name: 'Cancel import', exact: true }).click()
+  await expect(page.getByLabel('Execution file', { exact: true })).toBeInViewport()
   await checkJsonlFile(page, 'second-meter')
   await expect(confirmation).not.toBeChecked()
   await mapExecution(page)
@@ -60,8 +137,18 @@ test('changing source or mapping requires confirming the actual response again',
     .getByRole('textbox', { name: /^Synthetic JSON template/ })
     .fill(JSON.stringify({ ...JSON.parse(template), unknown: 'example' }))
   await confirmation.check()
-  await page.getByRole('button', { name: 'Validate full file' }).click()
+  const release = await holdNext(page, '**/api/imports/*/mapping')
+  const validate = page.getByRole('button', { name: 'Validate full file' })
+  await validate.evaluate((button) => button.scrollIntoView({ block: 'end' }))
+  await validate.click()
+  try {
+    await expect(page.getByText('Checking the full file…')).toBeInViewport({ ratio: 1 })
+  } finally {
+    release()
+  }
   await expect(page.getByRole('alert')).toContainText('Line 1 · missing input /unknown')
+  await expect(page.getByRole('alert')).toBeFocused()
+  await expect(page.getByRole('alert')).toBeInViewport()
   expect(externalRequests).toEqual([])
 })
 
@@ -137,9 +224,12 @@ test('confirmed JSONL survives a lost receipt and opens the exact evidence and t
   await page.getByRole('link', { name: 'Import', exact: true }).click()
   await checkJsonlFile(page, 'meter')
   await mapExecution(page)
+  await page.setViewportSize({ width: 320, height: 480 })
   await page.getByRole('button', { name: 'Validate full file' }).click()
   const confirmation = page.getByRole('button', { name: 'Confirm import', exact: true })
   await expect(confirmation).toBeEnabled()
+  await expect(page.getByText(/Full file checked/)).toBeInViewport()
+  await expect(confirmation).toBeInViewport()
 
   const freshContext = await browser.newContext({ baseURL, serviceWorkers: 'block' })
   try {
@@ -149,7 +239,8 @@ test('confirmed JSONL survives a lost receipt and opens the exact evidence and t
     await expect(fresh.getByText('No executions yet', { exact: true })).toBeVisible()
 
     let commitStatus: number | undefined
-    await page.route(
+    // Keep interception active while the browser requests the missing receipt.
+    await page.context().route(
       (url) => url.origin === baseURL && /^\/api\/imports\/[^/]+\/confirm$/.test(url.pathname),
       async (route) => {
         commitStatus = (await route.fetch({ maxRedirects: 0 })).status()
@@ -165,6 +256,7 @@ test('confirmed JSONL survives a lost receipt and opens the exact evidence and t
     expect((await reconcile).ok()).toBe(true)
     expect(commitStatus).toBe(200)
     await expect(page.getByRole('heading', { name: 'Import complete' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Import complete' })).toBeInViewport()
     await expect(page.getByRole('link', { name: 'View items' })).toBeVisible()
     await fresh.reload()
     const executions = fresh.locator('main a[href^="#/items/"]')
