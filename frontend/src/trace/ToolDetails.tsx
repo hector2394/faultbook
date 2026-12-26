@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { cn, watchOverflow } from '@/components/utils'
 import type { ToolCall, ToolResult } from '@/model'
 
 function describeResult(result: ToolResult) {
@@ -25,6 +26,8 @@ export function resultLabel(result: ToolResult) {
 
 export function CodeBlock({ title, text }: { title: string; text: string }) {
   const [copy, setCopy] = useState<'Copy' | 'Copied' | 'Select the text to copy manually'>('Copy')
+  // Thirteen lines already fill the box, so deferred layout cannot shift the next call.
+  const tall = text.split('\n', 13).length === 13
   async function copyText() {
     try {
       await navigator.clipboard.writeText(text)
@@ -48,10 +51,14 @@ export function CodeBlock({ title, text }: { title: string; text: string }) {
         </Button>
       </div>
       <pre
-        tabIndex={0}
+        ref={tall ? undefined : watchOverflow}
+        tabIndex={tall ? 0 : undefined}
         role="group"
         aria-label={title}
-        className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border bg-muted px-3 py-2.5 text-[13px] leading-5 [overflow-wrap:anywhere]"
+        className={cn(
+          'max-h-64 overflow-auto whitespace-pre-wrap rounded-md border bg-muted px-3 py-2.5 text-[13px] leading-5 [overflow-wrap:anywhere]',
+          tall && '[content-visibility:auto] [contain-intrinsic-block-size:auto_16rem]',
+        )}
       >
         {text}
       </pre>
