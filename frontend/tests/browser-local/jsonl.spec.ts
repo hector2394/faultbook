@@ -90,14 +90,18 @@ test('a different or restored view cannot confirm a previously validated JSONL m
   })
   const competing = await popup
   try {
+    await page.bringToFront()
     await mapExecution(page)
+    await competing.bringToFront()
     await mapExecution(competing)
     await competing.getByLabel('Actual response', { exact: true }).fill('/result/alternate')
     await competing.getByLabel('Confirm actual response', { exact: true }).check()
 
+    await page.bringToFront()
     await page.getByRole('button', { name: 'Validate full file' }).click()
     await expect(page.getByRole('button', { name: 'Confirm import', exact: true })).toBeEnabled()
 
+    await competing.bringToFront()
     const conflicted = competing.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
@@ -108,6 +112,7 @@ test('a different or restored view cannot confirm a previously validated JSONL m
     await conflicted
     await expectMappingRestart(competing)
 
+    await page.bringToFront()
     await page.reload()
     await expectMappingRestart(page)
     await page.getByRole('button', { name: 'Cancel import', exact: true }).click()
