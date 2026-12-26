@@ -41,6 +41,7 @@ MIGRATIONS = (
     "026_paired_blind_tests.sql",
     "027_regressions.sql",
     "028_external_verdicts.sql",
+    "029_rule_reasons.sql",
 )
 _WRITE_ATTEMPTS = 3
 

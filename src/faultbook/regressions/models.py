@@ -38,6 +38,7 @@ class Target(Request):
 class RevisePair(Target):
     kind: Literal["revise"]
     rule: RegressionRule
+    reason: Text
 
 
 class ExportPair(Target):
@@ -91,6 +92,7 @@ class RegressionPair(BaseModel):
     revision: int
     rule: RegressionRule
     previous: list[RegressionRule]
+    reasons: dict[int, str]
     checks: list[RegressionCheck]
     batches: list[str]
 

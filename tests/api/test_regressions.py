@@ -88,13 +88,18 @@ def test_recheck_requires_fresh_attempts_and_a_new_decision_per_revision(tmp_pat
         assert share == {"id": pair["id"], "revision": 1, "selection": "challenge", **RULE}
         assert "Sensitive" not in json.dumps(state)
         edited = command(
-            ui, "revise", **spec, rule={**RULE, "repair": "Include kWh with one decimal."}
+            ui,
+            "revise",
+            **spec,
+            rule={**RULE, "repair": "Include kWh with one decimal."},
+            reason="Use the same precision as the meter.",
         )
         updated = edited["pairs"][0]
         assert updated["revision"] == 2 and updated["checks"][0]["current"] is False
         assert updated["previous"] == [RULE]
         assert ui.post(ROUTE, json=record).status_code == 409
-        assert ui.post(ROUTE, json={"kind": "revise", **spec, "rule": RULE}).status_code == 409
+        stale_rule = {"kind": "revise", **spec, "rule": RULE, "reason": "Revert precision."}
+        assert ui.post(ROUTE, json=stale_rule).status_code == 409
         assert ui.post(ROUTE, json={"kind": "export", **spec}).status_code == 409
         fresh = command(ui, "preview", pair=pair["id"], revision=2, batch=batch)["preview"]
         new = {**record, "token": fresh["token"], "revision": 2, "preserve": "Pass"}
@@ -111,6 +116,54 @@ def test_recheck_requires_fresh_attempts_and_a_new_decision_per_revision(tmp_pat
         hidden = command(ui, "list")
         assert not hidden["pairs"] and "kWh" not in json.dumps(hidden)
         assert ui.post(ROUTE, json=new).status_code == 409
+
+
+def test_revision_reasons_are_required_local_and_independent_of_checks(tmp_path: Path) -> None:
+    second = {**RULE, "repair": "Include the value and kWh."}
+    third = {**second, "preserve": "Keep MWh and the original precision."}
+    with client(Project("trial", home=tmp_path)) as ui:
+        _, create = examples(ui)
+        (pair,) = command(ui, "create", **create)["pairs"]
+        spec = {"pair": pair["id"], "revision": 1}
+        change = {"kind": "revise", **spec, "rule": second}
+        for invalid in [{}, {"reason": "  \n"}, {"reason": "x" * 4001}]:
+            assert ui.post(ROUTE, json={**change, **invalid}).status_code == 422
+        unchanged = {**change, "rule": RULE, "reason": "Same rule."}
+        assert ui.post(ROUTE, json=unchanged).status_code == 409
+        command(ui, "revise", **spec, rule=second, reason="  Missing value.  ")
+        command(ui, "revise", pair=pair["id"], revision=2, rule=third, reason="Rounding error.")
+    with client(Project("trial", home=tmp_path)) as ui:
+        (restored,) = command(ui, "list")["pairs"]
+        assert restored["previous"] == [RULE, second] and restored["checks"] == []
+        assert restored["reasons"] == {"2": "Missing value.", "3": "Rounding error."}
+        exported = command(ui, "export", pair=pair["id"], revision=3)["export"]
+        assert exported == {"id": pair["id"], "revision": 3, "selection": "challenge", **third}
+        saved(ui, "held", run("low", "reserved"), split="test")
+        assert "Rounding error." not in json.dumps(command(ui, "list"))
+
+
+def test_upgrade_keeps_old_rules_without_inventing_reasons(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = "a" * 32
+    with monkeypatch.context() as patch:
+        patch.setattr(database, "MIGRATIONS", database.MIGRATIONS[:28])
+        project = Project("trial", home=tmp_path)
+        with client(project) as ui:
+            _, create = examples(ui)
+        with project.ui_database.transaction() as db:
+            db.execute(
+                "INSERT INTO regression_pairs VALUES (?,?,?)",
+                (key, create["failure"], create["contrast"]),
+            )
+            db.execute("INSERT INTO regression_rules VALUES (?,1,?)", (key, json.dumps(RULE)))
+            old = {**RULE, "repair": "Include two decimals."}
+            db.execute("INSERT INTO regression_rules VALUES (?,2,?)", (key, json.dumps(old)))
+    with client(Project("trial", home=tmp_path)) as ui:
+        (pair,) = command(ui, "list")["pairs"]
+        assert pair["rule"] == old and pair["previous"] == [RULE] and pair["reasons"] == {}
+        state = command(ui, "revise", pair=key, revision=2, rule=RULE, reason="Keep precision.")
+        assert state["pairs"][0]["reasons"] == {"3": "Keep precision."}
 
 
 def test_rejects_reversed_anchors_missing_results_wrong_inputs_and_stale_tabs(

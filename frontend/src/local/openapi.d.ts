@@ -1564,6 +1564,10 @@ export interface components {
             id: string;
             /** Previous */
             previous: components["schemas"]["RegressionRule"][];
+            /** Reasons */
+            reasons: {
+                [key: string]: string;
+            };
             /** Revision */
             revision: number;
             rule: components["schemas"]["RegressionRule"];
@@ -1720,6 +1724,8 @@ export interface components {
             kind: "revise";
             /** Pair */
             pair: string;
+            /** Reason */
+            reason: string;
             /** Revision */
             revision: number;
             rule: components["schemas"]["RegressionRule"];

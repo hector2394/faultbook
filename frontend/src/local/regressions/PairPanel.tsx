@@ -26,6 +26,11 @@ export function PairPanel({ pair, data, send, api, project }: Props) {
       <p className="text-sm text-secondary">
         Pair {pair.id.slice(0, 8)} · Revision {pair.revision} · {pair.failure.source}
       </p>
+      {pair.reasons[pair.revision] && (
+        <p>
+          <strong>Why it changed</strong> · {pair.reasons[pair.revision]}
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         {(
           [
@@ -154,9 +159,12 @@ export function PairPanel({ pair, data, send, api, project }: Props) {
         <details>
           <summary className="cursor-pointer">Previous rules</summary>
           {pair.previous.map((v, i) => (
-            <p key={i}>
-              Revision {i + 1} · {v.rule} · {v.repair} · {v.preserve}
-            </p>
+            <div key={i} className="mt-2 border-l-2 pl-3">
+              <p>
+                Revision {i + 1} · {v.rule} · {v.repair} · {v.preserve}
+              </p>
+              {pair.reasons[i + 1] && <p>Why it changed · {pair.reasons[i + 1]}</p>}
+            </div>
           ))}
         </details>
       )}

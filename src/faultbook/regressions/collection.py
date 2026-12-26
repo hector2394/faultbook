@@ -115,12 +115,15 @@ def collection(
         a, b = anchors.get(first), anchors.get(second)
         if not a or not b or not compatible(a, b):
             continue
-        versions = [
-            RegressionRule.model_validate_json(raw)
-            for (raw,) in db.execute(
-                "SELECT rule FROM regression_rules WHERE pair=? ORDER BY revision", (key,)
-            )
-        ]
+        versions: list[RegressionRule] = []
+        reasons: dict[int, str] = {}
+        for revision, raw, reason in db.execute(
+            "SELECT revision,rule,reason FROM regression_rules WHERE pair=? ORDER BY revision",
+            (key,),
+        ):
+            versions.append(RegressionRule.model_validate_json(raw))
+            if reason is not None:
+                reasons[revision] = reason
         after = max(a.created, b.created)
         pairs.append(
             RegressionPair(
@@ -130,6 +133,7 @@ def collection(
                 revision=len(versions),
                 rule=versions[-1],
                 previous=versions[:-1],
+                reasons=reasons,
                 checks=_checks(db, key, len(versions), names),
                 batches=[
                     token

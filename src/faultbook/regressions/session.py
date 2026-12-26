@@ -36,7 +36,10 @@ def _create(db: sqlite3.Connection, action: CreatePair, anchors: dict[int, Ancho
     )
     if not added.rowcount:
         raise ReviewError("This pair already exists. Revise its rule instead.")
-    db.execute("INSERT INTO regression_rules VALUES (?,1,?)", (key, action.rule.model_dump_json()))
+    db.execute(
+        "INSERT INTO regression_rules(pair,revision,rule) VALUES (?,1,?)",
+        (key, action.rule.model_dump_json()),
+    )
 
 
 def _revision(db: sqlite3.Connection, item: int) -> int:
@@ -122,8 +125,8 @@ def regressions(db: sqlite3.Connection, action: RegressionCommand) -> Regression
         if pair.rule == action.rule:
             raise ReviewError("Change the rule or expectations before saving another revision.")
         db.execute(
-            "INSERT INTO regression_rules VALUES (?,?,?)",
-            (pair.id, pair.revision + 1, action.rule.model_dump_json()),
+            "INSERT INTO regression_rules(pair,revision,rule,reason) VALUES (?,?,?,?)",
+            (pair.id, pair.revision + 1, action.rule.model_dump_json(), action.reason),
         )
         return collection(db, anchors, available)
     if isinstance(action, ExportPair):

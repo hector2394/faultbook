@@ -56,7 +56,14 @@ export function RuleForm({ examples, pair, send, close }: Props) {
           repair: String(form.get('repair')),
           preserve: String(form.get('preserve')),
         }
-        if (pair) void send({ kind: 'revise', pair: pair.id, revision: pair.revision, rule })
+        if (pair)
+          void send({
+            kind: 'revise',
+            pair: pair.id,
+            revision: pair.revision,
+            rule,
+            reason: String(form.get('reason')),
+          })
         else
           void send({
             kind: 'create',
@@ -113,6 +120,22 @@ export function RuleForm({ examples, pair, send, close }: Props) {
           />
         </label>
       </div>
+      {pair && (
+        <label className="grid gap-1">
+          Reason for this revision
+          <input
+            required
+            maxLength={4000}
+            pattern=".*\S.*"
+            title="Explain why the rule changed."
+            name="reason"
+            className={fieldStyle + ' min-w-0'}
+          />
+          <span className="text-sm text-secondary">
+            Saved in this project. The rule export leaves it out.
+          </span>
+        </label>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button>{pair ? 'Save revision' : 'Save pair'}</Button>
         <Button variant="outline" type="button" onClick={close}>

@@ -20,6 +20,7 @@ It runs on your computer and needs no account. The built-in model judge requires
 - **Local project**: a SQLite database plus the original files, stored in a folder only you can read.
 - **Compare** matches saved runs by input ID and shows where the recorded evidence first changed. Every input in the totals stays out of future blind tests.
 - **Review**: shows one run at a time and saves your pass or fail, your note and your failure modes.
+- **Regression pairs** check a fix against a failure and a passing example. Every rule change needs a reason and fresh decisions. Reasons stay in the local project.
 - **Judges**: test every development run for required text, answer length or tool errors, or ask an OpenAI model. See [what the live check covered](docs/paid-judge.md#limits). Results stay hidden until you have labeled every run of the same question.
 - **Blind tests**: compare a frozen judge with your labels on inputs nobody has seen, and report how often it was wrong.
 
