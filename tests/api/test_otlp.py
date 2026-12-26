@@ -621,6 +621,70 @@ _LAST = _chat(2, [_ASK, _LOOK_UP, _READING], _ANSWER)
 
 
 @mark.parametrize(
+    ("question", "answer"),
+    [
+        ({"type": "text", "text": "Meter?"}, {"type": "text", "text": "42 MWh"}),
+        ({"type": "input_text", "text": "Meter?"}, {"type": "output_text", "text": "42 MWh"}),
+        ({"text": "Meter?"}, {"text": "42 MWh"}),
+    ],
+)
+def test_text_blocks_from_different_exporters_reach_the_judge(
+    tmp_path: Path, question: Json, answer: Json
+) -> None:
+    request: Json = {"role": "user", "content": [question]}
+    response: Json = {"role": "assistant", "content": [answer]}
+    calls = [_chat(1, [request], response, stop="end_turn")]
+    assert _judged_text(tmp_path / "input", "input", calls) == "Meter?"
+    assert _judged_text(tmp_path / "answer", "answer", calls) == "42 MWh"
+
+
+@mark.parametrize(
+    "part",
+    [
+        {"type": "text", "text": "42 MWh", "content": "41 MWh"},
+        {"type": "tool_use", "text": "42 MWh"},
+        {"type": "text", "content": "42 MWh", "functionCall": {"name": "lookup"}},
+        {"text": "42 MWh", "functionCall": {"name": "lookup"}},
+        {"type": "input_text", "text": "42 MWh"},
+    ],
+)
+def test_ambiguous_or_non_answer_blocks_stay_out_of_judge_requests(
+    tmp_path: Path, part: Json
+) -> None:
+    response: Json = {"role": "assistant", "content": [part]}
+    assert _judged_text(tmp_path, "answer", [_chat(1, [_ASK], response)]) is None
+
+
+@mark.parametrize(
+    "metadata",
+    [
+        {"stop_reason": "max_tokens"},
+        {"status": "incomplete"},
+        {"refusal": "Cannot answer"},
+        {"function_call": {"name": "lookup"}},
+        {"functionCall": {"name": "lookup"}},
+    ],
+)
+def test_unfinished_provider_messages_do_not_become_final_answers(
+    tmp_path: Path, metadata: dict[str, Json]
+) -> None:
+    reply: Json = {"role": "assistant", "content": [{"text": "42 MWh"}], **metadata}
+    assert _judged_text(tmp_path, "answer", [_chat(1, [_ASK], reply)]) is None
+
+
+@mark.parametrize("followup", [False, True])
+def test_a_user_tool_result_only_continues_the_turn_without_new_instructions(
+    tmp_path: Path, followup: bool
+) -> None:
+    content: list[Json] = [{"type": "tool_result", "content": "42"}]
+    if followup:
+        content.append({"type": "text", "text": "And another meter?"})
+    tool: Json = {"role": "user", "content": content}
+    calls = [_FIRST, _chat(2, [_ASK, _LOOK_UP, tool], _ANSWER)]
+    assert _judged_text(tmp_path, "answer", calls) == (None if followup else "42 MWh")
+
+
+@mark.parametrize(
     "calls",
     [
         [_FIRST, _LAST],

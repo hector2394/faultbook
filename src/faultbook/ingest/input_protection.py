@@ -4,7 +4,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 
-from faultbook.ingest.messages import system_text
+from faultbook.ingest.messages import has_tool_reply, plain_request
 from faultbook.ingest.policy import share_policy
 from faultbook.ingest.records import Json, fingerprint
 
@@ -17,18 +17,20 @@ _INPUTS = """
 def _starts_history(message: dict[str, Json]) -> bool:
     if message.get("role") in ("assistant", "model", "tool", "function"):
         return True
-    parts = message.get("parts")
-    return isinstance(parts, list) and any(
-        isinstance(part, dict) and part.get("type") == "tool_call_response" for part in parts
-    )
+    return has_tool_reply(message)
 
 
 def _request_keys(value: Json) -> Iterator[str]:
     yield fingerprint(value)
     if isinstance(value, list):
-        normalized = [system_text(message) for message in value]
+        normalized = [plain_request(message) for message in value]
         if normalized != value:
             yield fingerprint(normalized)
+        match normalized:
+            case [{"role": "user", "content": str(text)} as message] if len(message) == 2:
+                yield fingerprint(text)
+            case _:
+                return
 
 
 def _digests(field: str, content: str) -> Iterator[str]:
@@ -59,15 +61,21 @@ def input_digests(messages: Json) -> Iterator[str]:
             has_user = True
 
 
-def link_inputs(db: sqlite3.Connection, *, batch: int | None = None, prior: int = 0) -> None:
-    rows = (
-        db.execute(_INPUTS)
-        if batch is None
-        else db.execute(_INPUTS + " AND first_batch=?", (batch,))
-    )
-    for item, field, content in rows:
+def refresh_text_links(db: sqlite3.Connection) -> None:
+    # Older importers can add batches without indexing equivalent message formats.
+    db.execute("""CREATE TABLE IF NOT EXISTS linked_text_batches (
+        batch INTEGER PRIMARY KEY REFERENCES batches
+    ) STRICT""")
+    pending = db.execute("SELECT id FROM batches EXCEPT SELECT batch FROM linked_text_batches")
+    for (batch,) in pending:
+        link_inputs(db, batch=batch)
+
+
+def link_inputs(db: sqlite3.Connection, *, batch: int, prior: int = 0) -> None:
+    for item, field, content in db.execute(_INPUTS + " AND first_batch=?", (batch,)):
         for digest in _digests(field, content):
             _link(db, item, digest, prior)
+    db.execute("INSERT INTO linked_text_batches VALUES (?)", (batch,))
 
 
 def _link(db: sqlite3.Connection, item: int, digest: str, prior: int) -> None:

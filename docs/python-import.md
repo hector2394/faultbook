@@ -14,6 +14,37 @@ Use one-based line numbers. Give each fragment on the same line a distinct JSON 
 
 The JSONL adapter always treats each line as an independent document, including when you remap fields or approve sharing. For other adapters, set `Batch(..., line_delimited=True)` when each line contains an independent document. If both imports declare this, faultbook compares remapped paths within each line. Otherwise it checks for related paths across the file to protect multiline evidence. Changing this setting triggers a fresh comparison. Earlier imports keep their existing reservations.
 
+## Read a CSV export
+
+For a file with columns `run`, `question` and `answer`, read the snapshot and yield one record per execution. This example treats an empty answer as missing. Use a new adapter version if you change what the columns mean.
+
+```python
+import csv
+from pathlib import Path
+
+from faultbook.ingest.project import Project
+from faultbook.ingest.records import Batch, Location, Outcome, Record
+
+
+def readings(path):
+    with path.open(encoding="utf-8", newline="") as stream:
+        rows = csv.DictReader(stream, strict=True)
+        for row in rows:
+            answer = row["answer"]
+            yield Record(
+                location=Location(rows.line_num),
+                execution_id=row["run"],
+                input=row["question"],
+                outcome=Outcome("response", answer) if answer else Outcome("missing"),
+            )
+
+
+project = Project("readings")
+project.import_file(Batch("meters", "meter-csv-v1"), Path("readings.csv"), readings)
+```
+
+Open the same project in the app. The reader runs in your Python process. Only map fields the judge may read to `input` and `outcome`. Keep reference answers in `reference`.
+
 ## Replays and reservations
 
 Use the same source name across exports. Renaming a file has no effect. If a replay changes the origin, versions, selection or split, faultbook records that history and keeps the original batch. Changing the adapter or mapping makes faultbook compare the evidence again. Matching execution IDs within a source let later files fill gaps. Conflicting values keep their own file links.
