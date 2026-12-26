@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { canUseShortcut, moveBy } from '@/layout/keys'
 import type { ItemPage, ItemSearch, LocalApi } from './api'
 import { itemHref } from './itemRoutes'
+import { ReadError } from './ReadError'
 import { useLocalRead } from './useLocalRead'
 
 export const initialSearch: ItemSearch = { search: '', filter: 'all', page: 0 }
@@ -80,7 +81,7 @@ export function ItemBrowser(props: BrowserProps) {
           </p>
         )}
       </form>
-      <Results key={JSON.stringify(query)} {...props} pending={pending} />
+      <Results {...props} pending={pending} />
     </div>
   )
 }
@@ -93,18 +94,23 @@ function Results({
   returnTo,
   pending,
 }: BrowserProps & { pending: boolean }) {
-  const result = useLocalRead(useCallback(() => api.searchItems(query), [api, query]))
+  const result = useLocalRead(useCallback((signal) => api.searchItems(query, signal), [api, query]))
   if (!result) return <p role="status">Loading executions…</p>
+  const focusMessage = returnTo ? focusResult : undefined
   if (result.kind !== 'ready') {
     return (
-      <p role="alert">{(result.kind === 'error' && result.message) || 'Could not load Items.'}</p>
+      <ReadError {...result} ref={focusMessage}>
+        Could not load Items.
+      </ReadError>
     )
   }
   const { items, more } = result.value
   if (!items.length && !query.search && query.filter === 'all' && !query.page) {
     return (
       <div className="panel flex flex-col items-center gap-3 bg-panel px-5 py-12 text-center">
-        <h2>No executions yet</h2>
+        <h2 ref={focusMessage} tabIndex={-1}>
+          No executions yet
+        </h2>
         <p className="max-w-[46ch] text-body">
           Import a JSONL file or an OpenTelemetry export to review your agent’s answers.
         </p>
@@ -150,13 +156,19 @@ function Results({
       {items.length ? (
         <ExecutionRows items={items} project={project} returnTo={returnTo} />
       ) : (
-        <p role="status">No matching executions on this page.</p>
+        <p role="status" ref={focusMessage} tabIndex={-1}>
+          No matching executions on this page.
+        </p>
       )}
     </div>
   )
 }
 
-function focusRow(link?: HTMLAnchorElement) {
+function focusResult(element: HTMLElement | null) {
+  if (element && document.activeElement?.matches('body, main')) focusRow(element)
+}
+
+function focusRow(link?: HTMLElement) {
   link?.scrollIntoView({ block: 'nearest' })
   link?.focus({ preventScroll: true })
 }
@@ -172,9 +184,9 @@ function ExecutionRows({
 }) {
   const list = useRef<HTMLUListElement>(null)
   useEffect(() => {
-    if (!returnTo || !document.activeElement?.matches('body, main')) return
+    if (!returnTo) return
     const index = items.findIndex((item) => item.id === returnTo)
-    focusRow(list.current?.querySelectorAll('a')[Math.max(0, index)])
+    focusResult(list.current?.querySelectorAll('a')[Math.max(0, index)] ?? null)
   }, [items, returnTo])
   useEffect(() => {
     function navigate(event: KeyboardEvent) {
@@ -195,6 +207,9 @@ function ExecutionRows({
       className="divide-y overflow-hidden rounded-lg border bg-panel"
       aria-label="Executions"
       ref={list}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && event.repeat) event.preventDefault()
+      }}
     >
       <li
         aria-hidden="true"

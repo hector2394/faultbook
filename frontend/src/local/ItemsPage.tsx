@@ -4,6 +4,7 @@ import { itemHref, reviewHref } from './itemRoutes'
 import { EvidenceText } from './evidence/EvidenceText'
 import { LongText } from './evidence/LongText'
 import { EvidenceHistoryPanel } from './evidence/EvidenceHistory'
+import { ReadError } from './ReadError'
 import { useLocalRead } from './useLocalRead'
 import { TraceEvidence } from './TraceEvidence'
 
@@ -13,7 +14,9 @@ export function DemoItems({ api, project }: { api: ItemReadApi; project: string 
     <div className="space-y-4">
       <h1>Items</h1>
       {!result && <p role="status">Loading executions…</p>}
-      {result && result.kind !== 'ready' && <p role="alert">Could not load Items.</p>}
+      {result && result.kind !== 'ready' && (
+        <ReadError {...result}>Could not load Items.</ReadError>
+      )}
       {result?.kind === 'ready' &&
         result.value.items.map(({ id }) => (
           <a key={id} className="text-link underline" href={itemHref(project, id)}>
@@ -81,7 +84,9 @@ export const ExecutionDetail = memo(function ExecutionDetail({
       <dl className="grid gap-3 text-[13px] text-secondary sm:grid-cols-[1fr_2fr]">
         <div>
           <dt>Source</dt>
-          <dd className="text-foreground [overflow-wrap:anywhere]">{item.source}</dd>
+          <dd className="text-foreground [&_pre]:max-h-20">
+            <LongText text={item.source} />
+          </dd>
         </div>
         <div>
           <dt>Producer ID</dt>
@@ -169,7 +174,9 @@ export function ExecutionPage({ api, id, project, mode }: WorkspaceConnection & 
       </a>
       {!result && <p role="status">Loading execution…</p>}
       {result?.kind === 'error' && (
-        <p role="alert">{result.message ?? 'Could not load this execution.'}</p>
+        <ReadError {...result} heading="Execution">
+          Could not load this execution.
+        </ReadError>
       )}
       {result?.kind === 'missing' && <h1>Example unavailable</h1>}
       {result?.kind === 'over-budget' && (

@@ -1,5 +1,5 @@
 import { Workspace } from '@/review/local/Workspace'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ThemeMenu } from '@/layout/ThemeMenu'
 import mark from '@/mark.svg?inline'
 import type { WorkspaceConnection } from './api'
@@ -18,6 +18,7 @@ export function LocalApp(connection: WorkspaceConnection) {
   const [returnTo, setReturnTo] = useState<string>()
   const reviewLocked = useRef(false)
   const main = useRef<HTMLElement>(null)
+  const previousHash = useRef(hash)
   const route = readLocalRoute(hash, project, mode)
 
   useEffect(() => {
@@ -34,13 +35,19 @@ export function LocalApp(connection: WorkspaceConnection) {
       activeHash = window.location.hash
       setReturnTo(previous.kind === 'execution' ? previous.id : undefined)
       setHash(window.location.hash)
-      window.scrollTo(0, 0)
-      main.current?.focus({ preventScroll: true })
     }
     window.addEventListener('hashchange', navigate)
     setHash(window.location.hash)
     return () => window.removeEventListener('hashchange', navigate)
   }, [mode, project])
+
+  // Leaving Review mounts a new main element.
+  useLayoutEffect(() => {
+    if (previousHash.current === hash) return
+    previousHash.current = hash
+    window.scrollTo(0, 0)
+    main.current?.focus({ preventScroll: true })
+  }, [hash])
 
   useEffect(() => {
     const title =
@@ -70,7 +77,9 @@ export function LocalApp(connection: WorkspaceConnection) {
             className="workspace-links flex flex-wrap gap-1 max-sm:order-last max-sm:w-full"
           >
             <a
-              aria-current={route.kind === 'items' ? 'page' : 'id' in route ? 'location' : undefined}
+              aria-current={
+                route.kind === 'items' ? 'page' : 'id' in route ? 'location' : undefined
+              }
               href="#/items"
             >
               Items
@@ -111,7 +120,8 @@ export function LocalApp(connection: WorkspaceConnection) {
               query={query}
               returnTo={returnTo}
               update={(next) => {
-                setReturnTo(next.page === query.page ? undefined : 'first')
+                main.current?.focus({ preventScroll: true })
+                setReturnTo('first')
                 setQuery(next)
               }}
             />

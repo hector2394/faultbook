@@ -1,4 +1,5 @@
 import { ChevronRight } from 'lucide-react'
+import { cn, spanTitle } from '@/components/utils'
 import type { Execution } from './api'
 import { LongText } from './evidence/LongText'
 
@@ -17,6 +18,7 @@ function elapsed(ns: string | null) {
 
 function SpanFields({ span }: { span: Span }) {
   const values = Object.entries(span.fields)
+  const title = spanTitle(span.name)
   return (
     <details
       data-span={span.id}
@@ -27,8 +29,13 @@ function SpanFields({ span }: { span: Span }) {
           className="size-4 shrink-0 text-secondary group-open:rotate-90"
           aria-hidden="true"
         />
-        <span className="min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]">
-          {span.name ?? (span.operation === 'log' ? 'Unlinked log' : 'Unnamed span')}
+        <span
+          className={cn(
+            'line-clamp-3 min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]',
+            title === span.name && 'group-open:line-clamp-none',
+          )}
+        >
+          {title ?? (span.operation === 'log' ? 'Unlinked log' : 'Unnamed span')}
         </span>
         <span className="badge bg-muted text-secondary">{span.operation}</span>
         {span.conflicts.length > 0 && <span className="text-warning">Conflicting evidence</span>}
@@ -40,6 +47,14 @@ function SpanFields({ span }: { span: Span }) {
         )}
       </summary>
       <dl className="space-y-3 border-t p-3 text-[13px] lg:[contain-intrinsic-block-size:16rem] lg:group-open:[content-visibility:auto]">
+        {span.name && title !== span.name && (
+          <div>
+            <dt className="font-medium">Full span name</dt>
+            <dd>
+              <LongText text={span.name} />
+            </dd>
+          </div>
+        )}
         {span.id !== null && (
           <div>
             <dt className="text-secondary">

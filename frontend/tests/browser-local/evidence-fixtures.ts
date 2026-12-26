@@ -26,6 +26,22 @@ export const test = base.extend<{ workspace: Workspace }>({
   },
 })
 
+export async function holdNext(page: Page, path: string) {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(
+    path,
+    async (route) => {
+      await held
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  return release
+}
+
 type Row = { input: string; result: string; run?: string; input_id?: string }
 const template = '{"input":"example","result":"example","run":"example","input_id":"example"}'
 

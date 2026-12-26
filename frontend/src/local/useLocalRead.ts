@@ -1,16 +1,24 @@
 import { useEffect, useState } from 'react'
-import { LocalApiError, accessProblem } from './api'
+import { LocalApiError, accessProblem, projectBusyNotice } from './api'
 
 type Result<T> =
   | { kind: 'ready'; value: T }
   | { kind: 'missing' | 'over-budget' }
-  | { kind: 'error'; message?: string }
+  | { kind: 'error'; message?: string; retry?: () => void; focusRetry: boolean }
 
 export function useLocalRead<T>(read: (signal: AbortSignal) => Promise<T>) {
-  const [result, setResult] = useState<Result<T>>()
+  const [repeat, setRepeat] = useState<{ read: typeof read }>()
+  const attempt = repeat?.read === read ? repeat : read
+  const [response, setResponse] = useState<{
+    attempt: typeof attempt
+    result: Result<T>
+  }>()
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
+    function setResult(result: Result<T>) {
+      setResponse({ attempt, result })
+    }
     void read(signal).then(
       (value) => {
         if (!signal.aborted) setResult({ kind: 'ready', value })
@@ -26,11 +34,21 @@ export function useLocalRead<T>(read: (signal: AbortSignal) => Promise<T>) {
         ) {
           setResult({ kind: 'over-budget' })
         } else {
-          setResult({ kind: 'error', message: accessProblem(error) })
+          const message = accessProblem(error)
+          const transient =
+            !(error instanceof LocalApiError) ||
+            message === projectBusyNotice ||
+            (!message && error.status >= 500)
+          setResult({
+            kind: 'error',
+            message,
+            retry: transient ? () => setRepeat({ read }) : undefined,
+            focusRetry: attempt !== read,
+          })
         }
       },
     )
     return () => controller.abort()
-  }, [read])
-  return result
+  }, [read, attempt])
+  return response?.attempt === attempt ? response.result : undefined
 }

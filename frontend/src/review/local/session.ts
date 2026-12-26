@@ -37,13 +37,23 @@ export function status(label?: Label) {
 export async function exportNotes(api: LocalApi, selected: number[], state: State) {
   const fresh = await api.updateReview({ kind: 'open' })
   if (fresh.version !== state.version) throw new Error('Review changed. Reload before exporting.')
+  const selectedIds = new Set(selected)
+  const notes = [...current(fresh).values()].filter(
+    (entry) => entry.value === 'Fail' && selectedIds.has(entry.id),
+  )
+  if (notes.length !== selected.length)
+    throw new Error('Some notes are no longer available. Reload before exporting.')
+  const histories = new Map<string, Label[]>()
+  if (notes.length > 1) {
+    for (const note of notes) histories.set(note.execution, [])
+    for (const label of fresh.history) histories.get(label.execution)?.push(label)
+  }
   const records = []
-  for (const entry of current(fresh).values()) {
-    if (!selected.includes(entry.id) || entry.value !== 'Fail') continue
-    const item = fresh.items.find((item) => item.id === entry.execution)
-    if (!item) throw new Error('Trace unavailable')
-    const trace = await api.getItem(item.id)
-    const history = fresh.history.filter((label) => label.execution === entry.execution)
+  for (const entry of notes) {
+    const history =
+      histories.get(entry.execution) ??
+      fresh.history.filter((label) => label.execution === entry.execution)
+    const trace = await api.getItem(entry.execution)
     const groups = fresh.groups[entry.id] ?? []
     const rubrics = fresh.modes.filter(
       (mode) => groups.includes(mode.id) || history.some((label) => label.mode === mode.id),
@@ -52,22 +62,18 @@ export async function exportNotes(api: LocalApi, selected: number[], state: Stat
       JSON.stringify({
         selection: 'hand-picked',
         trace,
-        revision: item.revision,
+        revision: entry.revision,
         history,
         groups,
         rubrics,
-      }),
+      }) + '\n',
     )
   }
-  if (records.length !== selected.length)
-    throw new Error('Some notes are no longer available. Reload before exporting.')
   const latest = await api.updateReview({ kind: 'open' })
   const eligible = new Set([...current(latest).values()].map((label) => label.id))
   if (latest.version !== fresh.version || selected.some((id) => !eligible.has(id)))
     throw new Error('Evidence changed. Reload before exporting.')
-  const url = URL.createObjectURL(
-    new Blob([records.join('\n') + '\n'], { type: 'application/x-ndjson' }),
-  )
+  const url = URL.createObjectURL(new Blob(records, { type: 'application/x-ndjson' }))
   const link = document.createElement('a')
   link.download = 'review-examples.jsonl'
   link.href = url
