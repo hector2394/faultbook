@@ -35,7 +35,7 @@ Open the private link printed in the terminal, then find out which of two fictio
 
 1. Choose **Import**, select `spans.jsonl` and name the source `demo`. Choose **Check file format**, then **Confirm import**.
 2. Open **Review**. Both runs start with a failed lookup and end with the same answer, 42 MWh.
-3. Open the second `query_readings` call in each run. One returned the reading. The other returned no rows.
+3. Press E to expand the calls or open the second `query_readings` call in each run. One returned the reading. The other returned no rows.
 4. Pass the run with a reading. Fail the other one with a note about the missing evidence.
 5. Import the file again. The receipt shows two unchanged runs and no new ones.
 
