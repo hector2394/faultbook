@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { focusPanel } from '@/components/utils'
 import { ExecutionDetail } from '@/local/ItemsPage'
 import type { components } from '@/local/openapi'
+import { PanelJump } from '@/review/PanelJump'
 
 type Types = components['schemas']
 export type Decision = Types['LabelInput']['decision']
@@ -17,26 +19,41 @@ export function LabelInput({
   total,
   criteria,
   busy,
+  saved,
   save,
 }: {
   input: Types['BlindInput']
   total: number
   criteria: Types['Criteria']
   busy: boolean
+  saved: boolean
   save: (decision: Decision) => void
 }) {
   const [decision, setDecision] = useState<Decision>()
   const { evidence, position } = input
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <article aria-label={`Input ${position} of ${total}`} className="min-w-0 space-y-4">
+      <article
+        id="evidence"
+        ref={focusPanel}
+        tabIndex={-1}
+        aria-label={`Input ${position} of ${total}`}
+        className="min-w-0 scroll-mt-2 space-y-4"
+      >
+        <PanelJump to="review-panel">Jump to decision</PanelJump>
         {evidence ? (
           <ExecutionDetail item={evidence} blind />
         ) : (
           <p className="text-warning">This evidence is too large to show. Defer the input.</p>
         )}
       </article>
-      <aside className="min-w-0 space-y-4">
+      <aside
+        id="review-panel"
+        tabIndex={-1}
+        aria-label="Review decision"
+        className="min-w-0 scroll-mt-2 space-y-4"
+      >
+        <PanelJump to="evidence">Back to evidence</PanelJump>
         <section className="space-y-3 rounded-lg border bg-muted p-5 whitespace-pre-wrap">
           <h2>Decision rule</h2>
           <p>{criteria.definition}</p>
@@ -60,8 +77,14 @@ export function LabelInput({
               {value} <span className="text-secondary">· {about}</span>
             </label>
           ))}
-          <Button disabled={!decision} onClick={() => decision && save(decision)}>
-            Save final label
+          <Button
+            disabled={!decision}
+            className={
+              busy ? 'disabled:bg-muted disabled:text-foreground disabled:opacity-100' : undefined
+            }
+            onClick={() => decision && save(decision)}
+          >
+            {saved ? 'Label saved' : busy ? 'Saving label…' : 'Save final label'}
           </Button>
         </fieldset>
       </aside>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, LoaderCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { focusIfLost } from '@/components/utils'
 import { ThemeMenu } from '@/layout/ThemeMenu'
 import { canUseShortcut } from '@/layout/keys'
 import { LocalApiError, accessProblem, projectBusyNotice, type LocalApi } from '@/local/api'
@@ -10,6 +11,30 @@ import { BlindTests } from '@/judges/blind/BlindTests'
 import { Judges } from '@/judges/Judges'
 import { Queue } from './Queue'
 import { Modes } from './Modes'
+
+const openFailure = 'Could not open review. Check the import server.'
+
+function Pending({ label }: { label: string }) {
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    // Keep fast keyboard saves free of flashing messages.
+    const timer = window.setTimeout(() => setVisible(true), 250)
+    return () => clearTimeout(timer)
+  }, [])
+  if (!visible) return null
+  return (
+    <p
+      role="status"
+      className="pointer-events-none fixed inset-x-[12px] top-[12px] z-30 mx-auto flex w-fit items-center gap-2 rounded-lg border bg-panel px-3 py-2 text-sm leading-tight font-medium shadow-md max-sm:gap-1.5 max-sm:px-2 max-sm:py-1"
+    >
+      <LoaderCircle
+        aria-hidden="true"
+        className="size-4 shrink-0 text-link motion-safe:animate-spin"
+      />
+      {label}
+    </p>
+  )
+}
 
 export function Workspace({
   api,
@@ -24,7 +49,8 @@ export function Workspace({
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState('')
+  const busy = !!pending
   const [dirty, setDirty] = useState(false)
   const [page, setPage] = useState('Outcome')
   const [active, setActive] = useState(0)
@@ -37,11 +63,12 @@ export function Workspace({
       : undefined
   const key = mode?.id ?? 0
   useEffect(() => {
-    let live = true
+    const controller = new AbortController()
+    const { signal } = controller
     api
-      .updateReview({ kind: 'open' })
+      .updateReview({ kind: 'open' }, signal)
       .then((data) => {
-        if (!live) return
+        if (signal.aborted) return
         const view = readPreferences(project)
         if (view === null) setNotice('Queue preferences could not be loaded. Using defaults.')
         if (view) {
@@ -53,12 +80,9 @@ export function Workspace({
         setState(data)
       })
       .catch((reason: unknown) => {
-        if (live)
-          setError(accessProblem(reason) ?? 'Could not open review. Check the import server.')
+        if (!signal.aborted) setError(accessProblem(reason) ?? openFailure)
       })
-    return () => {
-      live = false
-    }
+    return () => controller.abort()
   }, [api, project, attempt])
   useEffect(() => {
     if (state && !savePreferences(project, { page, active, positions, filters })) {
@@ -99,8 +123,9 @@ export function Workspace({
         <h1>Review unavailable</h1>
         <p role="alert">{error}</p>
         <div className="flex items-center gap-4">
-          {error === projectBusyNotice && (
+          {(error === projectBusyNotice || error === openFailure) && (
             <Button
+              ref={focusIfLost}
               onClick={() => {
                 setError('')
                 setAttempt((n) => n + 1)
@@ -121,7 +146,7 @@ export function Workspace({
     )
   const save: Save = async (change) => {
     if (busy) return false
-    setBusy(true)
+    setPending('Saving changes…')
     setError('')
     try {
       const next = await api.updateReview({ ...change, version: state.version })
@@ -147,7 +172,7 @@ export function Workspace({
       )
       return false
     } finally {
-      setBusy(false)
+      setPending('')
     }
   }
   return (
@@ -189,6 +214,7 @@ export function Workspace({
         <ThemeMenu />
       </header>
       <div className="review-frame">
+        {pending && <Pending label={pending} />}
         {notice && (
           <p role="status" className="bg-muted px-5 py-2 text-sm">
             {notice}
@@ -221,7 +247,7 @@ export function Workspace({
             active={active}
             select={setActive}
             busy={busy}
-            setBusy={setBusy}
+            setPending={setPending}
             dirty={dirty}
             setDirty={setDirty}
           />
@@ -232,7 +258,7 @@ export function Workspace({
             active={active}
             select={setActive}
             busy={busy}
-            setBusy={setBusy}
+            setPending={setPending}
             openJudges={() => setPage('Judges')}
           />
         ) : page !== 'Outcome' && !mode ? (
