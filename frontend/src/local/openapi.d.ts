@@ -120,6 +120,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Images */
+        get: operations["list_images_api_images_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/images/{batch}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load Images */
+        get: operations["load_images_api_images__batch__get"];
+        put?: never;
+        /** Label Image */
+        post: operations["label_image_api_images__batch__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/images/{batch}/{item}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Original Image */
+        get: operations["original_image_api_images__batch___item__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/images/detection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Detection */
+        post: operations["import_detection_api_images_detection_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/images/generated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Generated */
+        post: operations["import_generated_api_images_generated_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports": {
         parameters: {
             query?: never;
@@ -495,6 +581,105 @@ export interface components {
             /** Tests */
             tests: components["schemas"]["BlindTest"][];
         };
+        /** Body_import_detection_api_images_detection_post */
+        Body_import_detection_api_images_detection_post: {
+            /** Category */
+            category: number;
+            /** Completion */
+            completion?: string | null;
+            /** Confidence */
+            confidence: number;
+            /** Frozen From */
+            frozen_from?: string | null;
+            /** Images */
+            images: string[];
+            /**
+             * Predictions
+             * Format: binary
+             */
+            predictions: string;
+            /**
+             * References
+             * Format: binary
+             */
+            references: string;
+            /** Run */
+            run: string;
+            /** Source */
+            source: string;
+        };
+        /** Body_import_generated_api_images_generated_post */
+        Body_import_generated_api_images_generated_post: {
+            /** Group */
+            group: string;
+            /** Images */
+            images: string[];
+            /** Prompt */
+            prompt: string;
+            /** Run */
+            run: string;
+            /** Source */
+            source: string;
+            /**
+             * Split
+             * @default development
+             * @enum {string}
+             */
+            split: "development" | "test";
+        };
+        /** Box */
+        Box: {
+            /** Bbox */
+            bbox: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Category Id */
+            category_id: number;
+            /**
+             * Crowd
+             * @default false
+             */
+            crowd: boolean;
+            /**
+             * Disputed
+             * @default false
+             */
+            disputed: boolean;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string | null;
+            /** Score */
+            score?: number | null;
+        };
+        /** BoxAssessment */
+        BoxAssessment: {
+            /** Extra */
+            extra?: number[];
+            /** Matches */
+            matches?: components["schemas"]["BoxMatch"][];
+            /** Missed */
+            missed?: number[];
+            /** Reason */
+            reason: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pass" | "fail" | "missing" | "unsupported" | "no_reference";
+        };
+        /** BoxMatch */
+        BoxMatch: {
+            /** Iou */
+            iou: number;
+            /** Prediction */
+            prediction: number;
+            /** Reference */
+            reference: number;
+        };
         /**
          * BudgetState
          * @description Amounts in millionths of a dollar for one calendar month in UTC.
@@ -578,6 +763,8 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** @enum {string} */
+        Completion: "completed" | "skipped" | "failed" | "unknown";
         /** @constant */
         ConfirmedResponse: true;
         /** Contains */
@@ -696,6 +883,45 @@ export interface components {
             reason: string;
             /** Version */
             version: number;
+        };
+        /** Detection */
+        Detection: {
+            completion: components["schemas"]["Completion"];
+            /** Image Id */
+            image_id: number;
+            /** Predictions */
+            predictions: components["schemas"]["Box"][];
+            /** References */
+            references: components["schemas"]["Box"][];
+        };
+        /** DetectionReport */
+        DetectionReport: {
+            /** Deferred */
+            deferred: number;
+            /** Extra Boxes */
+            extra_boxes: number;
+            false_alarms: components["schemas"]["Proportion"];
+            missed_images: components["schemas"]["Proportion"];
+            misses: components["schemas"]["Proportion"];
+            /** Missing */
+            missing: number;
+            /** No Reference */
+            no_reference: number;
+            /** Unsupported */
+            unsupported: number;
+        };
+        /** DetectionRule */
+        DetectionRule: {
+            /** Category */
+            category: number;
+            /** Confidence */
+            confidence: number;
+            /** Min Iou */
+            min_iou: number;
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
         };
         /** DevelopmentItem */
         DevelopmentItem: {
@@ -932,6 +1158,58 @@ export interface components {
         HumanEstimate: {
             interval: components["schemas"]["Interval"] | null;
             rate: components["schemas"]["Proportion"];
+        };
+        /** ImageBatch */
+        ImageBatch: {
+            /** Compared */
+            compared: number | null;
+            /** Count */
+            count: number;
+            /** Id */
+            id: string;
+            rule: components["schemas"]["DetectionRule"] | null;
+            /** Run */
+            run: string;
+            /** Source */
+            source: string;
+            split: components["schemas"]["Role"];
+        };
+        /** ImageItem */
+        ImageItem: {
+            assessment?: components["schemas"]["BoxAssessment"] | null;
+            /**
+             * Available
+             * @default true
+             */
+            available: boolean;
+            /** Blocked */
+            blocked?: string | null;
+            detection?: components["schemas"]["Detection"] | null;
+            /** Height */
+            height: number;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Width */
+            width: number;
+        };
+        /** ImageReview */
+        ImageReview: {
+            batch: components["schemas"]["ImageBatch"];
+            /** Group */
+            group: string | null;
+            /** History */
+            history: components["schemas"]["Label"][];
+            /** Items */
+            items: components["schemas"]["ImageItem"][];
+            /** Prompt */
+            prompt: string | null;
+            /** Ready */
+            ready: boolean;
+            report: components["schemas"]["DetectionReport"] | null;
+            /** Version */
+            version: number;
         };
         /** @enum {string} */
         ImportFormat: "jsonl" | "otlp";
@@ -1673,6 +1951,16 @@ export interface components {
             /** Run */
             run: number;
         };
+        /** RevealImages */
+        RevealImages: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "reveal";
+            /** Version */
+            version: number;
+        };
         /** RevealVerdicts */
         RevealVerdicts: {
             /** Batch */
@@ -1761,6 +2049,8 @@ export interface components {
             revision: number;
             rule: components["schemas"]["RegressionRule"];
         };
+        /** @enum {string} */
+        Role: "development" | "test";
         /** Rubric */
         Rubric: {
             /** Definition */
@@ -2764,6 +3054,575 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExternalVerdicts"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    list_images_api_images_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageBatch"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    load_images_api_images__batch__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageReview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    label_image_api_images__batch__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Decide"] | components["schemas"]["Undo"] | components["schemas"]["RevealImages"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageReview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    original_image_api_images__batch___item__file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: string;
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    import_detection_api_images_detection_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_detection_api_images_detection_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageReview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    import_generated_api_images_generated_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_generated_api_images_generated_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageReview"];
                 };
             };
             /** @description Unauthorized */

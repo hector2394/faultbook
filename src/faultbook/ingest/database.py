@@ -47,6 +47,7 @@ MIGRATIONS = (
     "027_regressions.sql",
     "028_external_verdicts.sql",
     "029_rule_reasons.sql",
+    "030_images.sql",
 )
 _WRITE_ATTEMPTS = 3
 

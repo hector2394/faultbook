@@ -173,7 +173,7 @@ def _apply_group(state: ReviewState, action: Group, key: int, visible: KeysView[
         state.last_group = key
 
 
-def _check_label(action: Decide, modes: dict[int, Mode]) -> None:
+def check_label(action: Decide, modes: dict[int, Mode]) -> None:
     if action.mode:
         mode = modes.get(action.mode)
         if (
@@ -246,7 +246,7 @@ def _validate(
         if revising and not action.reason.strip():
             raise ReviewError("Record a short reason when revising a label.")
         evidence = keys[action.execution]
-        _check_label(action, modes)
+        check_label(action, modes)
         _check_evidence(db, evidence, action)
         return evidence
     if isinstance(action, Undo) and state.last_group == action.target:
