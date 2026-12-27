@@ -11,11 +11,19 @@ def passed() -> dict[str, dict[str, object]]:
         "frontend": {"result": "success", "outputs": {"tests": "12", "build": "production"}},
         "browser": {"result": "success", "outputs": {"static_tests": "9", "local_tests": "4"}},
         "package": {"result": "success", "outputs": {"installed": "both"}},
+        "windows": {"result": "success", "outputs": {"installed": "both"}},
     }
 
 
 def test_gate_accepts_complete_first_run() -> None:
     check_jobs(passed(), "1")
+
+
+def test_release_requires_a_windows_install() -> None:
+    jobs = passed()
+    jobs.pop("windows")
+    with pytest.raises(ValueError, match="windows"):
+        check_jobs(jobs, "1")
 
 
 @pytest.mark.parametrize("status", ["failure", "cancelled", "skipped"])
@@ -35,7 +43,9 @@ def test_missing_job_and_rerun_cannot_pass() -> None:
         check_jobs(jobs, "1")
 
 
-@pytest.mark.parametrize("job", ["python312", "python315", "adk", "package", "frontend", "browser"])
+@pytest.mark.parametrize(
+    "job", ["python312", "python315", "adk", "package", "windows", "frontend", "browser"]
+)
 def test_job_status_alone_cannot_replace_results(job: str) -> None:
     jobs = passed()
     jobs[job]["outputs"] = {}

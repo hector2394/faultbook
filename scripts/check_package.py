@@ -22,6 +22,7 @@ else:
     from bundle_assets import frontend_files
 
 ROOT = Path(__file__).resolve().parents[1]
+BUILD = ["uv", "build", "--offline", "--no-build-isolation", "--python", sys.executable]
 SMOKE = """
 from pathlib import Path
 import sys
@@ -124,9 +125,7 @@ def check_source(source: Path, packaged: Mapping[str, Path]) -> None:
         check_members(names, source=True, read=read, packaged=packaged)
 
 
-def install_and_test(wheel: Path, directory: Path, packaged: Mapping[str, Path]) -> None:
-    with ZipFile(wheel) as archive:
-        check_members(archive.namelist(), source=False, read=archive.read, packaged=packaged)
+def install_and_check_ui(wheel: Path, directory: Path) -> Path:
     venv.create(directory, with_pip=False)
     python = directory / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
     # Install only locked runtime dependencies before testing the wheel offline.
@@ -154,6 +153,13 @@ def install_and_test(wheel: Path, directory: Path, packaged: Mapping[str, Path])
     subprocess.run(
         [python, "-I", ROOT / "scripts/check_installed_ui.py"], cwd=directory, check=True
     )
+    return python
+
+
+def install_and_test(wheel: Path, directory: Path, packaged: Mapping[str, Path]) -> None:
+    with ZipFile(wheel) as archive:
+        check_members(archive.namelist(), source=False, read=archive.read, packaged=packaged)
+    python = install_and_check_ui(wheel, directory)
     # A locked sync caches the wheels, but a fresh runner may lack index metadata.
     subprocess.run(
         [
@@ -180,21 +186,24 @@ def install_and_test(wheel: Path, directory: Path, packaged: Mapping[str, Path])
     subprocess.run([python, "-I", ROOT / "scripts/check_tests.py"], cwd=directory, check=True)
 
 
+def rebuild_wheel(source: Path, rebuilt: Path, work: Path) -> Path:
+    rebuilt.mkdir()
+    subprocess.run([*BUILD, "--wheel", "--out-dir", rebuilt, source], cwd=work, check=True)
+    (wheel,) = rebuilt.glob("*.whl")
+    return wheel
+
+
 def _build_and_verify(frontend: Path, work: Path, output: Path) -> None:
-    build = ["uv", "build", "--offline", "--no-build-isolation", "--python", sys.executable]
     staged = work / "source-tree"
     packaged = stage_source(frontend, staged)
     dist = output / "dist"
     dist.mkdir(parents=True)
-    subprocess.run([*build, "--sdist", "--wheel", "--out-dir", dist, staged], cwd=work, check=True)
+    subprocess.run([*BUILD, "--sdist", "--wheel", "--out-dir", dist, staged], cwd=work, check=True)
     (source,) = dist.glob("*.tar.gz")
     (wheel,) = dist.glob("*.whl")
     check_source(source, packaged)
     install_and_test(wheel, work / "direct", packaged)
-    rebuilt = output / "rebuilt"
-    rebuilt.mkdir()
-    subprocess.run([*build, "--wheel", "--out-dir", rebuilt, source], cwd=work, check=True)
-    (from_source,) = rebuilt.glob("*.whl")
+    from_source = rebuild_wheel(source, output / "rebuilt", work)
     install_and_test(from_source, work / "source", packaged)
     print("Both installations passed")
 
