@@ -31,7 +31,9 @@ While a judge runs, you can switch browser tabs. The local server keeps saving r
 
 You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 
-These commands install the published release. For comparisons, regression pairs, sample planning, imported verdicts, local reruns and additional model services, [run this checkout](docs/development.md#run-the-app-from-a-checkout). Back up existing projects before opening them. The database upgrade prevents older versions from reopening them.
+The commands below install the published 1.0.0 release. To use the new comparisons, regression pairs, sample planning, imported verdicts, local reruns and model services in 1.1.0, [run from this checkout](docs/development.md#run-the-app-from-a-checkout).
+
+Back up existing projects before opening them in 1.1.0. Older versions cannot open the upgraded database. [Freeze a new revision](docs/judges.md#from-draft-to-result) for judges that read inputs, answers or tool results. Previous reports stay available.
 
 ```sh
 uv tool install https://github.com/hector2394/faultbook/releases/download/v1.0.0/faultbook-1.0.0-py3-none-any.whl
