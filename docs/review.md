@@ -18,7 +18,7 @@ If evidence conflicts or Faultbook cannot check it for conflicts, you can defer 
 
 Decisions stay in the local project. The browser remembers queue positions and filters when local storage is available. If preferences cannot be loaded or saved, Review shows a warning and you can keep labeling. If another tab changes the review, reload before saving again. If this happens during export, the download stops. Reload and select the examples again.
 
-Opening an older project upgrades its database to version 29. Back up the project first if you need to reopen it with an older release.
+Before opening an older project in 1.1.0, stop faultbook and back up the entire [workspace](import.md#private-workspace). Opening the project upgrades its database to version 30. Older releases cannot open the upgraded database.
 
 ## Regression pairs
 
