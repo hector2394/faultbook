@@ -2,15 +2,58 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
+from scripts import check_installed_ui
 from scripts.check_adk import prepare_copy
 from scripts.check_installed_windows import account_check_requested
 from scripts.check_package import check_members
 
 _PROJECT = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
 _STEM = f"faultbook-{_PROJECT['project']['version']}"
+
+
+@pytest.mark.parametrize("outcome", ["delayed", "stuck", "missing-pid"])
+def test_windows_ui_waits_for_the_server_after_the_launcher_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    ui = check_installed_ui
+    launcher = MagicMock()
+    native = MagicMock()
+
+    def report_startup(*_: object) -> None:
+        if outcome != "missing-pid":
+            (tmp_path / "startup.log").write_text("INFO:     Started server process [1234]\n")
+
+    def wait_for_server(handle: int, timeout: int) -> int:
+        launcher.wait.assert_called_once()
+        assert handle == native.OpenProcess.return_value and 0 < timeout < 60_000
+        return native.WAIT_TIMEOUT if outcome == "stuck" else native.WAIT_OBJECT_0
+
+    launcher.__enter__.return_value = launcher
+    monkeypatch.setattr(subprocess, "Popen", MagicMock(return_value=launcher))
+    monkeypatch.setattr(ui, "sys", SimpleNamespace(platform="win32", executable=sys.executable))
+    monkeypatch.setattr(ui, "_winapi", native, raising=False)
+    monkeypatch.setattr(ui, "_await_ui", report_startup)
+    native.WaitForSingleObject.side_effect = wait_for_server
+    if outcome == "missing-pid":
+        with pytest.raises(RuntimeError, match="server process ID"), ui.start_ui(tmp_path):
+            pass
+        launcher.terminate.assert_called_once()
+        native.OpenProcess.assert_not_called()
+        return
+    if outcome == "stuck":
+        with pytest.raises(TimeoutError, match="server did not stop"), ui.start_ui(tmp_path):
+            pass
+    else:
+        with ui.start_ui(tmp_path):
+            native.OpenProcess.assert_called_once_with(native.SYNCHRONIZE, False, 1234)
+            native.WaitForSingleObject.assert_not_called()
+    native.WaitForSingleObject.assert_called_once()
+    native.CloseHandle.assert_called_once_with(native.OpenProcess.return_value)
 
 
 def test_hosted_runner_settings_alone_do_not_enable_account_creation(

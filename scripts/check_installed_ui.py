@@ -8,13 +8,16 @@ import subprocess
 import sys
 import time
 from collections.abc import Generator, Mapping
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
 import faultbook
+
+if sys.platform == "win32":
+    import _winapi
 
 _PACKAGE = Path(faultbook.__file__).resolve().parent
 _OPENER = build_opener(ProxyHandler({}))
@@ -58,10 +61,20 @@ def start_ui(work: Path, *args: str) -> Generator[tuple[str, str]]:
             stdout=log,
             stderr=subprocess.STDOUT,
         ) as process,
+        ExitStack() as cleanup,
     ):
+        server = None
         try:
             _await_ui(origin, process)
-            yield origin, log_path.read_text(encoding="utf-8")
+            startup = log_path.read_text(encoding="utf-8")
+            if sys.platform == "win32":
+                # The Windows launcher can exit while the server still holds the project lease.
+                pid = re.search(r"Started server process \[([0-9]+)\]", startup)
+                if pid is None:
+                    raise RuntimeError("Missing installed UI server process ID")
+                server = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, int(pid[1]))
+                cleanup.callback(_winapi.CloseHandle, server)
+            yield origin, startup
         finally:
             process.terminate()
             try:
@@ -69,6 +82,9 @@ def start_ui(work: Path, *args: str) -> Generator[tuple[str, str]]:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=5)
+            if sys.platform == "win32" and server is not None:
+                if _winapi.WaitForSingleObject(server, 8000) != _winapi.WAIT_OBJECT_0:
+                    raise TimeoutError("Installed UI server did not stop")
 
 
 def _await_ui(origin: str, process: subprocess.Popen[bytes]) -> None:
