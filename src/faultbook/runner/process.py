@@ -62,6 +62,15 @@ if sys.platform == "win32":
         # Assign the suspended process before it can create children outside the job.
         new_job = cast(Callable[[None, None], int], win32job.CreateJobObject)
         job = new_job(None, None)
+        # A forced exit can bypass the cleanup after ResumeThread.
+        kind = win32job.JobObjectExtendedLimitInformation
+        limits = cast(
+            dict[str, object],
+            win32job.QueryInformationJobObject(job, kind),  # pyright: ignore[reportUnknownMemberType]
+        )
+        basic = cast(dict[str, int], limits["BasicLimitInformation"])
+        basic["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        win32job.SetInformationJobObject(job, kind, limits)  # pyright: ignore[reportUnknownMemberType]
         read, write = os.pipe()
         with (
             open(read, "rb") as output,

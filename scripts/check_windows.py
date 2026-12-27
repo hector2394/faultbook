@@ -1,6 +1,7 @@
 """Install the two archives produced by the Linux package job on Windows."""
 
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -8,6 +9,8 @@ from scripts.check_package import ROOT, install_and_check_ui, rebuild_wheel
 
 
 def main() -> None:
+    if sys.platform != "win32":
+        raise SystemExit("Run the Windows installation checks on Windows")
     dist = ROOT / "dist/package/dist"
     (source,) = dist.glob("*.tar.gz")
     (wheel,) = dist.glob("*.whl")
