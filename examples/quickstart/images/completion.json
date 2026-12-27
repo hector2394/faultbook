@@ -1,0 +1,5 @@
+[
+  {"image_id": 1, "run_id": "harbor-01", "status": "completed"},
+  {"image_id": 2, "run_id": "harbor-01", "status": "completed"},
+  {"image_id": 3, "run_id": "harbor-01", "status": "skipped"}
+]

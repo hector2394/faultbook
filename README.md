@@ -20,6 +20,7 @@ It runs on your computer and needs no account. Use offline checks, run a judge o
 - **Local project** keeps a SQLite database and the original files in a folder only you can read.
 - **Compare** matches saved runs by input ID and shows where the recorded evidence first changed. Every input in the totals stays out of future blind tests.
 - **Review** shows one run at a time and saves your verdict and note. On small screens, jump between the evidence and your decision. If loading fails, press Enter on **Try again**. [Group notes](docs/review.md#three-passes) keeps your selections as you search. **Inspect trace** moves focus to the execution. **Review evidence** shows save errors next to the decision or asks you to reload if the outcome is uncertain.
+- **[Images](docs/images.md)** lets you count objects against a prompt or compare a detector's saved boxes with your own decisions. Try the boat example to see why a skipped image stays out of the miss rate.
 - **Regression pairs** check a fix against a failure and a passing example. Every rule change needs a reason and fresh decisions. Reasons stay in the local project.
 - **Verdicts** compares [imported grades](docs/external-verdicts.md) with your completed reviews. It counts only grades for the input and outcome you reviewed, separates grader versions and rejects malformed Unicode in version names.
 - **Judges** check required text, answer length or tool errors. You can also [ask a model](docs/paid-judge.md) or use your own scoring software. Approval waits for the current budget and any edits you need to save. See [what the live check covered](docs/paid-judge.md#limits). Results stay hidden until you have labeled every run of the same question.
@@ -34,6 +35,8 @@ You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 The commands below install the published 1.0.0 release. To use the new comparisons, regression pairs, sample planning, imported verdicts, local reruns and model services in 1.1.0, [run from this checkout](docs/development.md#run-the-app-from-a-checkout).
 
 Back up existing projects before opening them in 1.1.0. Older versions cannot open the upgraded database. [Freeze a new revision](docs/judges.md#from-draft-to-result) for judges that read inputs, answers or tool results. Previous reports stay available.
+
+Image review needs [this checkout](docs/development.md#run-the-app-from-a-checkout). Use a new project for the example. Opening an existing project upgrades its database beyond the version that 1.1.0 can read.
 
 ```sh
 uv tool install https://github.com/hector2394/faultbook/releases/download/v1.0.0/faultbook-1.0.0-py3-none-any.whl
@@ -81,6 +84,7 @@ src/faultbook/       # Python package
   regressions/       # versioned rules and hand-checked pairs
   runner/            # confirmed terminal commands on selected inputs
   review/            # labels and failure modes
+  images/            # original images, COCO boxes and missed-object checks
   judges/            # offline checks, model services and blind tests
   stats/             # error rates and intervals
   api/               # local web service

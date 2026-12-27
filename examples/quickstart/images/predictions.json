@@ -1,0 +1,4 @@
+[
+  {"id": 8, "image_id": 1, "category_id": 7, "bbox": [190, 310, 330, 358], "score": 0.91},
+  {"id": 9, "image_id": 1, "category_id": 7, "bbox": [570, 310, 330, 358], "score": 0.81}
+]

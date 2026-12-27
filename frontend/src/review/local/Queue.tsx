@@ -32,7 +32,7 @@ function Load({
   ...props
 }: { item: Summary; api: LocalApi } & Omit<
   React.ComponentProps<typeof Decisions>,
-  'trace' | 'revision'
+  'trace' | 'image' | 'revision'
 >) {
   const result = useLocalRead(useCallback((signal) => api.getItem(item.id, signal), [api, item.id]))
   const label = props.label?.id ?? 0

@@ -20,6 +20,7 @@ from faultbook.api.evidence_models import (
 )
 from faultbook.api.evidence_review import EvidenceReviewStale, LocalEvidenceReview
 from faultbook.api.frontend import mount_frontend, secure_headers
+from faultbook.api.images import image_routes
 from faultbook.api.items import list_items, read_item
 from faultbook.api.jobs import JobBusy, Jobs, JobStateUnavailable, UnknownJob
 from faultbook.api.models import (
@@ -162,6 +163,7 @@ def _routes(project: Project, scope: str, paid: PaidJudge) -> APIRouter:
         prefix="/api", responses={key: dict(value) for key, value in _API_ERRORS.items()}
     )
 
+    router.include_router(image_routes(project.ui_database))
     evidence = LocalEvidenceReview(project.ui_database)
     verified_observations: set[bytes] = set()
     verified_test_observations: set[bytes] = set()

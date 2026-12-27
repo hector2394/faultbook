@@ -69,7 +69,7 @@ def _check_shape(value: Json, remaining: int = MAX_VALUES, depth: int = 0, width
     return remaining
 
 
-def decode_object(raw: bytes) -> dict[str, Json]:
+def decode_json(raw: bytes) -> Json:
     if not raw.strip(b" \t\r\n"):
         raise Problem("blank_line")
     try:
@@ -85,6 +85,11 @@ def decode_object(raw: bytes) -> dict[str, Json]:
         raise Problem("invalid_utf8") from None
     except (ValueError, RecursionError):
         raise Problem("invalid_json") from None
+    return row
+
+
+def decode_object(raw: bytes) -> dict[str, Json]:
+    row = decode_json(raw)
     if not isinstance(row, dict):
         raise Problem("expected_object")
     _check_shape(row)

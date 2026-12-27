@@ -2,6 +2,7 @@ import { Help } from '@/layout/Help'
 import { ImportedVerdicts } from './ImportedVerdicts'
 import { Regressions } from './regressions/Regressions'
 import { CompareRuns } from './compare/CompareRuns'
+import { Images } from './images/Images'
 import { Workspace } from '@/review/local/Workspace'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ThemeMenu } from '@/layout/ThemeMenu'
@@ -18,6 +19,7 @@ import { ItemBrowser, initialSearch } from './ItemBrowser'
 type Comparison = React.ComponentProps<typeof CompareRuns>['spec']
 
 const sections = {
+  images: 'Images',
   compare: 'Compare',
   regressions: 'Regression pairs',
   verdicts: 'Verdicts',
@@ -25,6 +27,7 @@ const sections = {
 
 const titles: Partial<Record<ReturnType<typeof readLocalRoute>['kind'], string>> = {
   ...sections,
+  images: 'Image review',
   compare: 'Compare runs',
   verdicts: 'Imported verdicts',
   import: 'Import',
@@ -48,7 +51,7 @@ export function LocalApp(connection: WorkspaceConnection) {
       if (activeHash === window.location.hash) return
       if (mode === 'local' && window.location.hash.startsWith('#access=')) return
       if (reviewLocked.current) {
-        window.history.replaceState(null, '', '#/review')
+        window.history.replaceState(null, '', activeHash)
         return
       }
       if (window.location.hash === '#/import') setQuery(initialSearch)
@@ -129,7 +132,11 @@ export function LocalApp(connection: WorkspaceConnection) {
         </div>
       </header>
       <main
-        className="mx-auto max-w-5xl p-[16px] [overflow-wrap:anywhere] sm:p-6"
+        className={
+          route.kind === 'images' && route.batch
+            ? 'review-frame mx-auto max-w-[1600px] [overflow-wrap:anywhere]'
+            : 'mx-auto max-w-5xl p-[16px] [overflow-wrap:anywhere] sm:p-6'
+        }
         tabIndex={-1}
         ref={main}
       >
@@ -156,6 +163,16 @@ export function LocalApp(connection: WorkspaceConnection) {
           ))}
         {mode === 'read-only' && route.kind === 'report' && <DemoReport api={api} />}
         {mode === 'local' && route.kind === 'import' && <ImportPage api={api} project={project} />}
+        {mode === 'local' && route.kind === 'images' && (
+          <Images
+            key={route.batch}
+            api={api}
+            project={project}
+            batch={route.batch}
+            item={route.item}
+            locked={reviewLocked}
+          />
+        )}
         {mode === 'local' && route.kind === 'compare' && (
           <CompareRuns api={api} project={project} spec={comparison} update={setComparison} />
         )}

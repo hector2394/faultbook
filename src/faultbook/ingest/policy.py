@@ -1,9 +1,12 @@
 import sqlite3
 
+from faultbook.ingest.errors import ImportRejected
 from faultbook.ingest.records import SPLITS, Batch, Split, canonical
 
 
 def record_import(db: sqlite3.Connection, batch_id: int, batch: Batch) -> None:
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 30:
+        protect_image_prompts(db)
     latest = db.execute(
         """SELECT origin, versions, selection, split FROM batch_history
            WHERE batch_id = ? ORDER BY id DESC LIMIT 1""",
@@ -88,15 +91,41 @@ def retire(db: sqlite3.Connection, group: int, reason: str) -> None:
         _retire(db, member, reason)
 
 
+def protect_image_prompts(db: sqlite3.Connection, image_batch: str | None = None) -> None:
+    # Image prompts are shown in full. A linked trace cannot be used as a blind test.
+    groups: set[int] = set()
+    for group, split, trace_split in db.execute(
+        """WITH links AS (
+               SELECT a.batch,k.group_id FROM image_inputs a JOIN input_keys k USING(kind,digest)
+               WHERE a.kind IN ('id','content')
+               UNION ALL
+               SELECT a.batch,i.group_id FROM image_inputs a JOIN input_reservations r USING(digest)
+               JOIN items i ON i.id=r.item_id WHERE a.kind='content'
+           )
+           SELECT g.id,b.split,g.split FROM links l JOIN image_batches b ON b.id=l.batch
+           JOIN input_groups g ON g.id=l.group_id WHERE ? IS NULL OR b.id=?""",
+        (image_batch, image_batch),
+    ):
+        if split == "test" or (image_batch and trace_split != "development"):
+            raise ImportRejected("Input conflicts with a reserved split")
+        groups.add(group)
+    if groups:
+        _expose_groups(db, groups, "image review")
+
+
 def expose_totals(db: sqlite3.Connection, groups: set[int]) -> None:
     """Protect inputs counted in a summary without claiming anyone opened their runs."""
+    _expose_groups(db, groups, "comparison totals")
+
+
+def _expose_groups(db: sqlite3.Connection, groups: set[int], reason: str) -> None:
     for (group,) in db.execute(
         """UPDATE input_groups SET exposed=1 WHERE NOT exposed AND policy_id IN (
                SELECT policy_id FROM input_groups WHERE id IN (SELECT value FROM json_each(?))
            ) RETURNING id""",
         (canonical([*groups]),),
     ):
-        record_event(db, group, "exposure", "comparison totals")
+        record_event(db, group, "exposure", reason)
 
 
 def expose(
