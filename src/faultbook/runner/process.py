@@ -20,10 +20,10 @@ class RunError(RuntimeError):
 if sys.platform == "win32":
     import _winapi
     import msvcrt
-    from collections.abc import Callable
     from concurrent.futures import ThreadPoolExecutor
     from contextlib import ExitStack
     from typing import cast
+    from uuid import uuid4
 
     import win32event
     import win32job
@@ -60,8 +60,7 @@ if sys.platform == "win32":
 
     def _execute_windows(command: list[str], stdin: int) -> bytes:
         # Assign the suspended process before it can create children outside the job.
-        new_job = cast(Callable[[None, None], int], win32job.CreateJobObject)
-        job = new_job(None, None)
+        job = cast(int, win32job.CreateJobObject(None, uuid4().hex))
         # A forced exit can bypass the cleanup after ResumeThread.
         kind = win32job.JobObjectExtendedLimitInformation
         limits = cast(
