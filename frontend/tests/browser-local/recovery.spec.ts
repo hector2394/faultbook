@@ -118,9 +118,9 @@ test('recovers the exact committed receipt after losing the reply and restarting
     await openImport(page, recovery.access())
     const job = await stage(page)
     let committed: unknown
+    // Keep the receipt request out of the one-shot route while it closes.
     await page.route(
-      (url) =>
-        url.origin === recovery.origin && url.pathname === '/api/imports/' + job + '/confirm',
+      recovery.origin + '/api/imports/' + job + '/confirm',
       async (route) => {
         committed = await (await route.fetch({ maxRedirects: 0 })).json()
         await recovery.restart()
