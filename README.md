@@ -34,6 +34,8 @@ You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 
 The commands below install the published 1.0.0 release. To use the new comparisons, regression pairs, sample planning, imported verdicts, local reruns and model services in 1.1.0, [run from this checkout](docs/development.md#run-the-app-from-a-checkout).
 
+On Windows, use the checkout. The 1.0.0 wheel cannot open a Windows project. Keep the [workspace](docs/import.md#private-workspace) in a private folder on a local drive.
+
 Back up existing projects before opening them in 1.1.0. Older versions cannot open the upgraded database. [Freeze a new revision](docs/judges.md#from-draft-to-result) for judges that read inputs, answers or tool results. Previous reports stay available.
 
 Image review needs [this checkout](docs/development.md#run-the-app-from-a-checkout). Use a new project for the example. Opening an existing project upgrades its database beyond the version that 1.1.0 can read.

@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from faultbook import _windows
 from faultbook.ingest.database import ProjectChanged
 from faultbook.ingest.project import Project
 from faultbook.ingest.records import Batch, Location, Outcome, Part, Record, Step
@@ -20,6 +21,15 @@ from faultbook.ingest.storage import ImportRejected
 
 BATCH = Batch("app", "reader")
 ROW = Record(Location(1), "run", "id", "input", Outcome("response", "answer"))
+
+
+@pytest.mark.parametrize("name", ["C:other", "x:stream", "NUL.txt", "COM1", "x.", ".. ", "a\\b"])
+def test_windows_names_cannot_redirect_project_or_upload_paths(name: str) -> None:
+    assert not _windows.valid_name(name)
+
+
+def test_windows_names_preserve_unicode_and_spaces() -> None:
+    assert _windows.valid_name("medición final.jsonl")
 
 
 @pytest.mark.parametrize("field", ["line", "boolean line", "flag", "part flag", "state"])

@@ -1,5 +1,7 @@
 import json
+import os
 import sqlite3
+import stat
 import sys
 from contextlib import closing
 from pathlib import Path
@@ -15,6 +17,28 @@ from faultbook.ingest.storage import Reader
 from faultbook.ingest.ui_jobs import ImportLedger, JobStatus, Receipt, StageStamp
 from faultbook.ingest.ui_mappings import MappingCheck
 from tests.api.test_ingest import MAPPING, ROW, client, put, start
+
+
+def test_staging_accepts_unsigned_windows_volume_and_file_ids(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    project = Project("trial", home=tmp_path)
+    original = Path.lstat
+
+    def large_identifiers(path: Path) -> os.stat_result:
+        info = original(path)
+        if not path.name.startswith(".ui-imports-"):
+            return info
+        fields = list(info)
+        fields[stat.ST_DEV] = 2**64 - 1
+        fields[stat.ST_INO] = 2**63
+        return os.stat_result(fields)
+
+    monkeypatch.setattr(Path, "lstat", large_identifiers)
+    with staging.stage_jobs(project), project.ui_database.read_connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM ui_import_staging").fetchone() == (1,)
+    with project.ui_database.read_connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM ui_import_staging").fetchone() == (0,)
 
 
 def test_completed_receipt_is_exact_after_restart_and_replay_is_safe(tmp_path: Path) -> None:

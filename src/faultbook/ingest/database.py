@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import stat
+import sys
 from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, closing, contextmanager, suppress
 from dataclasses import dataclass
@@ -8,6 +9,7 @@ from importlib.resources import files
 from pathlib import Path
 from time import sleep
 
+from faultbook import _windows
 from faultbook._workspace import (
     NON_OWNER_ACCESS,
     WorkspaceError,
@@ -121,6 +123,8 @@ class _Worker(UiDatabase):
 def prepare_project(name: str, home: Path) -> Path:
     if name in ("", ".", "..") or "/" in name or "\\" in name:
         raise ValueError("Expected a single project name")
+    if sys.platform == "win32" and not _windows.valid_name(name):
+        raise ValueError("Expected a valid Windows project name")
     home = ensure_workspace(home, create=True)
     directory = home / name
     raw = directory / "raw"
@@ -175,7 +179,9 @@ def _check_private(path: Path, *, directory: bool = False) -> None:
         if directory
         else (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
     )
-    if not valid_type or info.st_uid != os.getuid() or info.st_mode & NON_OWNER_ACCESS:
+    if not valid_type or (
+        sys.platform != "win32" and (info.st_uid != os.getuid() or info.st_mode & NON_OWNER_ACCESS)
+    ):
         raise ValueError("Expected private project storage")
     check_access_list(path)
 

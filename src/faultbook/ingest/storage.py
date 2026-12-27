@@ -9,7 +9,7 @@ from pydantic import TypeAdapter
 from faultbook.ingest import evidence, identity, input_protection, policy, replays
 from faultbook.ingest.errors import ImportConflict
 from faultbook.ingest.errors import ImportRejected as ImportRejected
-from faultbook.ingest.raw import import_source, publish, snapshot_file, sync_directory
+from faultbook.ingest.raw import finish_publication, import_source, publish, snapshot_file
 from faultbook.ingest.records import Batch, Record, canonical
 from faultbook.ingest.remapping import remap_groups
 from faultbook.ingest.summary import Summary, summarize
@@ -78,8 +78,7 @@ def import_snapshot(
     policy.record_import(db, batch_id, batch)
     summary = summarize(db, batch_id, replay=replay)
     publish(snapshot, raw / digest)
-    snapshot.unlink()
-    sync_directory(raw)
+    finish_publication(snapshot)
     return summary
 
 

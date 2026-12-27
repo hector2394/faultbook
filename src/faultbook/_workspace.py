@@ -8,6 +8,9 @@ import sys
 from functools import cache
 from pathlib import Path
 
+if sys.platform == "win32":
+    from faultbook import _windows
+
 OTHER_WRITERS = stat.S_IWGRP | stat.S_IWOTH
 NON_OWNER_ACCESS = stat.S_IRWXG | stat.S_IRWXO
 
@@ -18,9 +21,16 @@ class WorkspaceError(ValueError):
 
 def ensure_workspace(path: Path, *, create: bool = False) -> Path:
     path = path.absolute()
+    if sys.platform == "win32" and not _windows.local_path(path):
+        raise WorkspaceError("Expected a local workspace with verifiable access controls")
     # Validate each parent before trusting or creating its child.
     for folder in (*reversed(path.parents), path):
         info = inspect_directory(folder, create=create)
+        if sys.platform == "win32":
+            if not stat.S_ISDIR(info.st_mode):
+                raise WorkspaceError("Expected a workspace directory")
+            check_access_list(folder, private=folder == path)
+            continue
         if stat.S_ISLNK(info.st_mode) and info.st_uid == 0:
             target = folder.resolve(strict=True) / path.relative_to(folder)
             return ensure_workspace(target, create=create)
@@ -44,9 +54,11 @@ def inspect_directory(path: Path, *, create: bool) -> os.stat_result:
         return path.lstat()
 
 
-def check_access_list(path: Path) -> None:
+def check_access_list(path: Path, *, private: bool = True) -> None:
     try:
-        if sys.platform == "darwin":
+        if sys.platform == "win32":
+            has_grants = not _windows.safe_access(path, private)
+        elif sys.platform == "darwin":
             has_grants = _has_macos_grants(path)
         else:
             names = os.listxattr(path, follow_symlinks=False)
