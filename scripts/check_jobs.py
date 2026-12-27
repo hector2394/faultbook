@@ -9,6 +9,7 @@ SUITE_OUTPUTS = {
     "frontend": ("tests",),
     "browser": ("static_tests", "local_tests"),
     "package": (),
+    "windows": (),
 }
 
 
@@ -34,8 +35,8 @@ def check_jobs(jobs: object, attempt: str) -> None:
         outputs = job.get("outputs")
         if not _is_object(outputs):
             raise ValueError(f"{name} has malformed outputs")
-        if name == "package" and outputs.get("installed") != "both":
-            raise ValueError("Missing package install checks")
+        if name in {"package", "windows"} and outputs.get("installed") != "both":
+            raise ValueError(f"Missing {name} install checks")
         if name == "frontend" and outputs.get("build") != "production":
             raise ValueError("Missing frontend production build")
         for key in result_keys:

@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from io import BufferedWriter
@@ -11,6 +12,7 @@ from fastapi.concurrency import contextmanager_in_threadpool
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
+from faultbook import _windows
 from faultbook.api.jobs import MAX_UPLOAD_BYTES, Jobs
 from faultbook.api.models import Receipt
 from faultbook.ingest.jsonl.reader import JsonlError
@@ -50,6 +52,7 @@ def _filename(header: str) -> str:
         and name not in {".", ".."}
         and "/" not in name
         and "\\" not in name
+        and (sys.platform != "win32" or _windows.valid_name(name))
         and name.isprintable()
     ):
         return name

@@ -59,4 +59,6 @@ Each project stores `faultbook.db` and the original bytes in `raw/` under `~/fau
 
 Use input and workspace directories owned by your account or the system. Faultbook rejects user-created links in these paths and shared writable parents unless the sticky bit protects their entries, as in a system temporary directory. Project directories and database files must be owner-only. Database links are rejected.
 
-Keep extended access grants off these paths. Faultbook checks for macOS access control entries that grant permissions and for Linux access or default ACLs. If a folder is shared, choose a private location. Faultbook leaves existing permissions unchanged.
+On Windows, start with the default folder under your user profile. Use a fixed local drive that supports file permissions. Faultbook checks ownership and access lists, including permissions inherited by new files. It accepts access for your account, the system and administrators. It rejects junctions, other reparse points and folders where another user can replace part of the path.
+
+On macOS, faultbook checks for access control entries that grant permissions. On Linux, it checks for access or default ACLs. If a folder is shared, choose a private location. Faultbook leaves existing permissions unchanged.

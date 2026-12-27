@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from io import BufferedReader
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
-from typing import BinaryIO
+from typing import IO
 
 from pydantic import TypeAdapter
 
@@ -37,7 +37,7 @@ class _Budget:
                 raise ImportRejected("Submission evidence too large")
 
 
-def _stage(rows: Iterator[Record], stream: BinaryIO, digest: str) -> None:
+def _stage(rows: Iterator[Record], stream: IO[bytes], digest: str) -> None:
     budget = _Budget()
     for number, row in enumerate(rows, 1):
         if number > MAX_FRAGMENTS:
@@ -54,7 +54,7 @@ def _stage(rows: Iterator[Record], stream: BinaryIO, digest: str) -> None:
     stream.seek(0)
 
 
-def _read(stream: BinaryIO) -> Iterator[Record]:
+def _read(stream: IO[bytes]) -> Iterator[Record]:
     for line in stream:
         yield _RECORD.validate_python(json.loads(line))
 
