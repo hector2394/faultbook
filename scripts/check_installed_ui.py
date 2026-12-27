@@ -44,7 +44,9 @@ def start_ui(work: Path, *args: str) -> Generator[tuple[str, str]]:
     executable = scripts / ("faultbook.exe" if sys.platform == "win32" else "faultbook")
     port = _loopback_port()
     origin = f"http://127.0.0.1:{port}"
-    env = {"PATH": str(scripts), "HOME": str(work), "FAULTBOOK_HOME": str(work / "unused")}
+    env = {"PATH": str(scripts), "HOME": str(work), "USERPROFILE": str(work)}
+    if "--home" in args or "--read-only" in args:
+        env["FAULTBOOK_HOME"] = str(work / "unused")
     env.update({key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR") if key in os.environ})
     log_path = work / "startup.log"
     with (
@@ -116,21 +118,32 @@ def _check_demo(work: Path) -> None:
     assert not (work / "unused").exists()
 
 
-def _check_local(work: Path) -> None:
-    with start_ui(work, "--home", str(work / "editable"), "--project", "sample") as (origin, log):
-        token = re.search(r"#access=([A-Za-z0-9_-]{43})", log)
-        _, html = request(origin + "/")
+@contextmanager
+def _local_ui(work: Path, *args: str) -> Generator[tuple[str, dict[str, str]]]:
+    with start_ui(work, "--project", "demo", *args) as (origin, log):
+        link = re.search(
+            r"^Faultbook local: (http://127\.0\.0\.1:[0-9]+/)#access=([A-Za-z0-9_-]{43})$",
+            log,
+            re.MULTILINE,
+        )
+        assert link is not None and link[1] == origin + "/"
+        _, html = request(link[1])
         scope = re.search(rb'name="faultbook-project" content="([a-f0-9]{32})"', html)
         assert b'name="faultbook-mode" content="local"' in html
-        assert token is not None and scope is not None and b"#access=" not in html
-        _check_assets(origin)
-        items = origin + "/api/items"
-        assert request(items)[0] == 403
+        assert scope is not None and b"#access=" not in html
         owner = {
             "X-Faultbook-Local": "1",
             "X-Faultbook-Project": scope.group(1).decode("ascii"),
-            "X-Faultbook-Access": token.group(1),
+            "X-Faultbook-Access": link[2],
         }
+        yield origin, owner
+
+
+def _check_local(work: Path) -> None:
+    with _local_ui(work) as (origin, owner):
+        _check_assets(origin)
+        items = origin + "/api/items"
+        assert request(items)[0] == 403
         assert request(items, headers=owner) == (200, b'{"items":[]}')
         _import_sample(origin, owner)
         status, response = request(items, headers=owner)
@@ -138,6 +151,11 @@ def _check_local(work: Path) -> None:
         assert status == 200 and len(available) == 1
         _, evidence = request(items + "/" + available[0]["id"], headers=owner)
         assert json.loads(evidence)["input"] == "How many lanterns are ready?"
+    with _local_ui(work, "--home", str(work / "faultbook")) as (origin, reopened):
+        assert reopened["X-Faultbook-Project"] == owner["X-Faultbook-Project"]
+        assert request(origin + "/api/items", headers=owner)[0] == 401
+        assert request(origin + "/api/items", headers=reopened) == (200, response)
+    assert not (work / "unused").exists()
 
 
 def _import_sample(origin: str, owner: dict[str, str]) -> None:
@@ -177,7 +195,7 @@ def main() -> None:
         work = Path(temp).resolve()
         _check_demo(work)
         _check_local(work)
-    print("Installed read-only demo and editable import passed")
+    print("Installed read-only demo, printed address, editable import and restart passed")
 
 
 if __name__ == "__main__":
