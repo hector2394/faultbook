@@ -9,14 +9,28 @@ import { ExecutionDetail } from '@/local/ItemsPage'
 import { PanelJump } from '../PanelJump'
 import type { Label, Mode, Save } from './session'
 
-type Props = {
+type Evidence =
+  | { trace: Execution; image?: never }
+  | {
+      trace?: never
+      image: {
+        id: string
+        content: React.ReactNode
+        question: string
+        guidance: string
+        blocked?: string
+        locked?: boolean
+        panel?: React.ReactNode
+      }
+    }
+
+type Props = Evidence & {
   project: string
-  trace: Execution
   revision: number
   mode?: Mode
   label?: Label
   history: Label[]
-  save: Save
+  save: (change: Extract<Parameters<Save>[0], { kind: 'decide' }>) => Promise<boolean>
   move: (delta: number) => void
   advance: () => void
   undo: () => void
@@ -29,6 +43,7 @@ type Props = {
 export function Decisions({
   project,
   trace,
+  image,
   revision,
   mode,
   label,
@@ -42,7 +57,7 @@ export function Decisions({
   busy,
   error,
 }: Props) {
-  const blocked = trace.conflicting !== false
+  const blocked = image ? !!image.blocked : trace.conflicting !== false
   const evidence = useRef<HTMLDivElement>(null)
   function inspect(id: string) {
     const details = evidence.current?.querySelectorAll<HTMLDetailsElement>('details[data-span]')
@@ -56,7 +71,7 @@ export function Decisions({
   }
   const [writing, setWriting] = useState(false)
   const callOptions = useMemo(() => {
-    if (!writing || !trace.trace) return []
+    if (!writing || !trace?.trace) return []
     return trace.trace.spans
       .filter((span) => span.operation === 'tool' && span.id)
       .map((span, i) => (
@@ -102,7 +117,7 @@ export function Decisions({
     }
     const ok = await save({
       kind: 'decide',
-      execution: trace.id,
+      execution: image ? image.id : trace.id,
       revision,
       mode: mode?.id ?? 0,
       rubric: mode?.revision ?? 0,
@@ -123,7 +138,7 @@ export function Decisions({
     function key(event: KeyboardEvent) {
       if (!canUseShortcut(event) || event.metaKey || event.ctrlKey || busy) return
       const k = event.key.toLowerCase()
-      if (k === 'e') {
+      if (k === 'e' && trace) {
         const spans = Array.from(evidence.current?.querySelectorAll('details') ?? [])
         const active = document.activeElement?.closest('details')
         const open = spans.some((span) => !span.open)
@@ -137,6 +152,7 @@ export function Decisions({
         }
       } else if (k === 'j' || k === 'arrowright') move(1)
       else if (k === 'k' || k === 'arrowleft') move(-1)
+      else if (image?.locked) return
       else if (k === 'u' && canUndo && !writing) undo()
       else if (writing || (blocked && (k === 'p' || k === 'f'))) return
       else if (k === 'p') void decide(mode ? 'Present' : 'Pass')
@@ -158,10 +174,10 @@ export function Decisions({
         className="min-w-0 space-y-2 overflow-y-auto px-4 py-2 [overflow-wrap:anywhere] sm:px-6 lg:space-y-4 lg:px-8 lg:py-6"
         tabIndex={0}
         role="region"
-        aria-label="Execution details"
+        aria-label={image ? 'Image evidence' : 'Execution details'}
       >
         <PanelJump to="review-panel">Jump to decision</PanelJump>
-        <ExecutionDetail item={trace} inQueue />
+        {image ? image.content : <ExecutionDetail item={trace} inQueue />}
       </div>
       <aside
         id="review-panel"
@@ -171,10 +187,11 @@ export function Decisions({
       >
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs font-medium text-secondary">
-            {mode ? 'Failure mode · Revision ' + mode.revision : 'Outcome · First pass'}
+            {image?.locked ? 'Locked decisions' : mode ? 'Failure mode · Revision ' + mode.revision : 'Outcome · First pass'}
             <PanelJump to="evidence">Back to evidence</PanelJump>
           </div>
-          <h2>{mode?.name ?? 'Did the user get a usable answer?'}</h2>
+          <h2>{image?.question ?? mode?.name ?? 'Did the user get a usable answer?'}</h2>
+          {image && <p className="text-body">{image.guidance}</p>}
           {mode && (
             <>
               <p>{mode.definition}</p>
@@ -187,7 +204,8 @@ export function Decisions({
             </>
           )}
         </div>
-        {blocked && (
+        {image?.blocked && <p role="status" className="text-warning">{image.blocked}</p>}
+        {blocked && trace && (
           <p role="status" className="text-warning">
             {trace.conflicting
               ? 'Resolve the conflicting evidence before recording a verdict.'
@@ -209,7 +227,7 @@ export function Decisions({
             )}
           </div>
         )}
-        <fieldset disabled={busy} className="min-w-0 space-y-3">
+        <fieldset disabled={busy || image?.locked} hidden={image?.locked} className="min-w-0 space-y-3">
           {label && (
             <label className="block text-sm font-medium">
               Reason for revision
@@ -312,6 +330,7 @@ export function Decisions({
             Undo last label <kbd>U</kbd>
           </Button>
         </fieldset>
+        {image?.panel}
         <details className="border-t pt-4">
           <summary className="cursor-pointer font-medium">
             Review history ({history.length})

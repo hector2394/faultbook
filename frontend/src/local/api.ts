@@ -29,6 +29,9 @@ export type EvidenceValue = Schemas['EvidenceValue']
 export type EvidenceSource = Schemas['EvidenceSource']
 export type ReviewSubmission =
   paths['/api/items/{key}/review']['post']['requestBody']['content']['application/json']
+export type ImageReview = Schemas['ImageReview']
+export type ImageChange =
+  paths['/api/images/{batch}']['post']['requestBody']['content']['application/json']
 
 type Receipt = Schemas['Receipt']
 export type ImportSplit = Receipt['split']
@@ -186,6 +189,28 @@ export function createLocalApi(project: string, token: string) {
     return (await request('/batches')).json()
   }
 
+  async function imageBatches(signal?: AbortSignal): Promise<Schemas['ImageBatch'][]> {
+    return (await request('/images', readOptions(signal))).json()
+  }
+
+  async function importImages(kind: 'generated' | 'detection', body: FormData): Promise<ImageReview> {
+    const response = await request('/images/' + kind, {
+      method: 'POST',
+      body,
+      signal: AbortSignal.timeout(importTimeout),
+    })
+    return response.json()
+  }
+
+  async function imageReview(batch: string, signal?: AbortSignal): Promise<ImageReview> {
+    return (await request('/images/' + encodeURIComponent(batch), readOptions(signal))).json()
+  }
+
+  async function originalImage(batch: string, id: string, signal?: AbortSignal) {
+    const path = '/images/' + encodeURIComponent(batch) + '/' + encodeURIComponent(id) + '/file'
+    return (await request(path, readOptions(signal, inspectionTimeout))).blob()
+  }
+
   async function searchItems(query: ItemSearch, signal?: AbortSignal): Promise<ItemPage> {
     const response = await request('/items/search', {
       ...readOptions(signal),
@@ -331,6 +356,12 @@ export function createLocalApi(project: string, token: string) {
   }
 
   return {
+    imageBatches,
+    importImages,
+    imageReview,
+    originalImage,
+    labelImage: (batch: string, change: ImageChange) =>
+      postJson<ImageReview>('/images/' + encodeURIComponent(batch), change),
     regressions: (action: RegressionCommand) => postJson<RegressionState>('/regressions', action),
     externalVerdicts: (action: VerdictRequest) => postJson<Verdicts>('/external-verdicts', action),
     listBatches,

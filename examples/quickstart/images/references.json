@@ -1,0 +1,16 @@
+{
+  "categories": [{"id": 7, "name": "boat"}],
+  "images": [
+    {"id": 1, "file_name": "cove.webp", "width": 1440, "height": 900},
+    {"id": 2, "file_name": "lake.webp", "width": 1440, "height": 900},
+    {"id": 3, "file_name": "harbor.webp", "width": 1440, "height": 900}
+  ],
+  "annotations": [
+    {"id": 1, "image_id": 1, "category_id": 7, "bbox": [170, 310, 330, 358]},
+    {"id": 2, "image_id": 2, "category_id": 7, "bbox": [170, 310, 330, 358]},
+    {"id": 3, "image_id": 2, "category_id": 7, "bbox": [570, 310, 330, 358]},
+    {"id": 4, "image_id": 3, "category_id": 7, "bbox": [170, 310, 330, 358]},
+    {"id": 5, "image_id": 3, "category_id": 7, "bbox": [570, 310, 330, 358]},
+    {"id": 6, "image_id": 3, "category_id": 7, "bbox": [970, 310, 330, 358]}
+  ]
+}

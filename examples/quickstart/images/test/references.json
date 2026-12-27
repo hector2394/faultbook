@@ -1,0 +1,5 @@
+{
+  "categories": [{"id": 7, "name": "boat"}],
+  "images": [{"id": 4, "file_name": "inlet.webp", "width": 1440, "height": 900}],
+  "annotations": [{"id": 11, "image_id": 4, "category_id": 7, "bbox": [570, 310, 330, 358]}]
+}

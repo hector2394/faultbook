@@ -11,6 +11,7 @@ export function reviewHref(project: string, id: string) {
 }
 
 const unavailable = { kind: 'unavailable' } as const
+const imageRoute = /^#\/images\/([a-f0-9]{32})\/([a-f0-9]{32})(?:\/([a-f0-9]{32}))?$/
 const itemRoute = /^#\/items\/([^/]+)\/([^/]+)(?:\/(review)|\/versions\/([^/]+))?$/
 
 function routePart(encoded: string) {
@@ -24,6 +25,10 @@ function readRoute(hash: string, project: string) {
   if (hash === '#/compare') return { kind: 'compare' } as const
   if (hash === '#/regressions') return { kind: 'regressions' } as const
   if (hash === '#/verdicts') return { kind: 'verdicts' } as const
+  if (hash === '#/images') return { kind: 'images' } as const
+  const image = imageRoute.exec(hash)
+  if (image && image[1] === project && image[2])
+    return { kind: 'images', batch: image[2], item: image[3] } as const
   const match = itemRoute.exec(hash)
   if (!match?.[1] || !match[2]) return unavailable
   try {
