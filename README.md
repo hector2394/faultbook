@@ -32,17 +32,17 @@ While a judge runs, you can switch browser tabs. The local server keeps saving r
 
 You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 
-The commands below install the published 1.0.0 release. To try 1.1.0, [run from this checkout](docs/development.md#run-the-app-from-a-checkout). It adds comparisons, regression pairs, sample planning, imported verdicts, local reruns, model services and image review. Use a new project for the [boat example](docs/images.md).
+The commands below install [faultbook 1.1.0](https://github.com/hector2394/faultbook/releases/tag/v1.1.0) and download two fictional runs. You can also [run from a checkout](docs/development.md#run-the-app-from-a-checkout). Use a new project for the [boat example](docs/images.md).
 
-On Windows, use the checkout. The 1.0.0 wheel cannot open a Windows project. Keep the [workspace](docs/import.md#private-workspace) in a private folder on a local drive.
+On Windows, keep the [workspace](docs/import.md#private-workspace) in a private folder on a local drive. Version 1.0.0 cannot open Windows projects.
 
 Before upgrading, stop faultbook and back up the entire workspace, including `budget.sqlite3` if present. Opening a project in 1.1.0 upgrades its database to version 30. To return to 1.0.0, restore the backup in a separate private folder and point `--home` there. The backup excludes later work and spending.
 
-After upgrading, [freeze a new revision](docs/judges.md#from-draft-to-result) for judges that read inputs, answers or tool results. Previous reports stay available.
+If you already installed faultbook with uv, add `--force` after `install` to replace it. After upgrading, [freeze a new revision](docs/judges.md#from-draft-to-result) for judges that read inputs, answers or tool results. Previous reports stay available.
 
 ```sh
-uv tool install https://github.com/hector2394/faultbook/releases/download/v1.0.0/faultbook-1.0.0-py3-none-any.whl
-curl -LO https://raw.githubusercontent.com/hector2394/faultbook/v1.0.0/examples/quickstart/spans.jsonl
+uv tool install https://github.com/hector2394/faultbook/releases/download/v1.1.0/faultbook-1.1.0-py3-none-any.whl
+curl -fLO https://raw.githubusercontent.com/hector2394/faultbook/v1.1.0/examples/quickstart/spans.jsonl
 faultbook ui --project demo
 ```
 
