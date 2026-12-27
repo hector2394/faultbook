@@ -2,7 +2,7 @@
 
 When you have two saved exports, [compare them directly](compare.md). Use this optional command when you have a local program and want fresh results for specific requests. The browser never starts a program. You choose the executable and confirm in your terminal.
 
-**Only run software you trust.** The program runs with your account's permissions. It can read files, contact services and spend money. Faultbook passes a system search path and leaves out your environment variables, including API keys. Your program may still find credentials on disk. Keep secrets out of the command line, inputs and results.
+**Only run software you trust.** The program runs with your account's permissions. It can read files, contact services and spend money. Faultbook passes a system search path and, on Windows, `SystemRoot`. It leaves out API keys and other environment variables. Your program may still find credentials on disk. Keep secrets out of the command line, inputs and results.
 
 ## Try it offline
 
@@ -16,6 +16,12 @@ From a [development checkout](development.md#run-the-app-from-a-checkout), open 
 ```sh
 uv run --offline --locked faultbook run --project preview --item ITEM_KEY -- \
   "$PWD/.venv/bin/python" -I examples/quickstart/meter.py
+```
+
+In PowerShell, use the Windows executable path on one line.
+
+```powershell
+uv run --offline --locked faultbook run --project preview --item ITEM_KEY -- "$PWD\.venv\Scripts\python.exe" -I examples/quickstart/meter.py
 ```
 
 For a [regression pair](review.md#regression-pairs), expand **Run both inputs locally** and use `--pair PAIR_ID` in place of `--item ITEM_KEY`. Refresh **Regression pairs**, open the new batch and judge the two attempts. You can also repeat `--item` for different input IDs from one source. Each selection needs a known execution, a stable input ID and one complete mapped request. Resolve disputed evidence first. Test, audit and retired inputs are unavailable.
