@@ -26,7 +26,9 @@ The build checks every archive member, including the frontend assets, migrations
 
 [CI](../.github/workflows/ci.yml) runs Python 3.12 and 3.15, the separate ADK suite and both package installs. The Windows job takes the wheel and source archive that passed on Linux. It installs the wheel and a second wheel built from the source archive. Each installation opens both app modes, imports and replays the [sample batches](compare.md) and checks that a local command and its children stop after a timeout or forced exit.
 
-To repeat the Windows checks locally, put the two archives in `dist/package/dist` and run `uv run --locked python -m scripts.check_windows`. Only the disposable GitHub runner creates a temporary second account. It checks that this account can read a shared file but cannot read, change or delete private files. It removes the account after the check.
+To repeat the Windows checks locally, put the two archives in `dist/package/dist` and run `uv run --locked python -m scripts.check_windows`. This command never creates a user account.
+
+The Windows CI job adds `--check-second-account` on a disposable GitHub-hosted runner. It creates a temporary account, checks that it can read a shared file but cannot read, change or delete private files, then removes the account.
 
 The frontend job checks generated API types and builds the app once. Chromium runs the static demo and the local import workflow against that build, with only loopback available. See the [frontend test commands](../frontend/README.md#tests) to run the checks locally.
 

@@ -21,7 +21,7 @@ def main() -> None:
             directory = work / name
             python = install_and_check_ui(archive, directory)
             subprocess.run(
-                [python, "-I", ROOT / "scripts/check_installed_windows.py"],
+                [python, "-I", ROOT / "scripts/check_installed_windows.py", *sys.argv[1:]],
                 cwd=directory,
                 check=True,
             )

@@ -207,7 +207,7 @@ jobs:
       - id: package
         shell: bash
         run: |
-          uv run --offline --locked python -m scripts.check_windows
+          uv run --offline --locked python -m scripts.check_windows --check-second-account
           echo "installed=both" >> "$GITHUB_OUTPUT"
 
   required:

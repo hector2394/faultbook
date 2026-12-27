@@ -6,10 +6,32 @@ from pathlib import Path
 import pytest
 
 from scripts.check_adk import prepare_copy
+from scripts.check_installed_windows import account_check_requested
 from scripts.check_package import check_members
 
 _PROJECT = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
 _STEM = f"faultbook-{_PROJECT['project']['version']}"
+
+
+def test_hosted_runner_settings_alone_do_not_enable_account_creation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "github-hosted")
+    assert not account_check_requested([])
+    assert account_check_requested(["--check-second-account"])
+    with pytest.raises(SystemExit):
+        account_check_requested(["--check-second"])
+
+
+@pytest.mark.parametrize("actions,runner", [("true", "self-hosted"), ("false", "github-hosted")])
+def test_account_check_refuses_other_environments(
+    monkeypatch: pytest.MonkeyPatch, actions: str, runner: str
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", actions)
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", runner)
+    with pytest.raises(RuntimeError, match="disposable GitHub runner"):
+        account_check_requested(["--check-second-account"])
 
 
 def test_adk_copy_uses_only_python_and_locked_dependencies(tmp_path: Path) -> None:

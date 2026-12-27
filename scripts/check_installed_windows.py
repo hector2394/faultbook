@@ -33,7 +33,20 @@ if sys.platform == "win32":
     import win32security
 
 
-def check_reopen(home: Path) -> None:
+def account_check_requested(args: list[str]) -> bool:
+    if not args:
+        return False
+    if args != ["--check-second-account"]:
+        raise SystemExit("Expected --check-second-account or no arguments")
+    if (
+        os.environ.get("GITHUB_ACTIONS") != "true"
+        or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+    ):
+        raise RuntimeError("The account test requires a disposable GitHub runner")
+    return True
+
+
+def check_reopen(home: Path, *, check_account: bool = False) -> None:
     os.environ["HOME"] = str(home)
     os.environ["USERPROFILE"] = str(home)
     os.environ.pop("FAULTBOOK_HOME", None)
@@ -72,7 +85,7 @@ def check_reopen(home: Path) -> None:
     for copy in copies:
         assert copy.stat().st_nlink == 1 and not os.access(copy, os.W_OK)
     assert not list(reopened.directory.glob(".ui-imports-*"))
-    if sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true":
+    if sys.platform == "win32" and check_account:
         check_other_account(reopened, copies)
     check_rerun(reopened, samples / "meter.py")
     for copy in copies:
@@ -188,8 +201,6 @@ child.wait()
 
     @contextmanager
     def temporary_user() -> Generator[None]:
-        if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
-            raise RuntimeError("The account test requires a disposable GitHub runner")
         name = "fb" + secrets.token_hex(7)
         password = secrets.token_urlsafe(32) + "aA1!"
         user = {
@@ -304,9 +315,10 @@ def check_permissions(home: Path) -> None:
 
 
 if __name__ == "__main__":
+    check_account = account_check_requested(sys.argv[1:])
     with TemporaryDirectory(dir=Path.cwd()) as folder:
         root = Path(folder)
-        check_reopen(root)
+        check_reopen(root, check_account=check_account)
         check_permissions(root)
         check_command()
     print("Windows private storage, replay and local command checks passed")
