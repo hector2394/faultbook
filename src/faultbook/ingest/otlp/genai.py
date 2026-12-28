@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 
 from faultbook.ingest.messages import blocks, has_tool_reply, text_block
@@ -21,6 +22,13 @@ TOOL_FIELDS = (
     "gen_ai.tool.name",
 )
 _FINISHED = frozenset(("stop", "end_turn", "stop_sequence", "complete", "completed"))
+TRANSFER = "transfer_to_agent"
+# ADK shows an agent what another one did as a user message with this opening and these quotes.
+_QUOTE_OPENING = "For context:"
+_QUOTE = re.compile(
+    r"\[[^\]\n]+\] (?:said:|thought:|called tool `|`[^`\n]*` tool returned result:)"
+)
+_TRANSFER_QUOTE = re.compile(rf"\[[^\]\n]+\] called tool `{TRANSFER}`")
 _TOOL_CALLS = ("tool_call", "tool_use", "function_call")
 _BODY_KEYS = ("parts", "content", "tool_calls", "function_call", "functionCall")
 _STOP_KEYS = ("finish_reason", "stop_reason", "status")
@@ -239,9 +247,19 @@ def initial_input(fields: Fields) -> Value:
     for message in messages:
         if not isinstance(message, dict) or message.get("role") not in ("system", "user"):
             return None
-        if has_tool_reply(message):
+        # An agent that takes over the run repeats its question next to the quoted transfer.
+        if has_tool_reply(message) or any(map(_TRANSFER_QUOTE.match, agent_quotes(message))):
             return None
     return messages
+
+
+def agent_quotes(message: Value) -> list[str]:
+    if not isinstance(message, dict) or message.get("role") != "user":
+        return []
+    texts = [text_block(part, request=True) or "" for part in message_parts(message)]
+    if not texts or not texts[0].startswith(_QUOTE_OPENING):
+        return []
+    return [text for text in texts[1:] if _QUOTE.match(text)]
 
 
 def tool_result(

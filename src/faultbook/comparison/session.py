@@ -135,7 +135,7 @@ def _results(db: sqlite3.Connection, batch: Batch, run: Run) -> list[Entry] | No
     _, spans, conflicts = resolved_trace(item)
     if conflicts is not False:
         return None
-    tools = recorded_tools([span for span, _ in spans], ordered=True)
+    tools = recorded_tools([span for span, _ in spans], ordered=True, placeholders=True)
     if tools is None:
         return None
     return [

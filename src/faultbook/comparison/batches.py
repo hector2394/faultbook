@@ -106,7 +106,7 @@ def _trace_state(db: sqlite3.Connection, batch: int, item: int) -> OutcomeState:
     _, spans, conflicts = resolved_trace(record)
     if conflicts is not False:
         return "unresolved"
-    calls = model_turn([span for span, _ in spans])
+    calls = model_turn([span for span, _ in spans], handoffs=True)
     if not calls:
         return "missing"
     if calls[-1].status == "error":

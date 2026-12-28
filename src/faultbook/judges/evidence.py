@@ -3,7 +3,7 @@ import json
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from itertools import pairwise, starmap
+from itertools import pairwise
 from typing import Literal
 
 from pydantic import ValidationError
@@ -14,14 +14,20 @@ from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.jsonl.mapping import ADAPTER, load_mapping
 from faultbook.ingest.jsonl.pointers import Problem
 from faultbook.ingest.messages import tool_reply
-from faultbook.ingest.otlp.genai import message_parts, message_text, reply_text
+from faultbook.ingest.otlp.genai import (
+    TRANSFER,
+    agent_quotes,
+    message_parts,
+    message_text,
+    reply_text,
+    requested_calls,
+)
 from faultbook.ingest.otlp.summary import SpanEvidence, recorded_tools
 from faultbook.ingest.otlp.values import ARGUMENTS, INPUT, RESULT, Fields
 from faultbook.ingest.project import Item, read_development_item
 from faultbook.ingest.records import Json
 from faultbook.judges.checks import (
     Evidence,
-    Numbers,
     Payload,
     Reply,
     Result,
@@ -104,7 +110,7 @@ def source_fields(db: sqlite3.Connection) -> list[SourceField]:
 def _text(
     db: sqlite3.Connection,
     item: Item,
-    spans: list[SpanEvidence],
+    calls: list[SpanEvidence],
     field: Literal["input", "answer"],
     approvals: list[str],
 ) -> str | None:
@@ -113,7 +119,7 @@ def _text(
     if not facts:
         facts = [fact for fact in item.facts if fact.field == (name,)]
     if not facts and field == "answer":
-        return _printable(_final_text(spans))
+        return _printable(_final_text(calls))
     if len(facts) != 1:
         return None
     fact = facts[0]
@@ -139,26 +145,52 @@ def _text(
             return None
         value = value.get("value")
     if name == "input" and isinstance(value, list) and not mapped:
-        calls = model_turn(spans)
         first = calls and calls[0].fields.get(INPUT) == value
         value = message_text(value, "user") if first else None
     # Never stringify mapped containers: later keys can include labels or references.
     return _printable(value)
 
 
-def _final_text(spans: list[SpanEvidence]) -> str | None:
+def _final_text(calls: list[SpanEvidence]) -> str | None:
     """Return what the last model call wrote. A run that ends in a tool call has no answer."""
-    calls = model_turn(spans)
     if not calls or calls[-1].status == "error":
         return None
     return reply_text(calls[-1].fields)
 
 
-def model_turn(spans: list[SpanEvidence]) -> list[SpanEvidence]:
+def model_turn(spans: list[SpanEvidence], *, handoffs: bool) -> list[SpanEvidence]:
     """Return the model calls of a run, or none if a side call could pass for the agent."""
     calls = [span for span in spans if span.operation == "model"]
-    ordered = all(call.start_ns is not None for call in calls)
-    return calls if ordered and all(starmap(_continues, pairwise(calls))) else []
+    if any(call.start_ns is None for call in calls):
+        return []
+    for earlier, later in pairwise(calls):
+        if not _continues(earlier, later) and not (handoffs and _takes_over(earlier, later)):
+            return []
+    return calls
+
+
+def _takes_over(earlier: SpanEvidence, later: SpanEvidence) -> bool:
+    """Whether the next call is the agent that ADK transferred the same question to."""
+    before, after = earlier.fields.get(INPUT), later.fields.get(INPUT)
+    if not isinstance(before, list) or not isinstance(after, list):
+        return False
+    asked = [name for _, name in requested_calls(earlier.fields) or ()]
+    return (
+        TRANSFER in asked
+        and any(map(agent_quotes, after))
+        and _questions(before) == _questions(after)
+    )
+
+
+def _questions(messages: list[Json]) -> list[Json]:
+    return [
+        message
+        for message in messages
+        if isinstance(message, dict)
+        and message.get("role") == "user"
+        and not agent_quotes(message)
+        and not all(map(tool_reply, message_parts(message)))
+    ]
 
 
 def _continues(earlier: SpanEvidence, later: SpanEvidence) -> bool:
@@ -254,10 +286,14 @@ def build_payload(
     spans: list[tuple[SpanEvidence, Fields]],
     snapshot: Snapshot,
 ) -> Payload | Result:
+    # Judges frozen in 1.1.0 have version 2 and must keep reading the same evidence.
+    reads_adk = snapshot.check_version > 2
+    steps = [span for span, _ in spans]
+    calls = model_turn(steps, handoffs=reads_adk)
     evidence: Evidence = {}
     for field in snapshot.settings.fields:
         if field == "tool_errors":
-            tools = [s for s, _ in spans if s.operation == "tool"]
+            tools = [span for span in steps if span.operation == "tool"]
             if not tools or any(
                 "failed" not in span.tool_flags
                 and span.status != "ok"
@@ -271,10 +307,8 @@ def build_payload(
                 return Result(status="Missing evidence", reason="Complete tool spans required.")
             evidence[field] = sum("failed" in span.tool_flags for span in tools)
         elif field == "tool_results":
-            # Frozen model judges must keep reading the evidence they were frozen with.
-            placeholders = isinstance(snapshot.settings.rule, Numbers)
             try:
-                results = _tool_results([span for span, _ in spans], placeholders)
+                results = _tool_results(steps, placeholders=reads_adk)
             except (ValidationError, RecursionError):
                 # A result nested too deeply must not stop the runs that follow it.
                 return _TOO_LARGE
@@ -282,11 +316,10 @@ def build_payload(
                 return Result(status="Missing evidence", reason="Complete tool results required.")
             evidence[field] = results
         else:
-            steps = [span for span, _ in spans]
-            text = _text(db, item, steps, field, snapshot.approvals)
+            text = _text(db, item, calls, field, snapshot.approvals)
             unanswered = not (text and text.strip()) and not _has_outcome(item)
             if unanswered and isinstance(snapshot.settings.rule, Reply):
-                if doubt := explain_doubt(steps, model_turn(steps)):
+                if doubt := explain_doubt(steps, calls):
                     return Result(status="Missing evidence", reason=doubt)
                 text = ""
             if text is None:
