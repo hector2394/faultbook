@@ -29,7 +29,7 @@ For development files, the receipt lists up to 20 validation errors with line nu
 
 A reserved import returns counts and nothing else. A rerun of a reserved question stays reserved, even if a later file is imported as Development. If you had already opened that run, it becomes unavailable and its history records that you saw it.
 
-A single user message with one text block shares the reservation of the same plain question. The message and the block can each appear on their own or in a list. System instructions and extra fields can distinguish requests. Faultbook checks existing projects when you open them and keeps the original evidence. Sharing a reservation never merges the runs.
+A single user message with one text block shares the reservation of the same plain question. The message and the block can each appear on their own or in a list. System instructions and extra fields can distinguish requests. When one ADK agent hands over to another, the messages before the first quoted agent count as a request too. Faultbook checks existing projects when you open them and keeps the original evidence. Sharing a reservation never merges the runs.
 
 Challenge cases are hand-picked, so they cannot estimate how often a failure happens. The app has no option to declare a random sample. The local API accepts one with its population and procedure, but refuses it for a file already imported as Challenge under the same source. Faultbook does not check that a sample is representative.
 
