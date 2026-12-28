@@ -6,6 +6,8 @@ from dataclasses import dataclass, replace
 from itertools import pairwise, starmap
 from typing import Literal
 
+from pydantic import ValidationError
+
 from faultbook.api.trace import resolved_trace
 from faultbook.ingest import policy
 from faultbook.ingest.detail_budget import DetailUnavailable
@@ -271,7 +273,11 @@ def build_payload(
         elif field == "tool_results":
             # Frozen model judges must keep reading the evidence they were frozen with.
             placeholders = isinstance(snapshot.settings.rule, Numbers)
-            results = _tool_results([span for span, _ in spans], placeholders)
+            try:
+                results = _tool_results([span for span, _ in spans], placeholders)
+            except (ValidationError, RecursionError):
+                # A result nested too deeply must not stop the runs that follow it.
+                return _TOO_LARGE
             if results is None:
                 return Result(status="Missing evidence", reason="Complete tool results required.")
             evidence[field] = results

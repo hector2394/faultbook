@@ -35,6 +35,10 @@ def _check(answer: str, *results: Json, question: str = _QUESTION, failed: bool 
         ("112 Mt", "year,value\n5,112"),
         ("In 2015 it was 112 Mt", "id,year,value\n5,2015,112"),
         ("In 2012 it was 112 Mt", {"value": 112}),
+        (
+            "In 2015 it was 112 Mt",
+            {"text": json.dumps({"csv": "value,year\n112,2015\n2015,\u00a0112"})},
+        ),
         ("It fell by 5 Mt", {"change": -5}),
         ("In 2015 it was 112 Mt", {"2015": 112}),
         ("CO2 rose, per report_7 v3.4", {}),

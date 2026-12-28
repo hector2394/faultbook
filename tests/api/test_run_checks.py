@@ -291,3 +291,13 @@ def test_number_check_has_no_verdict_for_jsonl_answers(tmp_path: Path) -> None:
             "status": "Missing evidence",
             "reason": "Complete tool results required.",
         }
+
+
+@pytest.mark.parametrize("depth", [300, 900])
+def test_a_deeply_nested_tool_result_does_not_stop_the_run(tmp_path: Path, depth: int) -> None:
+    tool = tool_span(2, "[" * depth + "112" + "]" * depth)
+    spans = [_FIRST, tool, _last({"role": "assistant", "content": "112 Mt"})]
+    assert _judge_spans(tmp_path, spans, NUMBERS) == {
+        "status": "Missing evidence",
+        "reason": "Evidence exceeds the review limit.",
+    }

@@ -9,6 +9,8 @@ from faultbook.ingest.records import Json
 _LETTER = r"A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u04ff"
 _NAME = rf"(?<![{_LETTER}\d.])(?<![{_LETTER}\d]_)"
 _NUMBER = re.compile(_NAME + r"(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?")
+# JSON saved as text keeps its line breaks as two characters: a backslash and an n.
+_ESCAPE = re.compile(r"\\(?:[nrt]|u[0-9a-fA-F]{4})")
 _LIST_MARKER = re.compile(r"^[ \t*#]*\d{1,2}[.)](?=[\s*])", re.MULTILINE)
 
 
@@ -21,7 +23,7 @@ def find_unmatched(answer: str, sources: Iterable[Json]) -> list[str]:
 
 def _read_numbers(value: Json) -> Iterator[Decimal]:
     if isinstance(value, str):
-        for text in _NUMBER.findall(value):
+        for text in _NUMBER.findall(_ESCAPE.sub(" ", value)):
             yield Decimal(text.replace(",", ""))
             # 5,112 can also be two values of a comma-separated row.
             yield from map(Decimal, text.split(","))
