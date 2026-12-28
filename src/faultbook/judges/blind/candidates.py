@@ -2,7 +2,7 @@ import sqlite3
 
 from faultbook.judges.blind.models import FrozenJudge, LockedInputs, QuoteTest, StartTest
 from faultbook.judges.checks import Snapshot
-from faultbook.judges.criteria import current_snapshot
+from faultbook.judges.criteria import is_current
 from faultbook.judges.evidence import batch_digest, development, eligible_traces, source_fields
 from faultbook.review.models import Mode
 from faultbook.review.session import ReviewError
@@ -22,7 +22,7 @@ def candidates(db: sqlite3.Connection, mode: Mode) -> list[FrozenJudge]:
     for key, raw, frozen in (latest, *rows):
         if frozen == batch:
             snapshot = Snapshot.model_validate_json(raw)
-            if snapshot == current_snapshot(mode, snapshot.settings, sources) and (
+            if is_current(snapshot, mode, sources) and (
                 not eligible or snapshot.settings != eligible[0].snapshot.settings
             ):
                 eligible.append(FrozenJudge(id=key, snapshot=snapshot))

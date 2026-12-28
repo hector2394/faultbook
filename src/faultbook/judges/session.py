@@ -5,7 +5,7 @@ from fastapi import BackgroundTasks
 from faultbook.ingest.database import UiDatabase
 from faultbook.judges import jobs
 from faultbook.judges.checks import AskModel, Result, Snapshot, render
-from faultbook.judges.criteria import current_snapshot
+from faultbook.judges.criteria import current_snapshot, is_current
 from faultbook.judges.evidence import (
     Trace,
     batch_digest,
@@ -49,7 +49,7 @@ def _candidates(
                 reason=reason,
                 frozen=frozen is not None,
                 stale=not paid.available(snapshot.settings.rule)
-                or snapshot != current_snapshot(mode, snapshot.settings, sources)
+                or not is_current(snapshot, mode, sources)
                 or (frozen is not None and frozen != batch),
             )
         )
