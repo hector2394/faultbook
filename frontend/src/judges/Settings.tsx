@@ -14,6 +14,24 @@ const fieldNames = {
   tool_results: 'Tool calls and results',
 }
 
+// These checks always read the same evidence, so there is nothing to select.
+const fixedEvidence: {
+  [check in Settings['rule']['check']]?: { fields: Settings['fields']; note: string }
+} = {
+  tool_errors: {
+    fields: ['tool_errors'],
+    note: 'Tool error count only. A successful retry still counts the earlier error.',
+  },
+  numbers: {
+    fields: ['input', 'answer', 'tool_results'],
+    note: 'Input, actual answer and tool results. JSONL rows have no recorded tool results, so they get no verdict.',
+  },
+  reply: {
+    fields: ['answer'],
+    note: 'Actual answer. If there is none, the trace must show that the run ended normally.',
+  },
+}
+
 function dropStalePlaceholders(instructions: string, usable: Settings['fields']) {
   const stale = [...instructions.matchAll(/\{(input|answer|tool_errors)\}/g)].some(
     (match) => !usable.includes(match[1] as Settings['fields'][number]),
@@ -41,6 +59,7 @@ export function Configuration({
           candidate.target?.destination === rule.target?.destination,
       )
     : -1
+  const fixed = fixedEvidence[rule.check]
   const readable = model
     ? (['input', 'answer', 'tool_results'] as const)
     : (['input', 'answer'] as const)
@@ -52,13 +71,10 @@ export function Configuration({
           className={control}
           value={rule.check}
           onChange={(event) => {
-            const id = event.target.value
+            const id = event.target.value as Settings['rule']['check']
             const nextFields: Settings['fields'] =
-              id === 'tool_errors'
-                ? ['tool_errors']
-                : rule.check === 'tool_errors' || fields.includes('tool_results')
-                  ? ['answer']
-                  : fields
+              fixedEvidence[id]?.fields ??
+              (fixed || fields.includes('tool_results') ? ['answer'] : fields)
             change({
               ...value,
               fields: nextFields,
@@ -73,13 +89,17 @@ export function Configuration({
                     ? { check: id, allowed: 0 }
                     : id === 'length'
                       ? { check: id, maximum: 280 }
-                      : initial.rule,
+                      : id === 'numbers' || id === 'reply'
+                        ? { check: id }
+                        : initial.rule,
             })
           }}
         >
           <option value="contains">Required text in each field</option>
           <option value="length">Total character limit</option>
           <option value="tool_errors">Recorded tool errors</option>
+          <option value="numbers">Numbers match the tool results</option>
+          <option value="reply">Run ends with a reply</option>
           <option value="model" disabled={!models.length}>
             Model judge
           </option>
@@ -156,7 +176,7 @@ export function Configuration({
             </p>
           )}
         </div>
-      ) : (
+      ) : rule.check === 'tool_errors' ? (
         <label className="block">
           Allowed errors
           <input
@@ -171,11 +191,11 @@ export function Configuration({
             }
           />
         </label>
-      )}
+      ) : null}
       <fieldset className="flex flex-wrap gap-4">
         <legend className="mb-2 font-medium">Evidence fields</legend>
-        {rule.check === 'tool_errors' ? (
-          <p>Tool error count only. A successful retry still counts the earlier error.</p>
+        {fixed ? (
+          <p>{fixed.note}</p>
         ) : (
           readable.map((field) => (
             <label key={field} className="flex items-center gap-2">
@@ -218,7 +238,10 @@ export function Configuration({
         ) : (
           <>
             Only the packaged rule decides the verdict. Use each selected placeholder at most once{' '}
-            {fields.map((f) => '{' + f + '}').join(' ') || 'require a field.'}
+            {fields
+              .filter((field) => field !== 'tool_results')
+              .map((field) => '{' + field + '}')
+              .join(' ') || 'require a field.'}
           </>
         )}
       </p>

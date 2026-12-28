@@ -111,6 +111,26 @@ def test_function_requests_require_the_matching_result(key: str, shape: str, ord
     assert recorded_tools(complete, ordered=ordered) == complete[1:]
 
 
+def test_adk_placeholder_ids_match_by_name_only_when_asked() -> None:
+    model, _ = _file("spans.jsonl")
+    call: Fields = {"type": "tool_call", "name": "lookup", "id": "lookup_0"}
+    request = replace(model, attributes={OUTPUT: [{"role": "assistant", "parts": [call]}]})
+    tool = replace(
+        model,
+        span_id="b" * 16,
+        start_ns=60,
+        end_ns=70,
+        raw={"name": "execute_tool lookup"},
+        attributes={RESULT: "one", "gen_ai.tool.call.id": "adk-1"},
+    )
+    other = replace(tool, raw={"name": "execute_tool other"})
+    spans = list(summarize_trace([request, tool]).spans)
+    assert recorded_tools(spans, ordered=False) is None
+    assert recorded_tools(spans, ordered=False, placeholders=True) == spans[1:]
+    spans = list(summarize_trace([request, other]).spans)
+    assert recorded_tools(spans, ordered=False, placeholders=True) is None
+
+
 def test_name_only_requests_cannot_reuse_a_tool_identified_by_another_request() -> None:
     model, _ = _file("spans.jsonl")
     call: Fields = {"function": {"name": "lookup"}}

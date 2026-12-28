@@ -1,3 +1,4 @@
+import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ from faultbook.ingest.otlp.genai import (
     Operation,
     ToolRequest,
     complete_messages,
+    ends_silently,
     identity,
     observed,
     operation,
@@ -44,6 +46,7 @@ class SpanEvidence:
     status: str | None
     name: str | None
     parent_id: str | None
+    silent: bool
 
     def sort_key(self) -> tuple[bool, int, str, str]:
         return (
@@ -56,7 +59,14 @@ class SpanEvidence:
         )
 
 
-def _covers_requests(tools: list[SpanEvidence], requests: list[ToolRequest]) -> bool:
+def _is_placeholder(key: str | int, name: str) -> bool:
+    """ADK writes lookup_0 for a call without an ID, and gives the tool span a generated one."""
+    return re.fullmatch(re.escape(name) + r"_\d+", str(key)) is not None
+
+
+def _covers_requests(
+    tools: list[SpanEvidence], requests: list[ToolRequest], placeholders: bool
+) -> bool:
     by_id: dict[str | int, str | None] = {}
     without_id: Counter[str] = Counter()
     for span in tools:
@@ -80,7 +90,7 @@ def _covers_requests(tools: list[SpanEvidence], requests: list[ToolRequest]) -> 
                 return False
         elif not name:
             return False
-        elif key is None:
+        elif key is None or (placeholders and _is_placeholder(key, name)):
             by_name[name] += 1
         elif without_id[name]:
             without_id[name] -= 1
@@ -89,7 +99,9 @@ def _covers_requests(tools: list[SpanEvidence], requests: list[ToolRequest]) -> 
     return by_name <= without_id + Counter(name for name in by_id.values() if name)
 
 
-def recorded_tools(spans: list[SpanEvidence], *, ordered: bool) -> list[SpanEvidence] | None:
+def recorded_tools(
+    spans: list[SpanEvidence], *, ordered: bool, placeholders: bool = False
+) -> list[SpanEvidence] | None:
     tools = [span for span in spans if span.operation == "tool"]
     asked = [requested_calls(span.fields) for span in spans if span.operation == "model"]
     # Only complete replies can establish that no tool calls were requested.
@@ -108,7 +120,7 @@ def recorded_tools(spans: list[SpanEvidence], *, ordered: bool) -> list[SpanEvid
             return None
         if any(RESULT not in span.fields or "missing" in span.tool_flags for span in tools):
             return None
-    if not _covers_requests(tools, requests):
+    if not _covers_requests(tools, requests, placeholders):
         return None
     return tools
 
@@ -236,7 +248,18 @@ def _single_span(row: Fragment) -> SpanEvidence:
         status=row.status,
         name=row.name,
         parent_id=row.parent_id,
+        silent=kind == "model" and ends_silently(row.attributes),
     )
+
+
+def _is_silent(
+    rows: Iterable[Fragment], fields: Fields, conflicts: dict[str, tuple[Value, ...]]
+) -> bool:
+    # Read the rows, because an empty reply does not count as an observed field.
+    replies = [
+        {OUTPUT: row.attributes[OUTPUT], **fields} for row in rows if OUTPUT in row.attributes
+    ]
+    return bool(replies) and OUTPUT not in conflicts and all(map(ends_silently, replies))
 
 
 def _combine(spans: list[Fragment], logs: list[Fragment]) -> SpanEvidence:
@@ -273,6 +296,7 @@ def _combine(spans: list[Fragment], logs: list[Fragment]) -> SpanEvidence:
         status=status,
         name=name,
         parent_id=parent,
+        silent=kind == "model" and _is_silent(chain(spans, logs), fields, conflicts),
     )
 
 
