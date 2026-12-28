@@ -5,6 +5,7 @@ import sqlite3
 from collections.abc import Iterator
 
 from faultbook.ingest.messages import has_tool_reply, plain_request
+from faultbook.ingest.otlp.genai import agent_quotes
 from faultbook.ingest.policy import share_policy
 from faultbook.ingest.records import Json, fingerprint
 
@@ -53,24 +54,28 @@ def input_digests(messages: Json) -> Iterator[str]:
     if not isinstance(messages, list):
         return
     # A later call can repeat the entire initial request before the first tool exchange.
-    has_user = False
+    # After a handoff, the request can also end where the first quoted agent begins.
+    has_user = has_quote = False
     for index, message in enumerate(messages):
         if not isinstance(message, dict):
             return
-        if _starts_history(message):
-            if has_user:
-                yield from _request_keys(messages[:index])
+        ends_request = _starts_history(message)
+        first_quote = not has_quote and bool(agent_quotes(message))
+        if has_user and (ends_request or first_quote):
+            yield from _request_keys(messages[:index])
+        if ends_request:
             return
-        if message.get("role") == "user":
-            has_user = True
+        has_quote = has_quote or first_quote
+        has_user = has_user or message.get("role") == "user"
 
 
 def refresh_text_links(db: sqlite3.Connection) -> None:
     # Older importers can add batches without indexing equivalent message formats.
-    db.execute("""CREATE TABLE IF NOT EXISTS linked_request_batches (
+    # Their table, linked_request_batches, also lists batches with handoffs they left unlinked.
+    db.execute("""CREATE TABLE IF NOT EXISTS linked_input_batches (
         batch INTEGER PRIMARY KEY REFERENCES batches
     ) STRICT""")
-    pending = db.execute("SELECT id FROM batches EXCEPT SELECT batch FROM linked_request_batches")
+    pending = db.execute("SELECT id FROM batches EXCEPT SELECT batch FROM linked_input_batches")
     for (batch,) in pending:
         link_inputs(db, batch=batch)
 
@@ -79,7 +84,7 @@ def link_inputs(db: sqlite3.Connection, *, batch: int, prior: int = 0) -> None:
     for item, field, content in db.execute(_INPUTS + " AND first_batch=?", (batch,)):
         for digest in _digests(field, content):
             _link(db, item, digest, prior)
-    db.execute("INSERT INTO linked_request_batches VALUES (?)", (batch,))
+    db.execute("INSERT INTO linked_input_batches VALUES (?)", (batch,))
 
 
 def _link(db: sqlite3.Connection, item: int, digest: str, prior: int) -> None:

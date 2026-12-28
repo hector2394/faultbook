@@ -7,9 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from faultbook.ingest.database import transaction
 from faultbook.ingest.errors import ImportRejected
 from faultbook.ingest.project import Project
+from faultbook.ingest.records import Json, Record
 from tests.api.test_ingest import client
+from tests.ingest.test_input_protection import INPUT_PART, LOG, QUOTED_AGENT
 from tests.ingest.test_storage import BATCH, ROW
 
 URL = "/api/images"
@@ -214,6 +217,32 @@ def test_a_test_prompt_cannot_also_be_a_development_trace(
             )
             assert response.status_code == 409
             assert not ui.get(URL).json()
+
+
+def test_a_conflict_found_on_opening_blocks_only_files_that_repeat_it(tmp_path: Path) -> None:
+    project = Project("trial", home=tmp_path)
+    source = tmp_path / "trace"
+    question: Json = {"role": "user", "content": PROMPT}
+    part = replace(INPUT_PART, value=[question, QUOTED_AGENT])
+    handoff = replace(LOG, parts=(part,), steps=())
+
+    def add(name: str, row: Record) -> None:
+        source.write_text(name)
+        row = replace(row, execution_id=name)
+        project.import_file(replace(BATCH, split="development"), source, lambda _: [row])
+
+    add("saved", handoff)
+    # An older release could save both because it did not link them.
+    with transaction(project.directory / "faultbook.db") as db:
+        db.executescript("DELETE FROM input_reservations; DELETE FROM linked_input_batches;")
+    with client(project) as ui:
+        generated(ui, picture(), split="test")
+
+    project = Project("trial", home=tmp_path)
+    add("unrelated", replace(ROW, input="Which meter?"))
+    with pytest.raises(ImportRejected):
+        add("repeated", handoff)
+    assert len(project.development_ids()) == 2
 
 
 @pytest.mark.parametrize("image_first", [False, True])

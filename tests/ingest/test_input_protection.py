@@ -27,6 +27,13 @@ TOOL_REPLY: list[Json] = [
     *PROMPT,
     {"role": "user", "parts": [{"type": "tool_call_response", "content": "South"}]},
 ]
+QUOTED_AGENT: Json = {
+    "role": "user",
+    "parts": [
+        {"type": "text", "content": "For context:"},
+        {"type": "text", "content": "[first] called tool `transfer_to_agent` with parameters: {}"},
+    ],
+}
 INPUT_PART = LOG.steps[0].parts[0]
 OBSERVATIONS = (
     LOG,
@@ -87,6 +94,7 @@ def test_a_reply_is_not_a_candidate_input(project: Project, source: Path) -> Non
         [{"role": "user", "content": [{"type": "tool_result", "content": "South"}]}],
         [{"role": "user", "parts": [{"functionResponse": {"name": "lookup"}}]}],
         [{"role": "user", "parts": {"functionResponse": {"name": "lookup"}}}],
+        [QUOTED_AGENT],
     ],
 )
 def test_a_reserved_plain_question_cannot_reappear_in_one_user_message(
@@ -125,6 +133,51 @@ def test_a_single_text_object_shares_a_plain_reservation(
     assert project.read(1) is None and project.read(2) is None
 
 
+def test_a_second_agent_shares_a_reservation_whatever_it_quotes(
+    project: Project, source: Path
+) -> None:
+    said: Json = {"type": "text", "content": "[first] said: South"}
+    other: Json = {"role": "user", "parts": [{"type": "text", "content": "For context:"}, said]}
+    system: Json = {"role": "system", "content": "You are the second agent."}
+    for batch, quote in ((AUDIT, QUOTED_AGENT), (TRACE, other)):
+        source.write_bytes(batch.split.encode())
+        part = replace(INPUT_PART, value=[system, *PROMPT, quote])
+        run = replace(LOG, execution_id=batch.split, parts=(part,), steps=())
+        project.import_file(batch, source, lambda _, run=run: [run])
+    assert project.development_ids() == ()
+
+
+@pytest.mark.parametrize("reserved_first", [False, True])
+def test_a_question_asked_after_a_quoted_agent_stays_reserved(
+    project: Project, source: Path, reserved_first: bool
+) -> None:
+    for batch in (AUDIT, TRACE) if reserved_first else (TRACE, AUDIT):
+        source.write_bytes(batch.split.encode())
+        messages = [QUOTED_AGENT, *(PROMPT if batch == AUDIT else HISTORY)]
+        run = replace(
+            LOG,
+            execution_id=batch.split,
+            parts=(replace(INPUT_PART, value=messages),),
+            steps=(),
+        )
+        project.import_file(batch, source, lambda _, run=run: [run])
+    assert project.development_ids() == ()
+
+
+def test_quotes_alone_do_not_link_two_questions(project: Project, source: Path) -> None:
+    for batch, question in ((AUDIT, "Which meter?"), (TRACE, "Which site?")):
+        source.write_bytes(batch.split.encode())
+        messages: list[Json] = [QUOTED_AGENT, QUOTED_AGENT, {"role": "user", "content": question}]
+        run = replace(
+            LOG,
+            execution_id=batch.split,
+            parts=(replace(INPUT_PART, value=messages),),
+            steps=(),
+        )
+        project.import_file(batch, source, lambda _, run=run: [run])
+    assert project.development_ids() == (2,)
+
+
 def test_different_system_context_stays_independent(project: Project, source: Path) -> None:
     project.import_file(AUDIT, source, lambda _: [ROW])
     context: list[Json] = [{"role": "system", "content": "Different site."}, *HISTORY]
@@ -140,8 +193,8 @@ def test_different_system_context_stays_independent(project: Project, source: Pa
         '["parts","gen_ai.input.messages"]',
     ],
 )
-@pytest.mark.parametrize("messages", [PROMPT, HISTORY])
-@pytest.mark.parametrize("version", [9, 10, 26])
+@pytest.mark.parametrize("messages", [PROMPT, HISTORY, [*PROMPT, QUOTED_AGENT]])
+@pytest.mark.parametrize("version", [9, 10, 26, 30])
 def test_upgrade_protects_existing_message_evidence_before_a_read(
     tmp_path: Path, field: str, messages: list[Json], version: int
 ) -> None:
@@ -174,6 +227,12 @@ def test_upgrade_protects_existing_message_evidence_before_a_read(
         if version == 26:
             block: Json = {"type": "input_text", "text": "Which meter?"}
             reserved = [{"role": "user", "content": [block]}]
+        if version == 30:
+            # 1.1.0 already checked these batches, but not for quoted agents.
+            db.executescript("""
+                CREATE TABLE linked_request_batches (batch INTEGER PRIMARY KEY) STRICT;
+                INSERT INTO linked_request_batches VALUES (1),(2);
+            """)
         part: Json = {"kind": "messages", "value": messages, "truncated": False}
         db.execute(
             "INSERT INTO facts VALUES (1,1,?,?,?,1),(2,2,?,?,?,2)",
