@@ -6,6 +6,8 @@ from dataclasses import dataclass, replace
 from itertools import pairwise, starmap
 from typing import Literal
 
+from pydantic import ValidationError
+
 from faultbook.api.trace import resolved_trace
 from faultbook.ingest import policy
 from faultbook.ingest.detail_budget import DetailUnavailable
@@ -17,7 +19,16 @@ from faultbook.ingest.otlp.summary import SpanEvidence, recorded_tools
 from faultbook.ingest.otlp.values import ARGUMENTS, INPUT, RESULT, Fields
 from faultbook.ingest.project import Item, read_development_item
 from faultbook.ingest.records import Json
-from faultbook.judges.checks import Evidence, Payload, Result, Snapshot, ToolResult
+from faultbook.judges.checks import (
+    Evidence,
+    Numbers,
+    Payload,
+    Reply,
+    Result,
+    Snapshot,
+    ToolResult,
+)
+from faultbook.judges.ending import explain_doubt
 from faultbook.judges.models import SourceField
 from faultbook.judges.observations import eligible_items
 from faultbook.review.session import ReviewError
@@ -218,8 +229,8 @@ def _read_evidence(
     return item, spans
 
 
-def _tool_results(spans: list[SpanEvidence]) -> list[ToolResult] | None:
-    tools = recorded_tools(spans, ordered=False)
+def _tool_results(spans: list[SpanEvidence], placeholders: bool) -> list[ToolResult] | None:
+    tools = recorded_tools(spans, ordered=False, placeholders=placeholders)
     if tools is None:
         return None
     return [
@@ -231,6 +242,10 @@ def _tool_results(spans: list[SpanEvidence]) -> list[ToolResult] | None:
         )
         for span in tools
     ]
+
+
+def _has_outcome(item: Item) -> bool:
+    return any(fact.field == ("outcome",) for fact in item.facts)
 
 
 def build_payload(
@@ -256,12 +271,24 @@ def build_payload(
                 return Result(status="Missing evidence", reason="Complete tool spans required.")
             evidence[field] = sum("failed" in span.tool_flags for span in tools)
         elif field == "tool_results":
-            results = _tool_results([span for span, _ in spans])
+            # Frozen model judges must keep reading the evidence they were frozen with.
+            placeholders = isinstance(snapshot.settings.rule, Numbers)
+            try:
+                results = _tool_results([span for span, _ in spans], placeholders)
+            except (ValidationError, RecursionError):
+                # A result nested too deeply must not stop the runs that follow it.
+                return _TOO_LARGE
             if results is None:
                 return Result(status="Missing evidence", reason="Complete tool results required.")
             evidence[field] = results
         else:
-            text = _text(db, item, [span for span, _ in spans], field, snapshot.approvals)
+            steps = [span for span, _ in spans]
+            text = _text(db, item, steps, field, snapshot.approvals)
+            unanswered = not (text and text.strip()) and not _has_outcome(item)
+            if unanswered and isinstance(snapshot.settings.rule, Reply):
+                if doubt := explain_doubt(steps, model_turn(steps)):
+                    return Result(status="Missing evidence", reason=doubt)
+                text = ""
             if text is None:
                 return Result(status="Missing evidence", reason=f"Missing plain text for {field}.")
             evidence[field] = text

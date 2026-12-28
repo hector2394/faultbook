@@ -174,6 +174,9 @@ def test_reruns_require_blind_decisions_and_keep_results(tmp_path: Path) -> None
         {"fields": []},
         {"instructions": "{answer.__class__}"},
         {"instructions": "{input}"},
+        {"rule": {"check": "numbers"}},
+        {"rule": {"check": "reply"}, "fields": ["input", "answer"]},
+        {"fields": ["tool_results"]},
         {"code": "print(1)"},
     ],
 )

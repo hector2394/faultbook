@@ -25,13 +25,13 @@ def tool_reply(part: Json) -> bool:
     )
 
 
-def _blocks(value: Json) -> list[Json]:
+def blocks(value: Json) -> list[Json]:
     return value if isinstance(value, list) else [value]
 
 
 def has_tool_reply(message: dict[str, Json]) -> bool:
     return any(
-        tool_reply(part) for key in ("parts", "content") for part in _blocks(message.get(key))
+        tool_reply(part) for key in ("parts", "content") for part in blocks(message.get(key))
     )
 
 
@@ -41,7 +41,7 @@ def plain_request(message: Json) -> Json:
         return message
     if message.get("role") not in ("system", "user"):
         return message
-    parts = _blocks(message.get("parts", message.get("content")))
+    parts = blocks(message.get("parts", message.get("content")))
     if len(parts) != 1:
         return message
     text = text_block(parts[0], request=True)

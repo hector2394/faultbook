@@ -1,6 +1,6 @@
 from typing import Literal
 
-from faultbook.ingest.messages import has_tool_reply, text_block
+from faultbook.ingest.messages import blocks, has_tool_reply, text_block
 from faultbook.ingest.otlp.reader import Fragment
 from faultbook.ingest.otlp.values import ARGUMENTS, INPUT, OUTPUT, RESULT, Fields, Value
 
@@ -22,6 +22,9 @@ TOOL_FIELDS = (
 )
 _FINISHED = frozenset(("stop", "end_turn", "stop_sequence", "complete", "completed"))
 _TOOL_CALLS = ("tool_call", "tool_use", "function_call")
+_BODY_KEYS = ("parts", "content", "tool_calls", "function_call", "functionCall")
+_STOP_KEYS = ("finish_reason", "stop_reason", "status")
+_MESSAGE_KEYS = frozenset((*_BODY_KEYS, *_STOP_KEYS, "id", "type", "role", "name"))
 type Operation = Literal["model", "tool", "wrapper", "span", "log"]
 
 
@@ -61,7 +64,7 @@ def conversation(fields: Fields) -> str | int | None:
 def message_parts(message: Value) -> list[Value]:
     if not isinstance(message, dict):
         return [message]
-    for key in ("parts", "content", "tool_calls", "function_call", "functionCall"):
+    for key in _BODY_KEYS:
         value = message.get(key)
         if value not in (None, "", [], {}):
             return value if isinstance(value, list) else [value]
@@ -135,14 +138,47 @@ def reply_text(fields: Fields) -> str | None:
     messages = fields.get(OUTPUT)
     if not isinstance(messages, list) or len(messages) != 1:
         return None
-    (message,) = messages
+    if _stops(fields, messages[0]) - _FINISHED:
+        return None
+    return message_text(messages)
+
+
+def _stops(fields: Fields, message: Value) -> set[str]:
     reasons = fields.get("gen_ai.response.finish_reasons")
     stops: list[Value] = [*reasons] if isinstance(reasons, list) else [reasons]
     if isinstance(message, dict):
-        stops.extend(message.get(key) for key in ("finish_reason", "stop_reason", "status"))
-    if any(stop and str(stop).lower() not in _FINISHED for stop in stops):
-        return None
-    return message_text(messages)
+        stops.extend(message.get(key) for key in _STOP_KEYS)
+    return {str(stop).lower() for stop in stops if stop}
+
+
+def ends_silently(fields: Fields) -> bool:
+    """Whether a model call finished normally without writing anything for the user."""
+    messages = fields.get(OUTPUT)
+    if not isinstance(messages, list) or len(messages) != 1:
+        return False
+    (message,) = messages
+    if not isinstance(message, dict):
+        return False
+    # Anything else in the message, such as a refusal or audio, may have reached the user.
+    if any(value for key, value in message.items() if key not in _MESSAGE_KEYS):
+        return False
+    stops = _stops(fields, message)
+    if requested_calls(fields):
+        finished = not stops - _FINISHED - {"tool_calls", *_TOOL_CALLS}
+    else:
+        # Without a stop reason, an empty reply could be one the provider blocked.
+        finished = bool(stops) and not stops - _FINISHED
+    parts = [part for key in ("parts", "content") for part in blocks(message.get(key))]
+    return finished and all(map(_is_silent, parts))
+
+
+def _is_silent(part: Value) -> bool:
+    if isinstance(part, dict) and (
+        part.get("type") in ("reasoning", *_TOOL_CALLS) or _function_call(part)
+    ):
+        return True
+    text = text_block(part, request=False)
+    return not text.strip() if text is not None else not _has_payload(part)
 
 
 type ToolRequest = tuple[str | int | None, str | None]

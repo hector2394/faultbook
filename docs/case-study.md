@@ -15,7 +15,7 @@ We ran two frozen checks on the same 24 scripted traces in Google's Agent Develo
 | Answer contains “Mt” | 24/24 | 6/18 | 12/18 | 0/6 | 0 |
 | No recorded tool errors | 18/24 | 6/12 | 6/12 | 3/6 | 6 |
 
-The tool-error check missed fewer answers in total because it scored fewer cases. All six missing verdicts involved [empty lookups](../examples/measurement_study/evidence.json#L122-L136). The [evidence check](../src/faultbook/judges/evidence.py#L262-L275) required more information to count errors on those traces. The unit check passed all six.
+The tool-error check missed fewer answers in total because it scored fewer cases. All six missing verdicts involved [empty lookups](../examples/measurement_study/evidence.json#L122-L136). The [evidence check](../src/faultbook/judges/evidence.py#L259-L272) required more information to count errors on those traces. The unit check passed all six.
 
 **On the 18 cases both scored, each missed 6 of 12 unsupported answers.** The unit check missed every wrong number. The tool-error check missed three wrong numbers and three missing units. It also flagged three supported answers because of earlier failed queries.
 
@@ -25,6 +25,8 @@ The tool-error check missed fewer answers in total because it scored fewer cases
 | Empty lookup | 6 | Passed all | No verdict on all 6 |
 | Wrong value | 6 | Passed all | Passed 3, flagged 3 |
 | Omitted unit | 6 | Flagged all | Passed 3, flagged 3 |
+
+A check added after this study, [Numbers match the tool results](judges.md#numbers-match-the-tool-results), fails the 113 Mt answer. On the same 24 scripted traces it caught all six wrong values and all six empty lookups, and flagged none of the supported answers. It passed the six answers without a unit, so run it beside the unit check. Each of these answers has a single measurement, so expect different results on real traces.
 
 ## How we checked the evidence
 

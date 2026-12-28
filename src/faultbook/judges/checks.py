@@ -4,11 +4,14 @@ from typing import Annotated, Literal, Self, cast
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from faultbook.ingest.records import Json
+from faultbook.judges.numbers import find_unmatched
 from faultbook.review.models import Text
 
 type EvidenceField = Literal["input", "answer", "tool_errors", "tool_results"]
 type ModelName = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[!-~]+$")]
 _PLACEHOLDER = re.compile(r"{(input|answer|tool_errors)}")
+_LISTED_NUMBERS = 10
+_LISTED_LENGTH = 1000
 
 
 class Strict(BaseModel):
@@ -41,6 +44,14 @@ class ToolErrors(Strict):
     allowed: int = Field(ge=0, le=31)
 
 
+class Numbers(Strict):
+    check: Literal["numbers"]
+
+
+class Reply(Strict):
+    check: Literal["reply"]
+
+
 class ModelTarget(Strict):
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}$")
     protocol: str = Field(min_length=1, max_length=32)
@@ -54,7 +65,9 @@ class AskModel(Strict):
     target: ModelTarget | None = None
 
 
-Rule = Annotated[Contains | Length | ToolErrors | AskModel, Field(discriminator="check")]
+Rule = Annotated[
+    Contains | Length | ToolErrors | Numbers | Reply | AskModel, Field(discriminator="check")
+]
 
 
 class Settings(Strict):
@@ -70,10 +83,16 @@ class Settings(Strict):
         if isinstance(self.rule, ToolErrors):
             if fields != {"tool_errors"}:
                 raise ValueError("Select tool errors only")
+        elif isinstance(self.rule, Numbers):
+            if fields != {"input", "answer", "tool_results"}:
+                raise ValueError("Select the input, answer and tool results")
+        elif isinstance(self.rule, Reply):
+            if fields != {"answer"}:
+                raise ValueError("Select the answer only")
         elif "tool_errors" in fields:
             raise ValueError("Choose text fields")
         elif "tool_results" in fields and not isinstance(self.rule, AskModel):
-            raise ValueError("Only a model can read tool results")
+            raise ValueError("This check cannot read tool results")
         placeholders = _PLACEHOLDER.findall(self.instructions)
         remainder = _PLACEHOLDER.sub("", self.instructions)
         if (
@@ -120,6 +139,18 @@ def render(settings: Settings, evidence: Evidence) -> str:
     )
 
 
+def _find_unmatched(evidence: Evidence) -> list[str]:
+    tools = cast(list[ToolResult], evidence["tool_results"])
+    results = [tool.result for tool in tools if not tool.failed]
+    return find_unmatched(str(evidence["answer"]), [str(evidence["input"]), *results])
+
+
+def _list_numbers(numbers: list[str]) -> str:
+    listed = ", ".join(numbers[:_LISTED_NUMBERS])[:_LISTED_LENGTH]
+    more = len(numbers) - _LISTED_NUMBERS
+    return f"{listed} and {more} more" if more > 0 else listed
+
+
 def evaluate(payload: Payload) -> Result:
     rule = payload.rule
     evidence = payload.evidence
@@ -129,6 +160,17 @@ def evaluate(payload: Payload) -> Result:
         count = cast(int, evidence["tool_errors"])
         failed = count > rule.allowed
         reason = f"{count} recorded tool errors, {rule.allowed} allowed."
+    elif isinstance(rule, Numbers):
+        unmatched = _find_unmatched(evidence)
+        failed = bool(unmatched)
+        reason = (
+            f"Not in the question or a successful tool result: {_list_numbers(unmatched)}."
+            if failed
+            else "No unmatched numbers in the answer."
+        )
+    elif isinstance(rule, Reply):
+        failed = not str(evidence["answer"]).strip()
+        reason = "The run ended without a reply." if failed else "The run ended with a reply."
     elif isinstance(rule, Length):
         size = sum(len(str(value)) for value in evidence.values())
         failed = size > rule.maximum

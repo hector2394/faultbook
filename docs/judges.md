@@ -18,3 +18,44 @@ When you upgrade, save and freeze a new revision for judges that read inputs, an
 Editing a frozen judge starts a new draft. Save or discard your changes before following a trace link. Open **Revision history** to compare versions. A changed rubric or development batch requires a new freeze. Renaming a mode leaves the judge unchanged. The project keeps earlier results and the original decisions across reruns of an input. Review history marks labels recorded after the first reveal as informed by the judge. When inputs are linked, the earliest reveal across them applies. Restarting the server marks unfinished runs interrupted. Start a new run to try again. A model judge continues with the runs it has not read.
 
 The [packaged checks](../src/faultbook/judges/checks.py) run offline. They accept no scripts or module paths. Protected JSONL paths, reference fields, review notes, human decisions and reserved traces stay outside the payload. These development results do not establish judge accuracy. To measure it, [test the frozen judge blind](blind-tests.md).
+
+## Checks that read a whole run
+
+These two checks always use the same evidence, so there are no fields to select.
+
+### Numbers match the tool results
+
+This check fails an answer with a number that is in neither the question nor a successful tool result. The reason names up to ten of them. Values are compared, so 112 matches 112.0 and 1,120 matches 1120. Tool arguments and failed results do not count as evidence. After an empty lookup, a number that is not in the question fails. An answer without numbers passes.
+
+The check reads a comma as a thousands separator and a point as a decimal one. It skips signs, the numbers of a list that starts at 1, and digits that follow a letter, as in CO2.
+
+A correct answer can still fail if it contains:
+
+- A converted unit or a percentage, such as 50% for 0.5.
+- A rounded value.
+- A total, average or difference the agent worked out.
+- A number from the agent's instructions, or one that is part of a name or an ordinal, such as Route 66 or 21st century.
+
+A wrong answer can still pass if its number appears elsewhere in the results, such as a year or a row count. A comma can also separate two values, so 120 passes against 1,120. The check also misses a wrong sign and numbers written as words.
+
+Every tool call needs a recorded result. Ordinary JSONL has none, so those rows always get **Missing evidence**.
+
+### Run ends with a reply
+
+This check fails a run that finished without answering the user. In JSONL, that means an empty response in the field you confirmed. An error, a null or a missing response is **Missing evidence**.
+
+For OpenTelemetry, a readable final answer passes. A run fails only if the trace shows both of these:
+
+- One outermost span covers all the others and has ended without an error, and nothing starts after the last model or tool call. A trace that was cut off lacks that span.
+- The last model call ended normally with an empty message, or asked only for tools that all have a recorded outcome.
+
+Anything less certain is **Missing evidence**, and the reason says why. Examples are a side call, a last reply that failed or hit a limit, and a failed tool call that asks for approval. The same goes for a last tool call whose name suggests a handoff or an answer, such as `transfer_to_agent` or `final_answer`.
+
+A run can fail by mistake if:
+
+- Its last tool shows the result straight to the user.
+- Its last tool is waiting for approval but reports no error.
+- It hands over through a tool with another kind of name.
+- The export lost the span that held the reply.
+
+A run can pass by mistake if the trace stores the model's private reasoning as ordinary text, as Google's Agent Development Kit does.

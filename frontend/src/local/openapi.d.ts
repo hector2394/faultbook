@@ -1560,6 +1560,14 @@ export interface components {
             /** Protocol */
             protocol: string;
         };
+        /** Numbers */
+        Numbers: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            check: "numbers";
+        };
         /** Open */
         Open: {
             /**
@@ -1653,7 +1661,7 @@ export interface components {
         Payload: {
             evidence: components["schemas"]["Evidence"];
             /** Rule */
-            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["AskModel"];
+            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["Numbers"] | components["schemas"]["Reply"] | components["schemas"]["AskModel"];
         };
         /** Pick */
         Pick: {
@@ -1900,6 +1908,14 @@ export interface components {
             /** Pairs */
             pairs: components["schemas"]["RegressionPair"][];
             preview?: components["schemas"]["PairPreview"] | null;
+        };
+        /** Reply */
+        Reply: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            check: "reply";
         };
         /** Result */
         Result: {
@@ -2190,7 +2206,7 @@ export interface components {
             /** Instructions */
             instructions: string;
             /** Rule */
-            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["AskModel"];
+            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["Numbers"] | components["schemas"]["Reply"] | components["schemas"]["AskModel"];
         };
         /** SharedReport */
         SharedReport: {
