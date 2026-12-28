@@ -6,7 +6,7 @@ from faultbook.ingest.records import SPLITS, Batch, Split, canonical
 
 def record_import(db: sqlite3.Connection, batch_id: int, batch: Batch) -> None:
     if db.execute("PRAGMA user_version").fetchone()[0] >= 30:
-        protect_image_prompts(db)
+        protect_image_prompts(db, trace_batch=batch_id)
     latest = db.execute(
         """SELECT origin, versions, selection, split FROM batch_history
            WHERE batch_id = ? ORDER BY id DESC LIMIT 1""",
@@ -91,8 +91,11 @@ def retire(db: sqlite3.Connection, group: int, reason: str) -> None:
         _retire(db, member, reason)
 
 
-def protect_image_prompts(db: sqlite3.Connection, image_batch: str | None = None) -> None:
+def protect_image_prompts(
+    db: sqlite3.Connection, image_batch: str | None = None, *, trace_batch: int | None = None
+) -> None:
     # Image prompts are shown in full. A linked trace cannot be used as a blind test.
+    # Opening an older project can reveal conflicts between saved runs. They must not block imports.
     groups: set[int] = set()
     for group, split, trace_split in db.execute(
         """WITH links AS (
@@ -103,8 +106,12 @@ def protect_image_prompts(db: sqlite3.Connection, image_batch: str | None = None
                JOIN items i ON i.id=r.item_id WHERE a.kind='content'
            )
            SELECT g.id,b.split,g.split FROM links l JOIN image_batches b ON b.id=l.batch
-           JOIN input_groups g ON g.id=l.group_id WHERE ? IS NULL OR b.id=?""",
-        (image_batch, image_batch),
+           JOIN input_groups g ON g.id=l.group_id
+           WHERE b.id=? OR ? IS NOT NULL AND (b.split='development' OR g.policy_id IN (
+               SELECT own.policy_id FROM fragments f JOIN items i ON i.id=f.item_id
+               JOIN input_groups own ON own.id=i.group_id WHERE f.batch_id=?
+           ))""",
+        (image_batch, trace_batch, trace_batch),
     ):
         if split == "test" or (image_batch and trace_split != "development"):
             raise ImportRejected("Input conflicts with a reserved split")
