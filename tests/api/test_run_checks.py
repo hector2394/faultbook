@@ -185,6 +185,10 @@ _UNRECORDED = _with(
         ),
         (_within(_UNRECORDED, _named("final_answer")[2], _last(_EMPTY)), _DELIVERED),
         (
+            _within(_named("final_answer")[1], _silent_after("final_answer")),
+            "Complete tool results required.",
+        ),
+        (
             _named("refund", '{"error": "This call requires confirmation."}'),
             "The run ended while refund may be waiting for approval.",
         ),
@@ -208,6 +212,7 @@ _UNRECORDED = _with(
         "handoff",
         "silent after delivering",
         "delivery without a recorded request",
+        "delivery without a recorded tool",
         "approval",
     ],
 )

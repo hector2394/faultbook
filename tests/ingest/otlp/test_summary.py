@@ -1,4 +1,5 @@
 import json
+import tracemalloc
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -568,3 +569,16 @@ def test_tool_outcome_and_custom_state_disputes_survive_together() -> None:
         assert tool.conflicts["outcome.state"] == ("error", "response")
         assert tool.conflicts["attributes.outcome.state"] == ("cached", "live")
         assert len(tool.conflicts[RESULT]) == 2 and not tool.fields
+
+
+def test_many_copies_of_a_span_do_not_multiply_its_attributes() -> None:
+    model, _ = _file("spans.jsonl")
+    wide = replace(model, attributes={**dict.fromkeys(map(str, range(1000)), True), OUTPUT: ""})
+    rows = [wide, *[replace(model, attributes={OUTPUT: ""})] * 1000]
+    tracemalloc.start()
+    try:
+        summarize_trace(rows)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 10 * 1024**2

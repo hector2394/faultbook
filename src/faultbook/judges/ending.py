@@ -30,14 +30,14 @@ def explain_doubt(spans: list[SpanEvidence], calls: list[SpanEvidence]) -> str |
     if not last.silent or INPUT not in last.fields:
         return "The last model call has no clear ending."
     # A model may also stop silently after a tool that already answered the user.
-    asked = max((_start(call) for call in calls if requested_calls(call.fields)), default=0)
+    asking = [call for call in calls if requested_calls(call.fields)][-1:]
+    asked = max(map(_start, asking), default=0)
     tools = [span for span in spans if span.operation == "tool" and _start(span) >= asked]
-    steps = [last]
-    if requests := requested_calls(last.fields):
+    if asking:
         recorded = recorded_tools(spans, ordered=False, placeholders=True)
-        if recorded is None or len(tools) < len(requests):
+        if recorded is None or len(tools) < len(requested_calls(asking[0].fields) or ()):
             return "Complete tool results required."
-        steps += tools
+    steps = [last, *tools] if asking == [last] else [last]
     end = max(span.end_ns or 0 for span in steps)
     if any(_start(span) > end and span.operation != "wrapper" for span in spans):
         return "Something ran after the last model or tool call."

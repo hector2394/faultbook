@@ -27,14 +27,14 @@ These two checks always use the same evidence, so there are no fields to select.
 
 This check fails an answer with a number that is in neither the question nor a successful tool result. The reason names up to ten of them. Values are compared, so 112 matches 112.0 and 1,120 matches 1120. Tool arguments and failed results do not count as evidence. After an empty lookup, a number that is not in the question fails. An answer without numbers passes.
 
-The check reads a comma as a thousands separator and a point as a decimal one. It skips signs, list markers and digits that follow a letter, as in CO2.
+The check reads a comma as a thousands separator and a point as a decimal one. It skips signs, the numbers of a list that starts at 1, and digits that follow a letter, as in CO2.
 
 A correct answer can still fail if it contains:
 
 - A converted unit or a percentage, such as 50% for 0.5.
 - A rounded value.
 - A total, average or difference the agent worked out.
-- A number from the agent's instructions, or one that is part of a name, such as Route 66.
+- A number from the agent's instructions, or one that is part of a name or an ordinal, such as Route 66 or 21st century.
 
 A wrong answer can still pass if its number appears elsewhere in the results, such as a year or a row count. A comma can also separate two values, so 120 passes against 1,120. The check also misses a wrong sign and numbers written as words.
 

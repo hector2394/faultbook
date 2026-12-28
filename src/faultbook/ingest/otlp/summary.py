@@ -1,3 +1,4 @@
+import json
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
@@ -255,11 +256,13 @@ def _single_span(row: Fragment) -> SpanEvidence:
 def _is_silent(
     rows: Iterable[Fragment], fields: Fields, conflicts: dict[str, tuple[Value, ...]]
 ) -> bool:
-    # Read the rows, because an empty reply does not count as an observed field.
-    replies = [
-        {OUTPUT: row.attributes[OUTPUT], **fields} for row in rows if OUTPUT in row.attributes
-    ]
-    return bool(replies) and OUTPUT not in conflicts and all(map(ends_silently, replies))
+    if OUTPUT in conflicts:
+        return False
+    if OUTPUT in fields:
+        return ends_silently(fields)
+    # An empty reply does not count as an observed field, so read it from the rows.
+    replies = {canonical(row.attributes[OUTPUT]) for row in rows if OUTPUT in row.attributes}
+    return len(replies) == 1 and ends_silently({**fields, OUTPUT: json.loads(replies.pop())})
 
 
 def _combine(spans: list[Fragment], logs: list[Fragment]) -> SpanEvidence:
