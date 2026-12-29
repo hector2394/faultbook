@@ -8,22 +8,22 @@ It runs on your computer and needs no account. Use offline checks, run a judge o
 
 ![A failed run in Review. The second lookup returned no rows, yet the agent still answered 42 MWh.](assets/review.png)
 
-[Read the ADK case study](docs/case-study.md). A tool returned **112 Mt**, the agent answered **113 Mt**, and both checks passed. See which failures the checks caught in 24 scripted runs and reproduce the results locally.
+[Read the ADK case study](docs/case-study.md). A tool returned **112 Mt**, the agent answered **113 Mt**, and both original checks passed. See how the [measurement check](docs/judges.md#measurement-matches-the-tool-result) caught that mismatch and handled six empty lookups for a misspelled country in the same 24 scripted runs.
 
 ## Architecture
 
 ![Files and results from a confirmed local command enter the private project through the importer. The browser reads evidence and saves labels there. Judges and blind tests can send approved requests to a local or remote service.](assets/architecture.svg)
 
 - **Local command** runs a program you choose on selected development inputs after you confirm in the terminal. The program can access files and paid services.
-- **Importer** reads OpenTelemetry spans and logs or ordinary JSONL. The app checks files up to 125 MiB and shows the results before you confirm. In **Items**, search by source or by the preview of an input or producer ID. Press Enter on the first match to open it. If the connection drops, **Try again** reopens the same page or evidence version.
+- **Importer** reads OpenTelemetry spans and logs or ordinary JSONL. The app checks files up to 125 MiB and flags [duplicate JSONL rows](docs/import.md#duplicate-jsonl-rows) before you confirm. In **Items**, search by source or by the preview of an input or producer ID. Press Enter on the first match to open it. If the connection drops, **Try again** reopens the same page or evidence version.
 - **Split guard** keeps test and audit runs out of view, including reruns of the same question.
 - **Local project** keeps a SQLite database and the original files in a folder only you can read.
 - **Compare** matches saved runs by input ID and shows where the recorded evidence first changed. Every input in the totals stays out of future blind tests.
-- **Review** shows one run at a time and saves your verdict and note. On small screens, jump between the evidence and your decision. If loading fails, press Enter on **Try again**. [Group notes](docs/review.md#three-passes) keeps your selections as you search. **Inspect trace** moves focus to the execution. **Review evidence** shows save errors next to the decision or asks you to reload if the outcome is uncertain.
+- **Review** shows the question and final answer above the tool calls. You can label the answer and a failed attempt separately. On small screens, jump between the evidence and your decision. If loading fails, press Enter on **Try again**. [Group notes](docs/review.md#three-passes) keeps your selections as you search. **Inspect trace** moves focus to the execution. **Review evidence** shows save errors next to the decision or asks you to reload if the outcome is uncertain.
 - **[Images](docs/images.md)** lets you count objects against a prompt or compare a detector's saved boxes with your own decisions. Try the boat example to see why a skipped image stays out of the miss rate.
 - **Regression pairs** check a fix against a failure and a passing example. Every rule change needs a reason and fresh decisions. Reasons stay in the local project.
 - **Verdicts** compares [imported grades](docs/external-verdicts.md) with your completed reviews. It counts only grades for the input and outcome you reviewed, separates grader versions and rejects malformed Unicode in version names.
-- **Judges** check required text, answer length, tool errors, [numbers that match no tool result](docs/judges.md#numbers-match-the-tool-results) or [runs that end without a reply](docs/judges.md#run-ends-with-a-reply). You can also [ask a model](docs/paid-judge.md) or use your own scoring software. Approval waits for the current budget and any edits you need to save. See [what the live check covered](docs/paid-judge.md#limits). Results stay hidden until you have labeled every run of the same question.
+- **Judges** check required text, answer length, [tool errors](docs/judges.md#recorded-tool-errors), [measurements and units](docs/judges.md#measurement-matches-the-tool-result), [numbers that match no tool result](docs/judges.md#numbers-match-the-tool-results) or [runs that end without a reply](docs/judges.md#run-ends-with-a-reply). You can also [ask a model](docs/paid-judge.md) or use your own scoring software. Approval waits for the current budget and any edits you need to save. See [what the live check covered](docs/paid-judge.md#limits). Results stay hidden until you have labeled every run of the same question.
 - **Blind tests** compare a frozen judge with your labels on unseen inputs. Each saved label opens the next input. The last one opens the error report. If a confirmation goes missing, **Retry loading blind tests** checks what was saved and keeps your plan on the page if the test never started.
 
 While a judge runs, you can switch browser tabs. The local server keeps saving results. Progress refreshes when you return. If the connection drops, retrying a progress check never starts a second run.
@@ -33,6 +33,8 @@ While a judge runs, you can switch browser tabs. The local server keeps saving r
 You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 
 The commands below install [faultbook 1.1.0](https://github.com/hector2394/faultbook/releases/tag/v1.1.0) and download two fictional runs. You can also [run from a checkout](docs/development.md#run-the-app-from-a-checkout). Use a new project for the [boat example](docs/images.md).
+
+Use the checkout for the new Review layout, duplicate warnings and measurement check. The 1.1.0 release predates these changes. To use error ranges in an existing project, save and freeze a new tool-error revision.
 
 On Windows, keep the [workspace](docs/import.md#private-workspace) in a private folder on a local drive. Version 1.0.0 cannot open Windows projects.
 

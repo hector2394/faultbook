@@ -113,7 +113,7 @@ class Jobs:
         if job is not None and uncertain:
             return self._recover(job, rejected=False)
         receipt = self._saved(key)
-        return self._validation.restore_suggestion(job, receipt) if job else receipt
+        return self._validation.restore_details(job, receipt) if job else receipt
 
     def _advance(self, job: Job, updated: Job) -> Receipt:
         receipt = updated.receipt
@@ -128,6 +128,8 @@ class Jobs:
             self._drop(job)
         else:
             self._jobs[receipt.id] = replace(updated, updated_at=monotonic())
+        if receipt.status == "ready":
+            return self._validation.restore_details(updated, receipt)
         return receipt
 
     def claim(self, key: str, filename: str) -> Path:
@@ -176,6 +178,11 @@ class Jobs:
             return self._advance(job, self._validation.reuse(job, request))
 
     def _record_scan(self, updated: Job) -> Receipt:
+        try:
+            updated = self._validation.check_rows(updated)
+        except JobStateUnavailable:
+            with self._lock:
+                return self._reconcile_worker(updated)
         with self._lock:
             job = self._get(updated.receipt.id)
             try:
@@ -251,7 +258,11 @@ class Jobs:
     def _commit(self, receipt: Receipt, job: Job) -> Receipt:
         read = reader_for(job.batch)
         return self._ledger.commit(
-            receipt, job.batch, job.path, read, mapping_check=job.mapping_check
+            replace(receipt, row_summary=job.row_summary),
+            job.batch,
+            job.path,
+            read,
+            mapping_check=job.mapping_check,
         )
 
     def _recover(self, job: Job, *, rejected: bool, reason: str = "import_rejected") -> Receipt:

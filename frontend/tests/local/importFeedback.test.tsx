@@ -119,3 +119,79 @@ it('does not describe arbitrary diagnostic keys in a reserved validation failure
   expect(html).not.toContain('private-looking diagnostic')
   expect(html).not.toContain('opaque-receipt')
 })
+
+const repeatedRows = {
+  id: 'synthetic',
+  format: 'jsonl' as const,
+  split: 'development' as const,
+  rows: 20,
+  rowSummary: {
+    executions: 19,
+    duplicate_rows: 1,
+    anonymous_rows: 0,
+    examples: [{ first_line: 7, repeated_line: 12 }],
+  },
+}
+
+const ready = { status: 'ready', errors: {}, savedMapping: null } as const
+const complete = {
+  status: 'complete',
+  summary: {
+    new: 19,
+    unchanged: 0,
+    enriched: 0,
+    conflicting: 0,
+    unresolved: 0,
+    restricted: 0,
+    replay: false,
+  },
+  mappingReuseUnavailable: null,
+} as const
+
+it.each([ready, complete])('explains an exact repeat when $status', (stage) => {
+  const html = renderToStaticMarkup(<ImportFeedback busy="" job={{ ...repeatedRows, ...stage }} />)
+  expect(html).toContain('20 rows')
+  expect(html).toContain('19 unique executions')
+  expect(html).toContain('1 duplicate row')
+  expect(html).toContain('Line 12 repeats line 7.')
+  expect(html).not.toContain('missing execution')
+})
+
+it.each([ready, complete])('explains the anonymous row limit when $status', (stage) => {
+  const rowSummary = { executions: 20, duplicate_rows: 0, anonymous_rows: 20, examples: [] }
+  const html = renderToStaticMarkup(
+    <ImportFeedback busy="" job={{ ...repeatedRows, ...stage, rowSummary }} />,
+  )
+  expect(html).toContain('20 rows without a mapped execution ID')
+  expect(html).toContain('cannot check them for duplicates')
+  expect(html).not.toContain('unique executions')
+  expect(html).not.toContain('duplicate row')
+})
+
+it.each([ready, complete])('hides the row summary for reserved files when $status', (stage) => {
+  const html = renderToStaticMarkup(
+    <ImportFeedback busy="" job={{ ...repeatedRows, ...stage, split: 'audit' }} />,
+  )
+  expect(html).not.toContain('unique executions')
+  expect(html).not.toContain('duplicate row')
+  expect(html).not.toContain('Line 12')
+})
+
+it('separates the anonymous row from repeats with known IDs', () => {
+  const rowSummary = { ...repeatedRows.rowSummary, anonymous_rows: 1 }
+  const html = renderToStaticMarkup(
+    <ImportFeedback busy="" job={{ ...repeatedRows, ...ready, rowSummary }} />,
+  )
+  expect(html).toContain('1 duplicate row')
+  expect(html).toContain('1 row without a mapped execution ID')
+  expect(html).toContain('cannot check it for duplicates')
+})
+
+it('hides duplicate lines for a development file containing reserved runs', () => {
+  const summary = { ...complete.summary, restricted: 1 }
+  const html = renderToStaticMarkup(
+    <ImportFeedback busy="" job={{ ...repeatedRows, ...complete, summary }} />,
+  )
+  expect(html).not.toContain('duplicate row')
+  expect(html).not.toContain('Line 12')
+})

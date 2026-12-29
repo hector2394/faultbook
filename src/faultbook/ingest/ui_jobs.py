@@ -12,6 +12,8 @@ from faultbook.ingest.database import UiDatabase
 from faultbook.ingest.errors import ImportConflict
 from faultbook.ingest.jsonl import ADAPTER
 from faultbook.ingest.jsonl.diagnostics import IdentityKeys, MappingIssue
+from faultbook.ingest.jsonl.duplicates import RowSummary
+from faultbook.ingest.jsonl.mapping import load_mapping
 from faultbook.ingest.records import Batch, Split
 from faultbook.ingest.summary import Summary
 from faultbook.ingest.ui_mappings import (
@@ -50,6 +52,7 @@ class Receipt:
     saved_mapping: SavedMapping | None = None
     mapping_reuse_unavailable: MappingReuseReason | None = None
     issues: tuple[MappingIssue, ...] = ()
+    row_summary: RowSummary | None = None
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,7 @@ class _IssueReport:
     digest: str
     issues: tuple[MappingIssue, ...]
     identities: tuple[IdentityKeys, ...] | None = None
+    row_summary: RowSummary | None = None
 
 
 _ISSUE_REPORT = TypeAdapter(_IssueReport | list[MappingIssue])
@@ -145,6 +149,23 @@ class ImportLedger:
         with self._database.read_connection() as db:
             return ui_mappings.lookup(db, batch, path, previous)
 
+    def check_rows(
+        self, batch: Batch, path: Path, check: MappingCheck | None
+    ) -> MappingCheck | None:
+        if check is None or batch.split != "development":
+            return None
+        with self._database.read_connection() as db:
+            state = ui_reservations.reservation_state(db)
+            if check.reservation_state == state:
+                return check
+            if not ui_reservations.file_allowed(db, batch.file_fingerprint):
+                return None
+            if not ui_reservations.mapping_allowed(
+                db, path, batch.source, load_mapping(batch.mapping)
+            ):
+                return None
+            return replace(check, reservation_state=state)
+
     def source_revision(self, source: str) -> str | None:
         with self._database.read_connection() as db:
             return ui_mappings.revision(db, source)
@@ -215,7 +236,17 @@ class ImportLedger:
             ):
                 ui_mappings.save(db, batch, replay=summary.replay)
             complete = replace(receipt, status="complete", summary=summary)
-            self._update(db, complete, "committing")
+            report = None
+            if complete.row_summary is not None:
+                if summary.restricted or not ui_reservations.file_allowed(
+                    db, batch.file_fingerprint
+                ):
+                    complete = replace(complete, row_summary=None)
+                else:
+                    report = _IssueReport(
+                        batch.file_fingerprint or "", (), (), complete.row_summary
+                    )
+            self._update(db, complete, "committing", report=report)
         return complete
 
     def _active(self, db: sqlite3.Connection) -> bool:
@@ -289,6 +320,7 @@ def _receipt(db: sqlite3.Connection, key: str) -> Receipt | None:
         return None
     status, split, format, rows, errors, summary, reason, encoded = row
     issues: tuple[MappingIssue, ...] = ()
+    row_summary: RowSummary | None = None
     details = _ISSUE_REPORT.validate_json(encoded)
     # Older receipts lack row fingerprints and cannot establish eligibility.
     if (
@@ -297,6 +329,8 @@ def _receipt(db: sqlite3.Connection, key: str) -> Receipt | None:
         and _can_show_issues(db, details)
     ):
         issues = details.issues
+        if status == "complete" and format == "jsonl":
+            row_summary = details.row_summary
     return Receipt(
         key,
         status,
@@ -307,6 +341,7 @@ def _receipt(db: sqlite3.Connection, key: str) -> Receipt | None:
         Summary(**json.loads(summary)) if summary is not None else None,
         mapping_reuse_unavailable=reason,
         issues=issues,
+        row_summary=row_summary,
     )
 
 
@@ -322,5 +357,5 @@ def _encode(
         if receipt.summary is not None
         else None,
         receipt.mapping_reuse_unavailable,
-        json.dumps(asdict(report)) if receipt.issues and report else "[]",
+        json.dumps(asdict(report)) if report and (receipt.issues or receipt.row_summary) else "[]",
     )

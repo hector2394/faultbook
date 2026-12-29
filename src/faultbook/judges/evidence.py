@@ -14,6 +14,7 @@ from faultbook.ingest.detail_budget import DetailUnavailable
 from faultbook.ingest.jsonl.mapping import ADAPTER, load_mapping
 from faultbook.ingest.jsonl.pointers import Problem
 from faultbook.ingest.messages import tool_reply
+from faultbook.ingest.otlp.attempts import outcome, retry_summary
 from faultbook.ingest.otlp.genai import (
     TRANSFER,
     agent_quotes,
@@ -22,16 +23,18 @@ from faultbook.ingest.otlp.genai import (
     reply_text,
     requested_calls,
 )
-from faultbook.ingest.otlp.summary import SpanEvidence, recorded_tools
+from faultbook.ingest.otlp.summary import SpanEvidence, covers_tool_calls, recorded_tools
 from faultbook.ingest.otlp.values import ARGUMENTS, INPUT, RESULT, Fields
 from faultbook.ingest.project import Item, read_development_item
 from faultbook.ingest.records import Json
 from faultbook.judges.checks import (
     Evidence,
+    Measurements,
     Payload,
     Reply,
     Result,
     Snapshot,
+    ToolErrorRange,
     ToolResult,
 )
 from faultbook.judges.ending import explain_doubt
@@ -236,34 +239,42 @@ def prepare(db: sqlite3.Connection, trace: Trace, snapshot: Snapshot) -> Payload
     evidence = _read_evidence(db, trace)
     if evidence is None:
         return _TOO_LARGE
-    item, spans = evidence
+    item, spans, unlinked = evidence
     policy.expose(db, item.group_id, item.id, item.revision, context_incomplete=True)
-    return build_payload(db, item, spans, snapshot)
+    return build_payload(db, item, spans, snapshot, unlinked=unlinked)
 
 
 def read_payload(db: sqlite3.Connection, trace: Trace, snapshot: Snapshot) -> Payload | Result:
     evidence = _read_evidence(db, trace)
-    return build_payload(db, *evidence, snapshot) if evidence else _TOO_LARGE
+    if evidence is None:
+        return _TOO_LARGE
+    item, spans, unlinked = evidence
+    return build_payload(db, item, spans, snapshot, unlinked=unlinked)
 
 
 def _read_evidence(
     db: sqlite3.Connection, trace: Trace
-) -> tuple[Item, list[tuple[SpanEvidence, Fields]]] | None:
+) -> tuple[Item, list[tuple[SpanEvidence, Fields]], bool] | None:
     try:
         item = read_development_item(db, trace.item, bounded=True)
     except DetailUnavailable:
         return None
     if not item or item.retired:
         raise ReviewError("Trace unavailable.")
-    _, spans, conflict = resolved_trace(item)
+    summary, spans, conflict = resolved_trace(item)
     if item.ambiguous or item.conflicting or conflict is not False:
         raise ReviewError("Resolve evidence and input conflicts before judging.")
-    return item, spans
+    return item, spans, bool(summary and summary.unlinked_logs)
 
 
-def _tool_results(spans: list[SpanEvidence], placeholders: bool) -> list[ToolResult] | None:
-    tools = recorded_tools(spans, ordered=False, placeholders=placeholders)
-    if tools is None:
+def _tool_results(
+    spans: list[SpanEvidence], snapshot: Snapshot, unlinked: bool
+) -> list[ToolResult] | None:
+    tools = recorded_tools(spans, ordered=False, placeholders=snapshot.check_version > 2)
+    if tools is None or (
+        isinstance(snapshot.settings.rule, Measurements)
+        and (unlinked or not covers_tool_calls(spans, tools))
+    ):
         return None
     return [
         ToolResult(
@@ -280,11 +291,34 @@ def _has_outcome(item: Item) -> bool:
     return any(fact.field == ("outcome",) for fact in item.facts)
 
 
+def _tool_payload(
+    steps: list[SpanEvidence], snapshot: Snapshot, unlinked: bool
+) -> Payload | Result:
+    tools = [span for span in steps if span.operation == "tool"]
+    unknown = [tool for tool in tools if outcome(tool) == "unknown"]
+    exact_only = snapshot.check_version < 4
+    if not tools or (exact_only and unknown) or any("truncated" in t.tool_flags for t in unknown):
+        return Result(status="Missing evidence", reason="Complete tool spans required.")
+    errors = sum("failed" in tool.tool_flags for tool in tools)
+    evidence: Evidence = {"tool_errors": errors}
+    rule = snapshot.settings.rule
+    if exact_only:
+        return Payload(rule=rule, evidence=evidence)
+    complete = not unlinked and covers_tool_calls(steps, tools)
+    if unknown or not complete:
+        evidence["tool_errors"] = ToolErrorRange(
+            minimum=errors, maximum=errors + len(unknown) if complete else None
+        )
+    return Payload(rule=rule, evidence=evidence, retry=retry_summary(steps))
+
+
 def build_payload(
     db: sqlite3.Connection,
     item: Item,
     spans: list[tuple[SpanEvidence, Fields]],
     snapshot: Snapshot,
+    *,
+    unlinked: bool = False,
 ) -> Payload | Result:
     # Judges frozen in 1.1.0 have version 2 and must keep reading the same evidence.
     reads_adk = snapshot.check_version > 2
@@ -293,22 +327,10 @@ def build_payload(
     evidence: Evidence = {}
     for field in snapshot.settings.fields:
         if field == "tool_errors":
-            tools = [span for span in steps if span.operation == "tool"]
-            if not tools or any(
-                "failed" not in span.tool_flags
-                and span.status != "ok"
-                and (
-                    RESULT not in span.fields
-                    or "truncated" in span.tool_flags
-                    or "empty" in span.tool_flags
-                )
-                for span in tools
-            ):
-                return Result(status="Missing evidence", reason="Complete tool spans required.")
-            evidence[field] = sum("failed" in span.tool_flags for span in tools)
-        elif field == "tool_results":
+            return _tool_payload(steps, snapshot, unlinked)
+        if field == "tool_results":
             try:
-                results = _tool_results(steps, placeholders=reads_adk)
+                results = _tool_results(steps, snapshot, unlinked)
             except (ValidationError, RecursionError):
                 # A result nested too deeply must not stop the runs that follow it.
                 return _TOO_LARGE

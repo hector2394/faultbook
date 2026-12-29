@@ -8,7 +8,8 @@ from faultbook.api.models import (
     ValueKind,
     value_kind,
 )
-from faultbook.api.trace import trace_of
+from faultbook.api.review_summary import review_summary
+from faultbook.api.trace import present_trace, resolved_trace
 from faultbook.ingest.evidence import Fact
 from faultbook.ingest.project import Item, Project, read_and_expose
 from faultbook.ingest.records import Json, canonical
@@ -38,7 +39,7 @@ def read_item(project: Project, scope: str, key: str) -> DevelopmentItem | None:
         except EvidenceUnavailable:
             return None
         item = read_and_expose(db, number, bounded=True)
-    return present_item(item, key) if item is not None else None
+    return present_item(item, key, include_review=True) if item is not None else None
 
 
 def _legacy_number(scope: str, key: str) -> int | None:
@@ -56,10 +57,12 @@ def _legacy_number(scope: str, key: str) -> int | None:
     return number
 
 
-def present_item(item: Item, key: str) -> DevelopmentItem:
-    input_text, input_kind = _text(item, "input")
-    reference, reference_kind = _text(item, "reference")
-    trace, trace_conflicting = trace_of(item)
+def present_item(item: Item, key: str, *, include_review: bool = False) -> DevelopmentItem:
+    inputs = _values(item, "input")
+    outcomes = _values(item, "outcome")
+    input_text, input_kind = _text(inputs)
+    reference, reference_kind = _text(_values(item, "reference"))
+    trace, projected, trace_conflicting = resolved_trace(item)
     trace_unavailable = trace_conflicting is None
     conflicting = True if item.conflicting else trace_conflicting
     return DevelopmentItem(
@@ -78,14 +81,17 @@ def present_item(item: Item, key: str) -> DevelopmentItem:
         reference=reference,
         reference_kind=reference_kind,
         evidence=_ordered_evidence(item),
-        outcome=_outcome(item),
+        outcome=_outcome(outcomes),
+        review=review_summary(item, inputs, outcomes, [s for s, _ in projected], conflicting)
+        if include_review
+        else None,
         conflicting=conflicting,
         unresolved=item.provisional
         or item.ambiguous
         or conflicting is True
         or item.retired
         or trace_unavailable,
-        trace=trace,
+        trace=present_trace(item, trace, projected),
         trace_unavailable=trace_unavailable,
     )
 
@@ -127,15 +133,13 @@ def _render(value: Json) -> str:
     )
 
 
-def _text(item: Item, name: str) -> tuple[str | None, ValueKind | None]:
-    values = _values(item, name)
+def _text(values: list[Json]) -> tuple[str | None, ValueKind | None]:
     if len(values) != 1:
         return None, None
     return _render(values[0]), value_kind(values[0])
 
 
-def _outcome(item: Item) -> Outcome:
-    values = _values(item, "outcome")
+def _outcome(values: list[Json]) -> Outcome:
     if len(values) == 1 and isinstance(payload := values[0], dict):
         state = payload["state"]
         if state in ("response", "error", "missing"):

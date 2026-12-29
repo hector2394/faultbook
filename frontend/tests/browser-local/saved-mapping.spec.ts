@@ -300,3 +300,83 @@ test('withdraws an open saved mapping after a reservation in a second tab', asyn
     await pending.context.close()
   }
 })
+
+test('a repeated execution is visible before confirmation and on the receipt', async ({
+  browser,
+  recovery,
+}) => {
+  const requests: string[] = []
+  const { page, context } = await openImport(browser, recovery.origin, recovery.access(), requests)
+  try {
+    const rows = Array.from({ length: 20 }, (_, i) => jsonl(String(i + 1)))
+    rows[6] = rows[11]!
+    await stage(page, source, Buffer.concat(rows))
+    await validateManually(page)
+    const warning = page.getByText('Line 12 repeats line 7.')
+    await expect(warning).toBeVisible()
+    await expect(page.getByText(/19 unique executions/)).toBeVisible()
+    await expect(page.getByText('1 duplicate row.')).toBeVisible()
+    await expect(page.getByText(/Check the original file/)).toBeVisible()
+    await save(page)
+    await expect(warning).toBeVisible()
+    await expect(page.getByText(/20 rows, 19 unique executions/)).toBeVisible()
+    await expect(page.getByText(privateValue, { exact: false })).toHaveCount(0)
+    expect(requests).toEqual([])
+  } finally {
+    await context.close()
+  }
+})
+
+test('an unverified import hides duplicate lines until a fresh receipt arrives', async ({
+  browser,
+  recovery,
+}) => {
+  const requests: string[] = []
+  const { page, context } = await openImport(browser, recovery.origin, recovery.access(), requests)
+  try {
+    await stage(page, source, Buffer.concat([jsonl('same'), jsonl('same')]))
+    await validateManually(page)
+    const warning = page.getByText('Line 2 repeats line 1.')
+    const status = page.getByRole('button', { name: 'Check import status' })
+    const confirm = page.getByRole('button', { name: 'Confirm import' })
+    await expect(warning).toBeVisible()
+
+    let loseStatus = false
+    await page.route(/\/api\/imports\/[^/]+$/, (route) => {
+      if (route.request().method() === 'DELETE') return route.abort()
+      if (!loseStatus) return route.fallback()
+      loseStatus = false
+      return route.abort()
+    })
+    await page.getByRole('button', { name: 'Cancel import' }).click()
+    await expect(status).toBeEnabled()
+    await expect.soft(warning).toHaveCount(0, { timeout: 1000 })
+    await status.click()
+    await expect(warning).toBeVisible()
+
+    await page.route(
+      '**/api/imports/*/confirm',
+      (route) => {
+        loseStatus = true
+        return route.abort()
+      },
+      { times: 1 },
+    )
+    await confirm.click()
+    await expect(status).toBeEnabled()
+    await expect.soft(warning).toHaveCount(0, { timeout: 1000 })
+    await status.click()
+    await expect(warning).toBeVisible()
+
+    await page.route('**/api/imports/*/confirm', (route) =>
+      route.fulfill({ status: 409, json: { detail: 'saved_mapping_stale' } }),
+    )
+    await confirm.click()
+    await expect(page.getByText(/source mapping changed/i)).toBeVisible()
+    await expect(warning).toHaveCount(0)
+    await expect(page.getByText(/unique execution/)).toHaveCount(0)
+    expect(requests).toEqual([])
+  } finally {
+    await context.close()
+  }
+})

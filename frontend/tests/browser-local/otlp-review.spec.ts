@@ -133,6 +133,10 @@ test('uses the saved OTLP choice in the current trace without changing either ar
     await expect(observed).toContainText(answer)
     await expect(observed).not.toContainText(excluded)
   }
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  const answer = page.getByRole('region', { name: 'Actual response' })
+  await expect(answer).toContainText(chosenAnswer)
+  await expect(answer).not.toContainText(otherAnswer)
 })
 
 test('lets keyboard users scroll a short value with many lines', async ({ workspace: { page } }) => {

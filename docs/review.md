@@ -6,6 +6,10 @@ Label development runs by hand, group the failure notes into failure modes, then
 
 Open **Review** in the local workspace. The queue shuffles new inputs and keeps executions from the same input together within each addition. Test and audit items stay out of all three passes.
 
+Read **Question** and **Final answer** before opening the tool calls. For JSONL, these come from the input and actual response you mapped. For OTLP, Review shows the user's question and the last model call's reply when the calls form one conversation and the reply is complete text. If the run ends with a tool request, Review marks the answer as missing. A notice marks shortened text. Inspect the trace if the evidence is ambiguous or incomplete. Reference answers stay out of the queue.
+
+After a failed tool call, look below the answer for a [matching retry](judges.md#recorded-tool-errors). A later success with different arguments may still have helped. Check the answer against the returned evidence before you label it.
+
 On a narrow screen, use **Jump to decision** and **Back to evidence** to move between the two panels. Expand a call to read a shortened name in full. Press E to expand or collapse the whole trace. Tab to a scrollable value and press Up, Down, Page Up or Page Down to read it. Left and Right change runs.
 
 1. In **Outcome**, choose Pass (P), Fail (F) or Defer (D). A failure needs a note about the first problem. Link a tool call when relevant. Use J and K to navigate and U to undo the last active label.

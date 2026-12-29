@@ -107,8 +107,21 @@ class TelemetryFiles:
 
 class _PrivateSpanProcessor(BatchSpanProcessor):
     def on_end(self, span: ReadableSpan) -> None:
+        attributes = span.attributes or {}
+        exception = any(event.name == "exception" for event in span.events)
+        code = span.status.status_code
+        # The example tools return a result on success. ADK marks their errors explicitly.
+        if (
+            span.resource.attributes.get("case_study.input_origin") == "synthetic"
+            and attributes.get("gen_ai.operation.name") == "execute_tool"
+            and attributes.get("gen_ai.tool.call.result")
+            and not attributes.get("error.type")
+            and not exception
+            and code == trace.StatusCode.UNSET
+        ):
+            code = trace.StatusCode.OK
         # ADK can attach exception messages and stack traces before the runner catches them.
-        if span.status.description or any(event.name == "exception" for event in span.events):
+        if code != span.status.status_code or span.status.description or exception:
             span = ReadableSpan(
                 name=span.name,
                 context=span.get_span_context(),
@@ -118,7 +131,7 @@ class _PrivateSpanProcessor(BatchSpanProcessor):
                 events=[event for event in span.events if event.name != "exception"],
                 links=span.links,
                 kind=span.kind,
-                status=trace.Status(span.status.status_code),
+                status=trace.Status(code),
                 start_time=span.start_time,
                 end_time=span.end_time,
                 instrumentation_scope=span.instrumentation_scope,

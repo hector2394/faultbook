@@ -113,6 +113,7 @@ export function describeRule(rule: Types['Settings']['rule']) {
   if (rule.check === 'model')
     return rule.target ? `Judged by ${rule.target.name} · ${rule.model}` : `Judged by ${rule.model}`
   if (rule.check === 'numbers') return 'Numbers match the tool results'
+  if (rule.check === 'measurement') return 'Measurement matches the tool result'
   if (rule.check === 'reply') return 'Run ends with a reply'
   return `At most ${rule.allowed} tool errors`
 }

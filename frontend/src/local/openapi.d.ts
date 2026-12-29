@@ -942,6 +942,7 @@ export interface components {
             /** Reference */
             reference: string | null;
             reference_kind: components["schemas"]["ValueKind"] | null;
+            review?: components["schemas"]["ReviewSummary"] | null;
             /** Source */
             source: string;
             trace: components["schemas"]["TraceEvidence"] | null;
@@ -971,8 +972,15 @@ export interface components {
              */
             shortened: boolean;
         };
+        /** DuplicateRow */
+        DuplicateRow: {
+            /** First Line */
+            first_line: number;
+            /** Repeated Line */
+            repeated_line: number;
+        };
         Evidence: {
-            [key: string]: string | number | components["schemas"]["ToolResult"][];
+            [key: string]: string | number | components["schemas"]["ToolErrorRange"] | components["schemas"]["ToolResult"][];
         };
         /** EvidenceChoice */
         EvidenceChoice: {
@@ -1507,6 +1515,14 @@ export interface components {
             id: string;
             other: components["schemas"]["ReviewRun"];
         };
+        /** Measurements */
+        Measurements: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            check: "measurement";
+        };
         /** Mode */
         Mode: {
             /** Definition */
@@ -1660,8 +1676,10 @@ export interface components {
         /** Payload */
         Payload: {
             evidence: components["schemas"]["Evidence"];
+            /** Retry */
+            retry?: string | null;
             /** Rule */
-            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["Numbers"] | components["schemas"]["Reply"] | components["schemas"]["AskModel"];
+            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["Numbers"] | components["schemas"]["Measurements"] | components["schemas"]["Reply"] | components["schemas"]["AskModel"];
         };
         /** Pick */
         Pick: {
@@ -1821,6 +1839,7 @@ export interface components {
              */
             issues: components["schemas"]["MappingIssue"][];
             mapping_reuse_unavailable?: components["schemas"]["MappingReuseReason"] | null;
+            row_summary?: components["schemas"]["RowSummary"] | null;
             /**
              * Rows
              * @default 0
@@ -2015,6 +2034,7 @@ export interface components {
             step_id?: string | null;
             value: components["schemas"]["EvidenceValue"] | null;
         };
+        ReviewField: components["schemas"]["EvidenceValue"] | ("missing" | "ambiguous" | "conflicting" | "unavailable" | "error");
         /** ReviewItem */
         ReviewItem: {
             /** Id */
@@ -2050,6 +2070,13 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** ReviewSummary */
+        ReviewSummary: {
+            answer: components["schemas"]["ReviewField"];
+            question: components["schemas"]["ReviewField"];
+            /** Retry */
+            retry: string | null;
+        };
         /** RevisePair */
         RevisePair: {
             /**
@@ -2067,6 +2094,17 @@ export interface components {
         };
         /** @enum {string} */
         Role: "development" | "test";
+        /** RowSummary */
+        RowSummary: {
+            /** Anonymous Rows */
+            anonymous_rows: number;
+            /** Duplicate Rows */
+            duplicate_rows: number;
+            /** Examples */
+            examples: components["schemas"]["DuplicateRow"][];
+            /** Executions */
+            executions: number;
+        };
         /** Rubric */
         Rubric: {
             /** Definition */
@@ -2206,7 +2244,7 @@ export interface components {
             /** Instructions */
             instructions: string;
             /** Rule */
-            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["Numbers"] | components["schemas"]["Reply"] | components["schemas"]["AskModel"];
+            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["Numbers"] | components["schemas"]["Measurements"] | components["schemas"]["Reply"] | components["schemas"]["AskModel"];
         };
         /** SharedReport */
         SharedReport: {
@@ -2301,6 +2339,13 @@ export interface components {
             unchanged: number;
             /** Unresolved */
             unresolved: number;
+        };
+        /** ToolErrorRange */
+        ToolErrorRange: {
+            /** Maximum */
+            maximum: number | null;
+            /** Minimum */
+            minimum: number;
         };
         /** ToolErrors */
         ToolErrors: {

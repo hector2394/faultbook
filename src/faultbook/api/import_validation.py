@@ -7,6 +7,7 @@ from faultbook.api.formats import Scan, check_saved_mapping, scan_jsonl, scan_up
 from faultbook.api.models import MapImport, Receipt, ReuseMapping, StartImport
 from faultbook.ingest.jsonl import ADAPTER
 from faultbook.ingest.jsonl.diagnostics import IdentityKeys
+from faultbook.ingest.jsonl.duplicates import RowSummary
 from faultbook.ingest.jsonl.mapping import confirm_mapping
 from faultbook.ingest.jsonl.pointers import Problem
 from faultbook.ingest.jsonl.reader import JsonlError
@@ -68,6 +69,7 @@ class Job:
     updated_at: float
     mapping_check: MappingCheck | None = None
     identities: tuple[IdentityKeys, ...] = ()
+    row_summary: RowSummary | None = None
 
     def mapped(self, request: MapImport) -> Batch:
         mapping = _confirmed_mapping(request)
@@ -96,6 +98,7 @@ class Job:
             receipt=receipt,
             mapping_check=check,
             identities=result.identities,
+            row_summary=result.row_summary,
         )
 
 
@@ -117,7 +120,20 @@ class ImportValidation:
         except (OSError, sqlite3.OperationalError):
             raise JobStateUnavailable from None
 
-    def restore_suggestion(self, job: Job, receipt: Receipt) -> Receipt:
+    def check_rows(self, job: Job) -> Job:
+        if job.receipt.status != "ready" or job.row_summary is None:
+            return job
+        try:
+            check = self._ledger.check_rows(job.batch, job.path, job.mapping_check)
+        except (OSError, sqlite3.OperationalError):
+            raise JobStateUnavailable from None
+        if check is None:
+            return replace(job, row_summary=None)
+        return replace(job, mapping_check=check)
+
+    def restore_details(self, job: Job, receipt: Receipt) -> Receipt:
+        if receipt.status == job.receipt.status == "ready":
+            return replace(receipt, row_summary=self.check_rows(job).row_summary)
         suggestion = job.receipt.saved_mapping
         if receipt.status == "needs_mapping" and suggestion is not None:
             current = self._source_mapping(job)
@@ -135,7 +151,8 @@ class ImportValidation:
         if result.format == "jsonl" and batch.mapping is None and batch.split == "development":
             saved = self._source_mapping(replace(job, batch=batch))
             if saved is not None:
-                suggestion = check_saved_mapping(job.path, result.batch, saved)
+                suggestion, rows = check_saved_mapping(job.path, result.batch, saved)
+                result = replace(result, row_summary=rows)
                 check = MappingCheck(saved.revision, reservation_state=saved.reservation_state)
                 current = self._source_mapping(replace(job, batch=batch, mapping_check=check))
                 if current is None or current.revision != saved.revision:

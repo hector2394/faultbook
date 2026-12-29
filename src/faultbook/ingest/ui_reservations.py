@@ -69,6 +69,14 @@ def issues_allowed(db: sqlite3.Connection, identities: tuple[IdentityKeys, ...])
     return not any(fingerprint([source, encoded]) in executions for source, encoded in reserved)
 
 
+def reservation_state(db: sqlite3.Connection) -> tuple[int, int]:
+    # Only new imports or stricter reservations can change the staged rows' eligibility.
+    return db.execute(
+        """SELECT coalesce((SELECT max(id) FROM batches),0),coalesce(max(id),0)
+           FROM group_events WHERE kind IN ('test','audit')"""
+    ).fetchone()
+
+
 def mapping_allowed(db: sqlite3.Connection, path: Path, source: str, mapping: FieldMapping) -> bool:
     if not _has_reservations(db):
         return True

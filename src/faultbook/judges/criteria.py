@@ -1,10 +1,9 @@
-from faultbook.judges.checks import Criteria, Settings, Snapshot
+from faultbook.judges.checks import Criteria, Settings, Snapshot, ToolErrors
 from faultbook.judges.models import SourceField
 from faultbook.review.models import Mode
 
 _VERSION = 3
-# Version 2 reads less from ADK runs, but reads the same evidence as when it was frozen.
-_SUPPORTED = (2, _VERSION)
+_TOOL_VERSION = 4
 
 
 def current_snapshot(mode: Mode, settings: Settings, sources: list[SourceField]) -> Snapshot:
@@ -19,15 +18,16 @@ def current_snapshot(mode: Mode, settings: Settings, sources: list[SourceField])
             failed=mode.failed,
         ),
         settings=settings,
-        check_version=_VERSION,
+        check_version=_TOOL_VERSION if isinstance(settings.rule, ToolErrors) else _VERSION,
         output="Pass or Fail with a short reason",
     )
 
 
 def is_current(snapshot: Snapshot, mode: Mode, sources: list[SourceField]) -> bool:
     latest = current_snapshot(mode, snapshot.settings, sources)
-    return snapshot.check_version in _SUPPORTED and latest == snapshot.model_copy(
-        update={"check_version": _VERSION}
+    # Older revisions keep the evidence rules they were frozen with.
+    return 2 <= snapshot.check_version <= latest.check_version and latest == snapshot.model_copy(
+        update={"check_version": latest.check_version}
     )
 
 

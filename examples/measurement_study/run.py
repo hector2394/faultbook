@@ -7,16 +7,24 @@ import subprocess
 from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from faultbook.ingest.otlp.genai import message_text, reply_text
 from faultbook.ingest.otlp.values import INPUT, OUTPUT, RESULT
 from faultbook.ingest.project import Project
+from faultbook.judges.blind.predictions import build_test_payload
+from faultbook.judges.checks import Settings
+from faultbook.judges.criteria import current_snapshot
+from faultbook.judges.jobs import run_check
+from faultbook.review.session import read_modes
 from scripts.check_adk import prepare_copy
 from tests.api.test_blind_tests import PLAN, TOOLS, send, start
 from tests.api.test_ingest import ROW, client
+from tests.api.test_measurement import MEASUREMENT
 from tests.api.test_otlp import _stage
 from tests.api.test_paired_blind import freeze
 from tests.api.test_review import FIELDS, OPEN, URL, ingest
+from tests.api.test_run_checks import NUMBERS
 
 unit = dict(
     instructions="Require Mt",
@@ -87,6 +95,52 @@ def classify(e, questions, folder):
     return question, answer, result, status, error
 
 
+def published_spans(file):
+    """The published traces predate explicit success status. Keep the new export intact."""
+    for line in file.read_bytes().splitlines():
+        envelope = json.loads(line)
+        for group in envelope["resourceSpans"]:
+            for scope in group["scopeSpans"]:
+                for span in scope["spans"]:
+                    if span["name"] == "execute_tool get_country_series":
+                        assert span["status"].get("code") == 1
+                        span["status"] = {}
+                    elif span["name"] == "execute_tool run_sql":
+                        assert span["status"].get("code") == 2
+        yield json.dumps(envelope).encode() + b"\n"
+
+
+def compare_current(project, evidence):
+    with project.ui_database.read_connection() as db:
+        mode = read_modes(db)[1]
+        keys = db.execute(
+            "SELECT item FROM blind_test_items WHERE test=1 ORDER BY position"
+        ).fetchall()
+        for settings in (TOOLS, NUMBERS, MEASUREMENT):
+            check = settings["rule"]["check"]
+            snapshot = current_snapshot(mode, Settings.model_validate(settings), [])
+            counts = Counter()
+            for (key,), row in zip(keys, evidence, strict=True):
+                result = run_check(build_test_payload(db, key, snapshot))
+                kind = row["classification"]
+                if check == "tool_errors":
+                    expected = "Missing evidence" if kind == "empty" else "Pass"
+                    if row["prior_error"]:
+                        expected = "Fail"
+                        if kind == "supported":
+                            assert "A later call succeeded. Retry not confirmed." in result.reason
+                elif check == "numbers":
+                    expected = "Fail" if kind in {"empty", "wrong"} else "Pass"
+                elif kind == "empty":
+                    assert row["lookup"]["country"] not in row["question"]
+                    expected = "Missing evidence"
+                else:
+                    expected = "Pass" if kind == "supported" else "Fail"
+                assert result.status == expected, (check, kind, expected, result)
+                counts[kind, result.status] += 1
+            print(check, sorted(counts.items()))
+
+
 def run():
     if not __debug__:
         raise RuntimeError("Run without Python optimization so evidence checks are enabled.")
@@ -103,7 +157,9 @@ def run():
             ui.post(
                 URL, json=dict(kind="define", mode=0, version=0, fields=fields)
             ).raise_for_status()
-            earlier = freeze(ui, TOOLS)
+            # Freeze the original exact-count rule before comparing current checks.
+            with patch("faultbook.judges.criteria._TOOL_VERSION", 3):
+                earlier = freeze(ui, TOOLS)
             latest = freeze(ui, unit)
             folder = generate(work)
             for signal in ("spans", "logs"):
@@ -113,7 +169,8 @@ def run():
                     "/api/imports/"
                     + ui.post("/api/imports", json=spec).raise_for_status().json()["id"]
                 )
-                assert _stage(ui, route, file.read_bytes(), filename=file.name)["status"] == "ready"
+                data = b"".join(published_spans(file)) if signal == "spans" else file.read_bytes()
+                assert _stage(ui, route, data, filename=file.name)["status"] == "ready"
                 ui.post(route + "/confirm").raise_for_status()
             state = send(ui, kind="list")
             print("available", state["locked"]["available"])
@@ -193,6 +250,7 @@ def run():
                 print(field, "common cases", len(shared), "misses", misses, "false alarms", alarms)
             expected = json.loads(Path(__file__).with_name("evidence.json").read_text())
             assert sorted(evidence, key=lambda x: x["question"]) == expected
+            compare_current(project, evidence)
             print("All 24 traces match the published evidence.")
 
 

@@ -117,6 +117,7 @@ def test_results_stay_hidden_until_the_last_label_then_only_totals_appear(tmp_pa
             opened = send(ui, kind="open", test=1, position=position)
             shown = json.dumps(opened)
             assert opened["tests"][0]["report"] is None and "Hidden reference" not in shown
+            assert opened["input"]["evidence"].get("review") is None
             assert "Required text" not in shown
             assert '"Pass"' not in shown and '"Fail"' not in shown
             assert ui.get("/api/items/" + opened["input"]["evidence"]["id"]).status_code == 404

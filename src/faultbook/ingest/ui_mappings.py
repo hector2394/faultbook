@@ -13,7 +13,7 @@ from faultbook.ingest.jsonl import ADAPTER
 from faultbook.ingest.jsonl.mapping import FieldMapping, load_mapping
 from faultbook.ingest.jsonl.pointers import is_within
 from faultbook.ingest.records import Batch, Json, canonical
-from faultbook.ingest.ui_reservations import file_allowed, mapping_allowed
+from faultbook.ingest.ui_reservations import file_allowed, mapping_allowed, reservation_state
 
 type MappingReuseReason = Literal[
     "mapping_too_large", "template_shape_incomplete", "mapping_not_displayable"
@@ -88,11 +88,7 @@ def lookup(
         return None
     if Batch(source, ADAPTER, mapping.to_dict()).mapping_fingerprint != stored:
         return None
-    # Only new imports or stricter reservations can change the staged rows' eligibility.
-    state = db.execute(
-        """SELECT coalesce((SELECT max(id) FROM batches),0),coalesce(max(id),0)
-           FROM group_events WHERE kind IN ('test','audit')"""
-    ).fetchone()
+    state = reservation_state(db)
     checked = previous and previous.revision == revision and previous.reservation_state == state
     if not checked and not mapping_allowed(db, path, source, mapping):
         return None
