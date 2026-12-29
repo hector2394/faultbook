@@ -381,6 +381,7 @@ test('filtering notes keeps the selection and groups only the visible notes', as
   await search.fill('units')
   const [record] = await exportedNotes(page, 1)
   expect(record.selection).toBe('hand-picked')
+  expect(record.trace).not.toHaveProperty('review')
   expect(record.history).toMatchObject([
     { note: expect.stringMatching(/^Missing units/), execution: record.trace.id },
   ])

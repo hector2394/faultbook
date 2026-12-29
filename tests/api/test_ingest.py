@@ -106,6 +106,13 @@ def test_confirm_import_reloads_without_changing_producer_id(tmp_path: Path) -> 
             "kind": "string",
         }
         assert details["Question"]["reference"] == "Reference"
+        shown = details["Question"]["review"]
+        assert shown["question"]["text"] == "Question"
+        assert shown["answer"]["text"] == "Answer"
+        assert "Reference" not in json.dumps(shown)
+        assert details["Failure"]["review"]["answer"] == "error"
+        assert details["Missing"]["review"]["answer"] == "missing"
+        assert details["Explicit null"]["review"]["answer"]["kind"] == "null"
         assert details["Failure"]["outcome"] == {
             "state": "error",
             "text": "Provider error",
@@ -118,6 +125,28 @@ def test_confirm_import_reloads_without_changing_producer_id(tmp_path: Path) -> 
             "text": "null",
             "kind": "null",
         }
+
+
+def test_review_does_not_guess_at_keys_in_mapped_containers(tmp_path: Path) -> None:
+    row = {
+        "input": {"role": "user", "content": "Question", "label": "Hidden grade"},
+        "result": {"role": "assistant", "content": "Answer", "judge": "Hidden verdict"},
+        "reference": "Hidden reference",
+        "run": 1,
+    }
+    other = {**row, "run": 2, "result": {"reference": "Hidden answer"}}
+    with client(Project("trial", home=tmp_path)) as ui:
+        spec = {"source": "synthetic", "template": row, "mapping": MAPPING}
+        route = "/api/imports/" + ui.post("/api/imports", json=spec).raise_for_status().json()["id"]
+        assert put(ui, route, row, other).json()["status"] == "ready"
+        ui.post(route + "/confirm").raise_for_status()
+        entries = ui.get("/api/items").json()["items"]
+        details = [ui.get("/api/items/" + entry["id"]).json() for entry in entries]
+        reviews = {item["execution_id"]: item["review"] for item in details}
+        assert reviews["1"]["question"]["text"] == "Question"
+        assert reviews["1"]["answer"]["text"] == "Answer"
+        assert reviews["2"]["answer"] == "unavailable"
+        assert "Hidden" not in json.dumps(reviews)
 
 
 def test_final_row_failure_and_cancel_leave_no_import(tmp_path: Path) -> None:

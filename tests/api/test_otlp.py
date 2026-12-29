@@ -242,6 +242,8 @@ def test_unlisted_conflict_remains_authoritative_without_revealing_data(
         response = ui.get(f"/api/items/{entry['id']}")
         detail = response.json()
         assert detail["conflicting"] is True and detail["unresolved"] is True
+        assert detail["review"]["answer"] == "conflicting"
+        assert detail["review"]["retry"] is None
         assert detail["trace"]["truncated"] is True
         assert key not in response.text and "Synthetic second value" not in response.text
 
@@ -366,6 +368,7 @@ def test_uncomputable_trace_is_unavailable_not_clean(
         detail = ui.get(f"/api/items/{entry['id']}").json()
         assert detail["trace"] is None
         assert detail["trace_unavailable"] is True
+        assert detail["review"]["answer"] == "unavailable"
         assert detail["unresolved"] is True
         assert detail["conflicting"] is None
         (item,) = ui.post(URL, json=OPEN).json()["items"]
@@ -761,3 +764,47 @@ def test_a_side_call_is_never_taken_for_the_question(tmp_path: Path) -> None:
     title = _chat(2, [_TITLE], {"role": "assistant", "content": "Delta and Echo"})
     calls = [_chat(1, earlier, _ANSWER), title]
     assert _judged_text(tmp_path, "input", calls) is None
+
+
+@mark.parametrize(
+    ("calls", "state"),
+    [
+        ([_FIRST], "missing"),
+        ([_chat(1, [_ASK], _ANSWER, failed=True)], "error"),
+        ([_chat(1, [_ASK], _ANSWER, stop="length")], "unavailable"),
+        ([_chat(1, [_ASK], _ANSWER, _ANSWER)], "ambiguous"),
+        ([_chat(1, [_ASK], _READING)], "unavailable"),
+        ([_FIRST, _LAST, _chat(3, [_ASK], _ANSWER)], "ambiguous"),
+    ],
+)
+def test_review_does_not_promote_uncertain_replies(
+    tmp_path: Path, calls: list[dict[str, Json]], state: str
+) -> None:
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, calls)
+        (entry,) = ui.get("/api/items").json()["items"]
+        review = ui.get(f"/api/items/{entry['id']}").json()["review"]
+        assert review["answer"] == state
+        assert "42 MWh" not in json.dumps(review)
+
+
+def test_review_extracts_user_text_and_marks_long_replies_without_changing_the_span(
+    tmp_path: Path,
+) -> None:
+    question: list[Json] = [{"role": "system", "content": "Private instructions"}, _ASK]
+    answer = "Reading " * 1200 + "end of reply"
+    parts: list[Json] = [
+        {"type": "reasoning", "content": "Private reasoning"},
+        {"type": "text", "content": answer},
+    ]
+    with client(Project("trial", home=tmp_path)) as ui:
+        _import_spans(ui, [_chat(1, question, {"role": "assistant", "parts": parts})])
+        (entry,) = ui.get("/api/items").json()["items"]
+        detail = ui.get(f"/api/items/{entry['id']}").json()
+        review = detail["review"]
+        assert review["question"]["text"] == "Read the Delta meter."
+        assert review["answer"]["truncated"]
+        assert review["answer"]["text"].startswith("Reading ")
+        assert "Private" not in json.dumps(review)
+        assert "end of reply" not in json.dumps(review)
+        assert "end of reply" in detail["trace"]["spans"][0]["fields"][_OUTPUT]

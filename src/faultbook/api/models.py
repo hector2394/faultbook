@@ -185,8 +185,20 @@ class EvidenceFact(BaseModel):
     value: EvidenceValue
 
 
+type ReviewField = (
+    EvidenceValue | Literal["missing", "ambiguous", "conflicting", "unavailable", "error"]
+)
+
+
+class ReviewSummary(BaseModel):
+    question: ReviewField
+    answer: ReviewField
+    retry: str | None
+
+
 class DevelopmentItem(ItemKey):
     evidence: list[EvidenceFact] = Field(default_factory=list[EvidenceFact])
+    review: ReviewSummary | None = None
     source: str
     execution_id: str | None
     execution_id_kind: Literal["integer", "string"] | None

@@ -7,6 +7,7 @@ import { EvidenceHistoryPanel } from './evidence/EvidenceHistory'
 import { ReadError } from './ReadError'
 import { useLocalRead } from './useLocalRead'
 import { TraceEvidence } from './TraceEvidence'
+import { ReviewOutcome } from './ReviewOutcome'
 import { RunHelp } from './RunHelp'
 
 export function DemoItems({ api, project }: { api: ItemReadApi; project: string }) {
@@ -108,38 +109,44 @@ export const ExecutionDetail = memo(function ExecutionDetail({
       {item.unresolved && (
         <p className="text-warning">Some execution evidence still needs review.</p>
       )}
-      <EvidenceSection
-        label="Input"
-        text={item.input}
-        kind={item.input_kind}
-        unavailable="No input available"
-      />
-      {hasTrace && outcome.state === 'unresolved' ? (
-        !item.trace_unavailable && (
-          <p className="text-secondary">No separate final answer is available in this view.</p>
-        )
-      ) : outcome.state === 'error' ? (
-        <EvidenceSection
-          label="Execution error"
-          text={outcome.text ?? null}
-          kind={outcome.kind ?? null}
-          unavailable={missingOutcome.error}
-        />
+      {inQueue && !blind ? (
+        <ReviewOutcome item={item} />
       ) : (
-        <EvidenceSection
-          label="Actual response"
-          text={outcome.text ?? null}
-          kind={outcome.kind ?? null}
-          unavailable={missingOutcome[outcome.state]}
-        />
-      )}
-      {!blind && (!hasTrace || item.reference_kind !== null) && (
-        <EvidenceSection
-          label="Reference"
-          text={item.reference}
-          kind={item.reference_kind}
-          unavailable="No reference recorded"
-        />
+        <>
+          <EvidenceSection
+            label="Input"
+            text={item.input}
+            kind={item.input_kind}
+            unavailable="No input available"
+          />
+          {hasTrace && outcome.state === 'unresolved' ? (
+            !item.trace_unavailable && (
+              <p className="text-secondary">No separate final answer is available in this view.</p>
+            )
+          ) : outcome.state === 'error' ? (
+            <EvidenceSection
+              label="Execution error"
+              text={outcome.text ?? null}
+              kind={outcome.kind ?? null}
+              unavailable={missingOutcome.error}
+            />
+          ) : (
+            <EvidenceSection
+              label="Actual response"
+              text={outcome.text ?? null}
+              kind={outcome.kind ?? null}
+              unavailable={missingOutcome[outcome.state]}
+            />
+          )}
+          {!blind && (!hasTrace || item.reference_kind !== null) && (
+            <EvidenceSection
+              label="Reference"
+              text={item.reference}
+              kind={item.reference_kind}
+              unavailable="No reference recorded"
+            />
+          )}
+        </>
       )}
       {!!item.evidence?.length && (
         <section aria-label="Ordered evidence" className="space-y-3 rounded-lg border bg-panel p-4">

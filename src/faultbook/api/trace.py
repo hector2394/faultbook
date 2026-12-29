@@ -114,8 +114,14 @@ def resolved_trace(
 
 def trace_of(item: Item) -> tuple[TraceEvidence | None, bool | None]:
     trace, projected, conflicting = resolved_trace(item)
+    return present_trace(item, trace, projected), conflicting
+
+
+def present_trace(
+    item: Item, trace: TraceSummary | None, projected: list[tuple[SpanEvidence, Fields]]
+) -> TraceEvidence | None:
     if trace is None:
-        return None, conflicting
+        return None
     incomplete = (
         any(withheld_step_decision(fact.field) for fact, _reason in item.resolutions)
         or len(trace.spans) > _MAX_SPANS
@@ -127,7 +133,7 @@ def trace_of(item: Item) -> tuple[TraceEvidence | None, bool | None]:
     if sum(view.sizes) > _MAX_TEXT:
         view = _Projection(incomplete, longest_shown(view.sizes, _MAX_TEXT))
         evidence = _present(view, trace, projected)
-    return evidence, conflicting
+    return evidence
 
 
 def _span(view: _Projection, span: SpanEvidence, reviewed: Fields | None = None) -> TraceSpan:

@@ -61,7 +61,7 @@ export async function exportNotes(api: LocalApi, selected: number[], state: Stat
     records.push(
       JSON.stringify({
         selection: 'hand-picked',
-        trace,
+        trace: { ...trace, review: undefined },
         revision: entry.revision,
         history,
         groups,

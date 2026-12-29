@@ -942,6 +942,7 @@ export interface components {
             /** Reference */
             reference: string | null;
             reference_kind: components["schemas"]["ValueKind"] | null;
+            review?: components["schemas"]["ReviewSummary"] | null;
             /** Source */
             source: string;
             trace: components["schemas"]["TraceEvidence"] | null;
@@ -2025,6 +2026,7 @@ export interface components {
             step_id?: string | null;
             value: components["schemas"]["EvidenceValue"] | null;
         };
+        ReviewField: components["schemas"]["EvidenceValue"] | ("missing" | "ambiguous" | "conflicting" | "unavailable" | "error");
         /** ReviewItem */
         ReviewItem: {
             /** Id */
@@ -2059,6 +2061,13 @@ export interface components {
             modes: components["schemas"]["Mode"][];
             /** Version */
             version: number;
+        };
+        /** ReviewSummary */
+        ReviewSummary: {
+            answer: components["schemas"]["ReviewField"];
+            question: components["schemas"]["ReviewField"];
+            /** Retry */
+            retry: string | null;
         };
         /** RevisePair */
         RevisePair: {
