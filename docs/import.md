@@ -25,6 +25,14 @@ After a successful development import, the app can offer the same mapping for th
 
 For development files, the receipt lists up to 20 validation errors with line numbers. Reserved files show counts only. If a project holds reserved runs and faultbook cannot tell which run an invalid row belongs to, it also shows counts only.
 
+### Duplicate JSONL rows
+
+Check the execution count before you confirm. If the warning says line 12 repeats line 7, compare those lines in your original export. You can cancel and correct the file or continue. The receipt keeps the same counts and up to 20 line pairs. Faultbook hides this summary for files containing reserved runs.
+
+A duplicate repeats a whole JSON object with the same mapped execution ID in this file. Spacing and key order can differ. Different evidence for one execution stays available for review. Reruns with new IDs, IDs from different sources and OpenTelemetry spans do not trigger this warning.
+
+For example, 20 rows can describe 19 executions and one repeated record. The file alone cannot tell you which execution you expected instead. Compare it with your source. Each row without a mapped execution ID counts separately, even if the input ID matches. Faultbook cannot check those rows for duplicates.
+
 ### Reserved runs
 
 A reserved import returns counts and nothing else. A rerun of a reserved question stays reserved, even if a later file is imported as Development. If you had already opened that run, it becomes unavailable and its history records that you saw it.

@@ -1,6 +1,8 @@
 import json
 import math
+import sqlite3
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import ExitStack, closing
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from io import BufferedIOBase, RawIOBase
@@ -12,6 +14,7 @@ from ..otlp.recognition import is_otlp, probe
 from ..otlp.stream import MAX_ENVELOPE_BYTES, OtlpError, OtlpReadError, documents
 from ..records import Batch, Json, Record
 from .diagnostics import Expose, IdentityKeys, MappingIssue, Report
+from .duplicates import RowIndex
 from .mapping import ADAPTER, MAX_PREVIEW_FIELDS, FieldMapping, describe_fields, load_mapping
 from .pointers import Problem
 from .selection import build_record, mapped_additions, mapped_identity, new_fields
@@ -173,6 +176,7 @@ def _process_row(
     sample_line: int | None,
     *,
     check_reuse: bool,
+    index: RowIndex | None,
 ) -> Record | None:
     row = decode_object(raw)
     report.objects += 1
@@ -192,7 +196,12 @@ def _process_row(
             changes.sort()
             sample["changes"] = list(changes)
         report.sample = (report.rows, sample)
-    return build_record(row, mapping, report.rows) if mapping is not None else None
+    if mapping is None:
+        return None
+    record = build_record(row, mapping, report.rows)
+    if index is not None:
+        index.add(row, record)
+    return record
 
 
 def _file_lines(
@@ -239,6 +248,7 @@ def _scan(
     sample_line: int | None = None,
     preview: bool = False,
     check_reuse: bool = False,
+    index: RowIndex | None = None,
 ) -> Iterator[Record]:
     try:
         mapping = _mapping(batch, preview)
@@ -249,7 +259,12 @@ def _scan(
     for raw in _file_lines(lines, report, batch.file_fingerprint, details):
         try:
             record = _process_row(
-                raw, mapping, report, sample_line if details else None, check_reuse=check_reuse
+                raw,
+                mapping,
+                report,
+                sample_line if details else None,
+                check_reuse=check_reuse,
+                index=index,
             )
         except Problem as error:
             identity = IdentityKeys()
@@ -289,10 +304,21 @@ def upload_identities(lines: Iterable[bytes], mapping: FieldMapping) -> Iterator
         yield _row_identity(raw, mapping, line)
 
 
-def inspect_upload(lines: Iterable[bytes], batch: Batch) -> tuple[Report, tuple[MappingIssue, ...]]:
+def inspect_upload(
+    lines: Iterable[bytes], batch: Batch, *, check_reuse: bool = False
+) -> tuple[Report, tuple[MappingIssue, ...]]:
     report = Report()
-    for _ in _scan(lines, batch, report, True, preview=True):
-        pass
+    with ExitStack() as stack:
+        index = None
+        if batch.mapping is not None and batch.split == "development" and batch.file_fingerprint:
+            # SQLite spills the private digest index to a temporary file as it grows.
+            index = RowIndex(stack.enter_context(closing(sqlite3.connect(""))))
+        for _ in _scan(
+            lines, batch, report, True, preview=True, check_reuse=check_reuse, index=index
+        ):
+            pass
+        if index is not None and report.verified and not report.errors:
+            report.row_summary = index.summary()
     if not report.candidates:
         return report, ()
     mapping = _mapping(batch, preview=True)

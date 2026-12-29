@@ -15,7 +15,7 @@ It runs on your computer and needs no account. Use offline checks, run a judge o
 ![Files and results from a confirmed local command enter the private project through the importer. The browser reads evidence and saves labels there. Judges and blind tests can send approved requests to a local or remote service.](assets/architecture.svg)
 
 - **Local command** runs a program you choose on selected development inputs after you confirm in the terminal. The program can access files and paid services.
-- **Importer** reads OpenTelemetry spans and logs or ordinary JSONL. The app checks files up to 125 MiB and shows the results before you confirm. In **Items**, search by source or by the preview of an input or producer ID. Press Enter on the first match to open it. If the connection drops, **Try again** reopens the same page or evidence version.
+- **Importer** reads OpenTelemetry spans and logs or ordinary JSONL. The app checks files up to 125 MiB and flags [duplicate JSONL rows](docs/import.md#duplicate-jsonl-rows) before you confirm. In **Items**, search by source or by the preview of an input or producer ID. Press Enter on the first match to open it. If the connection drops, **Try again** reopens the same page or evidence version.
 - **Split guard** keeps test and audit runs out of view, including reruns of the same question.
 - **Local project** keeps a SQLite database and the original files in a folder only you can read.
 - **Compare** matches saved runs by input ID and shows where the recorded evidence first changed. Every input in the totals stays out of future blind tests.
@@ -33,6 +33,8 @@ While a judge runs, you can switch browser tabs. The local server keeps saving r
 You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 
 The commands below install [faultbook 1.1.0](https://github.com/hector2394/faultbook/releases/tag/v1.1.0) and download two fictional runs. You can also [run from a checkout](docs/development.md#run-the-app-from-a-checkout). Use a new project for the [boat example](docs/images.md).
+
+Use the checkout for the new Review layout, duplicate warnings and measurement check. The 1.1.0 release predates these changes. To use error ranges in an existing project, save and freeze a new tool-error revision.
 
 On Windows, keep the [workspace](docs/import.md#private-workspace) in a private folder on a local drive. Version 1.0.0 cannot open Windows projects.
 

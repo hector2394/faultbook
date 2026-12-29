@@ -6,6 +6,7 @@ from faultbook.api.models import ImportFormat
 from faultbook.ingest import records
 from faultbook.ingest.evidence import validate
 from faultbook.ingest.jsonl.diagnostics import IdentityKeys, MappingIssue
+from faultbook.ingest.jsonl.duplicates import RowSummary
 from faultbook.ingest.jsonl.reader import (
     JsonlError,
     file_reader,
@@ -34,6 +35,7 @@ class Scan:
     reuse_unavailable: MappingReuseReason | None = None
     issues: tuple[MappingIssue, ...] = ()
     identities: tuple[IdentityKeys, ...] = ()
+    row_summary: RowSummary | None = None
 
 
 def scan_upload(path: Path, batch: Batch) -> Scan:
@@ -54,21 +56,33 @@ def scan_jsonl(path: Path, batch: Batch) -> Scan:
         if batch.mapping is not None and not counts and batch.split == "development"
         else None
     )
-    return Scan(batch, "jsonl", report.rows, counts, restriction, issues, tuple(report.identities))
+    return Scan(
+        batch,
+        "jsonl",
+        report.rows,
+        counts,
+        restriction,
+        issues,
+        tuple(report.identities),
+        report.row_summary,
+    )
 
 
-def check_saved_mapping(path: Path, batch: Batch, saved: SourceMapping) -> SavedMapping:
-    report = _check_structure(path, replace(batch, mapping=saved.mapping.to_dict()))
-    new_fields = report["new_fields"]
-    assert isinstance(new_fields, int)
-    return SavedMapping(
+def check_saved_mapping(
+    path: Path, batch: Batch, saved: SourceMapping
+) -> tuple[SavedMapping, RowSummary | None]:
+    mapped = replace(batch, mapping=saved.mapping.to_dict())
+    with path.open("rb") as stream:
+        report, _ = inspect_upload(stream, mapped, check_reuse=True)
+    suggestion = SavedMapping(
         saved.revision,
         saved.version,
         saved.mapping.paths,
-        not report["errors"] and not new_fields,
-        new_fields,
+        not report.errors and not report.new_fields,
+        report.new_fields,
         saved.mapping.metadata,
     )
+    return suggestion, report.row_summary
 
 
 def _manual_restriction(path: Path, batch: Batch) -> MappingReuseReason | None:

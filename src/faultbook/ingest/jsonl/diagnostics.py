@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from ..input_protection import input_digests
 from ..records import ABSENT, Batch, Json, Location, Record, canonical, fingerprint
+from .duplicates import RowSummary
 from .pointers import Problem, ancestors
 
 type Expose = Callable[[Batch, Location], bool]
@@ -46,6 +47,7 @@ class Report:
     )
     sample: tuple[int, dict[str, Json]] | None = field(default=None, repr=False)
     verified: bool = False
+    row_summary: RowSummary | None = None
 
     @property
     def needs_identity(self) -> bool:

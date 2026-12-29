@@ -49,11 +49,17 @@ type CheckResult = {
   savedMapping: SavedMapping | null
 }
 
-export type ImportStatus = { id: string; format: 'otlp' | 'jsonl' | null; split: ImportSplit } & (
+export type ImportStatus = {
+  id: string
+  format: 'otlp' | 'jsonl' | null
+  split: ImportSplit
+  rowSummary?: Receipt['row_summary']
+} & (
   | { status: Exclude<Receipt['status'], CheckResult['status'] | 'complete'> }
   | CheckResult
   | {
       status: 'complete'
+      rows?: number
       summary: Summary
       mappingReuseUnavailable: MappingReuseUnavailable | null
     }
@@ -61,12 +67,24 @@ export type ImportStatus = { id: string; format: 'otlp' | 'jsonl' | null; split:
 
 function readReceipt(receipt: Receipt): ImportStatus {
   const { id, status, rows, errors, summary } = receipt
-  const batch = { id, format: receipt.format ?? null, split: receipt.split }
+  const batch = {
+    id,
+    format: receipt.format ?? null,
+    split: receipt.split,
+    rowSummary:
+      !isReserved(receipt.split) &&
+      !summary?.restricted &&
+      receipt.format === 'jsonl' &&
+      (status === 'ready' || status === 'complete')
+        ? receipt.row_summary
+        : null,
+  }
   if (status === 'complete') {
     if (!summary) throw new Error('Completed import has no receipt.')
     return {
       ...batch,
       status,
+      rows,
       summary,
       mappingReuseUnavailable: isReserved(batch.split)
         ? null

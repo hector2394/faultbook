@@ -86,11 +86,11 @@ export function useLocalImport(api: LocalApi, project: string) {
   }, [api, restoreId])
 
   useEffect(() => {
-    if (!job || busy || unknown) return
+    if (!job || busy || unknown || mustRestage) return
     const hasDetails =
       (job.status === 'needs_mapping' || job.status === 'rejected') &&
       (job.savedMapping || job.issues?.length)
-    if (!isInFlight(job) && !hasDetails) return
+    if (!isInFlight(job) && !hasDetails && !job.rowSummary?.examples.length) return
     let current = true
     const timer = window.setTimeout(() => {
       void api.getImport(job.id).then(
@@ -110,7 +110,7 @@ export function useLocalImport(api: LocalApi, project: string) {
       current = false
       window.clearTimeout(timer)
     }
-  }, [api, busy, job, unknown])
+  }, [api, busy, job, mustRestage, unknown])
 
   async function run(label: string, operation: (isCurrent: () => boolean) => Promise<void>) {
     const generation = draftGeneration.current
@@ -272,7 +272,7 @@ export function useLocalImport(api: LocalApi, project: string) {
   return {
     jobId,
     restored: !!restoreId && restoreId === jobId,
-    job,
+    job: job?.rowSummary && (unknown || mustRestage) ? { ...job, rowSummary: null } : job,
     error,
     busy,
     checking,

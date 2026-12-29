@@ -4,7 +4,6 @@ import {
   type ImportSplit,
   type ImportStatus,
   type MappingReuseUnavailable,
-  type Summary,
 } from './api'
 import { reservedImportNotice, reservedSamplingLabel } from './sampling'
 
@@ -14,17 +13,71 @@ const mappingReasons: Record<MappingReuseUnavailable, string> = {
   mapping_not_displayable: 'some field selections cannot be displayed safely',
 }
 
-function Receipt({
-  summary,
-  mappingReuseUnavailable,
-}: {
-  summary: Summary
-  mappingReuseUnavailable: MappingReuseUnavailable | null
-}) {
+function FileRows({ job }: { job: ImportStatus }) {
+  if (job.format !== 'jsonl' || isReserved(job.split) || !job.rowSummary) return null
+  if (job.status === 'complete' && job.summary.restricted) return null
+  const {
+    executions,
+    duplicate_rows: duplicates,
+    anonymous_rows: anonymous,
+    examples,
+  } = job.rowSummary
+  const [first, ...others] = examples
+  return (
+    <div className="space-y-1">
+      <p>
+        {job.status === 'complete' && job.rows && `${job.rows} row${job.rows === 1 ? '' : 's'}, `}
+        {executions} {anonymous ? '' : 'unique '}execution{executions === 1 ? '' : 's'} in this
+        file.
+      </p>
+      {duplicates > 0 && (
+        <div className="space-y-1 rounded-md border border-warning p-3">
+          <p>
+            <strong>
+              {duplicates} duplicate row{duplicates === 1 ? '' : 's'}.
+            </strong>{' '}
+            Identical rows with the same execution ID count once.
+          </p>
+          {first && (
+            <p>
+              Line {first.repeated_line} repeats line {first.first_line}.
+            </p>
+          )}
+          {others.length > 0 && (
+            <details>
+              <summary className="cursor-pointer text-link">
+                More duplicate lines
+                {duplicates > examples.length && ` (first ${examples.length} of ${duplicates})`}
+              </summary>
+              <ul>
+                {others.map(({ first_line, repeated_line }) => (
+                  <li key={repeated_line}>
+                    Line {repeated_line} repeats line {first_line}.
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {job.status === 'ready' && <p>Check the original file before confirming.</p>}
+        </div>
+      )}
+      {anonymous > 0 && (
+        <p className="text-secondary">
+          Faultbook counts {anonymous} row{anonymous === 1 ? '' : 's'} without a mapped execution ID
+          separately and cannot check {anonymous === 1 ? 'it' : 'them'} for duplicates.
+        </p>
+      )}
+    </div>
+  )
+}
+
+function Receipt({ job }: { job: Extract<ImportStatus, { status: 'complete' }> }) {
+  const { summary, mappingReuseUnavailable } = job
   const { replay, ...counts } = summary
   return (
     <div className="space-y-3" role="status">
       <h2>Import complete</h2>
+      <FileRows job={job} />
       {replay && <p>This file and mapping were already imported.</p>}
       {mappingReuseUnavailable && (
         <p className="text-secondary">
@@ -105,15 +158,17 @@ function ValidationErrors({
   )
 }
 
-function CheckedFile({ format, rows }: { format: ImportStatus['format']; rows: number }) {
+function CheckedFile({ job }: { job: Extract<ImportStatus, { rows: number }> }) {
+  const { format, rows } = job
   const unit = format === 'otlp' ? 'observation' : 'row'
   return (
-    <div role="status">
+    <div role="status" className="space-y-2">
       {format === 'otlp' && <p>OTLP file recognized.</p>}
       <p>
         Full file checked: {rows} {unit}
         {rows === 1 ? '' : 's'}. Nothing has been saved yet.
       </p>
+      <FileRows job={job} />
     </div>
   )
 }
@@ -145,10 +200,10 @@ export function ImportFeedback({ job, busy }: { job?: ImportStatus; busy: string
       return reserved ? (
         <ReservedReceipt count={job.summary.restricted} split={job.split} />
       ) : (
-        <Receipt summary={job.summary} mappingReuseUnavailable={job.mappingReuseUnavailable} />
+        <Receipt job={job} />
       )
     case 'ready':
-      return <CheckedFile format={job.format} rows={job.rows} />
+      return <CheckedFile job={job} />
     case 'awaiting_file':
       return <p role="status">No file was validated. Cancel this import before trying again.</p>
     case 'receiving':

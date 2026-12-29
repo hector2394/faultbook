@@ -972,6 +972,13 @@ export interface components {
              */
             shortened: boolean;
         };
+        /** DuplicateRow */
+        DuplicateRow: {
+            /** First Line */
+            first_line: number;
+            /** Repeated Line */
+            repeated_line: number;
+        };
         Evidence: {
             [key: string]: string | number | components["schemas"]["ToolErrorRange"] | components["schemas"]["ToolResult"][];
         };
@@ -1832,6 +1839,7 @@ export interface components {
              */
             issues: components["schemas"]["MappingIssue"][];
             mapping_reuse_unavailable?: components["schemas"]["MappingReuseReason"] | null;
+            row_summary?: components["schemas"]["RowSummary"] | null;
             /**
              * Rows
              * @default 0
@@ -2086,6 +2094,17 @@ export interface components {
         };
         /** @enum {string} */
         Role: "development" | "test";
+        /** RowSummary */
+        RowSummary: {
+            /** Anonymous Rows */
+            anonymous_rows: number;
+            /** Duplicate Rows */
+            duplicate_rows: number;
+            /** Examples */
+            examples: components["schemas"]["DuplicateRow"][];
+            /** Executions */
+            executions: number;
+        };
         /** Rubric */
         Rubric: {
             /** Definition */
