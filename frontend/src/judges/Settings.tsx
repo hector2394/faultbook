@@ -26,6 +26,10 @@ const fixedEvidence: {
     fields: ['input', 'answer', 'tool_results'],
     note: 'Input, actual answer and tool results. JSONL rows have no recorded tool results, so they get no verdict.',
   },
+  measurement: {
+    fields: ['input', 'answer', 'tool_results'],
+    note: 'Uses the input to find the requested tool result. Checks the answer’s exact value and unit together. Ambiguous results and JSONL rows get no verdict.',
+  },
   reply: {
     fields: ['answer'],
     note: 'Actual answer. If there is none, the trace must show that the run ended normally.',
@@ -89,7 +93,7 @@ export function Configuration({
                     ? { check: id, allowed: 0 }
                     : id === 'length'
                       ? { check: id, maximum: 280 }
-                      : id === 'numbers' || id === 'reply'
+                      : id === 'numbers' || id === 'measurement' || id === 'reply'
                         ? { check: id }
                         : initial.rule,
             })
@@ -99,6 +103,7 @@ export function Configuration({
           <option value="length">Total character limit</option>
           <option value="tool_errors">Recorded tool errors</option>
           <option value="numbers">Numbers match the tool results</option>
+          <option value="measurement">Measurement matches the tool result</option>
           <option value="reply">Run ends with a reply</option>
           <option value="model" disabled={!models.length}>
             Model judge

@@ -20,6 +20,12 @@ test('checks that read a whole run fix their evidence and give a verdict', async
   await page.getByRole('button', { name: 'Judges', exact: true }).click()
   const evidence = page.getByRole('group', { name: 'Evidence fields' })
 
+  await choose(page, 'Measurement matches the tool result')
+  await expect(evidence.getByRole('checkbox')).toHaveCount(0)
+  await expect(page.getByText('{input} {answer}')).toBeVisible()
+  await preview(page)
+  await expect(page.getByText('Complete tool results required.')).toBeVisible()
+
   await choose(page, 'Numbers match the tool results')
   await expect(evidence.getByRole('checkbox')).toHaveCount(0)
   await expect(page.getByText('{input} {answer}')).toBeVisible()

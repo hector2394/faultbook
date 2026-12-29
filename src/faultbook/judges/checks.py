@@ -4,6 +4,7 @@ from typing import Annotated, Literal, Self, cast
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from faultbook.ingest.records import Json
+from faultbook.judges.measurements import check_measurement
 from faultbook.judges.numbers import find_unmatched
 from faultbook.review.models import Text
 
@@ -48,6 +49,10 @@ class Numbers(Strict):
     check: Literal["numbers"]
 
 
+class Measurements(Strict):
+    check: Literal["measurement"]
+
+
 class Reply(Strict):
     check: Literal["reply"]
 
@@ -66,7 +71,8 @@ class AskModel(Strict):
 
 
 Rule = Annotated[
-    Contains | Length | ToolErrors | Numbers | Reply | AskModel, Field(discriminator="check")
+    Contains | Length | ToolErrors | Numbers | Measurements | Reply | AskModel,
+    Field(discriminator="check"),
 ]
 
 
@@ -83,7 +89,7 @@ class Settings(Strict):
         if isinstance(self.rule, ToolErrors):
             if fields != {"tool_errors"}:
                 raise ValueError("Select tool errors only")
-        elif isinstance(self.rule, Numbers):
+        elif isinstance(self.rule, Numbers | Measurements):
             if fields != {"input", "answer", "tool_results"}:
                 raise ValueError("Select the input, answer and tool results")
         elif isinstance(self.rule, Reply):
@@ -139,10 +145,9 @@ def render(settings: Settings, evidence: Evidence) -> str:
     )
 
 
-def _find_unmatched(evidence: Evidence) -> list[str]:
+def _successful_results(evidence: Evidence) -> list[Json]:
     tools = cast(list[ToolResult], evidence["tool_results"])
-    results = [tool.result for tool in tools if not tool.failed]
-    return find_unmatched(str(evidence["answer"]), [str(evidence["input"]), *results])
+    return [tool.result for tool in tools if not tool.failed]
 
 
 def _list_numbers(numbers: list[str]) -> str:
@@ -160,8 +165,15 @@ def evaluate(payload: Payload) -> Result:
         count = cast(int, evidence["tool_errors"])
         failed = count > rule.allowed
         reason = f"{count} recorded tool errors, {rule.allowed} allowed."
+    elif isinstance(rule, Measurements):
+        status, reason = check_measurement(
+            str(evidence["input"]), str(evidence["answer"]), _successful_results(evidence)
+        )
+        return Result(status=status, reason=reason)
     elif isinstance(rule, Numbers):
-        unmatched = _find_unmatched(evidence)
+        unmatched = find_unmatched(
+            str(evidence["answer"]), [str(evidence["input"]), *_successful_results(evidence)]
+        )
         failed = bool(unmatched)
         reason = (
             f"Not in the question or a successful tool result: {_list_numbers(unmatched)}."

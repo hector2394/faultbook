@@ -23,7 +23,19 @@ The [packaged checks](../src/faultbook/judges/checks.py) run offline. They accep
 
 ## Checks that read a whole run
 
-These two checks always use the same evidence, so there are no fields to select.
+These checks select their own evidence.
+
+### Measurement matches the tool result
+
+Choose this check for a direct lookup such as `112 Mt`. It compares the signed number and unit together. A reply of `112.0 Mt` passes against `112 Mt`. Replies of `113 Mt`, `-112 Mt`, `112 kg` and `112` fail. In a simple list such as `112 Mt and 113 Mt`, one clear mismatch fails the answer.
+
+The check reads a literal measurement or a structured `value` and `unit` from successful tool results. It also reads records in `rows` or `points` and tables with named columns. A series can supply the unit for its points. Where present, the country or entity, indicator and year must match the question. The question selects the row. Its numbers, tool arguments, row counts and failed calls cannot supply a value.
+
+Use a decimal point and commas for groups of thousands. Units are case sensitive. When the result spells out `million tonnes (Mt)`, either the name or the supplied abbreviation works. The check does no arithmetic or unit conversion. A possible rounding difference within half the last written place, a change in both unit and value, or an unclear result goes to **Missing evidence**.
+
+Keep the question to one direct lookup in plain English. Multiple years, combined totals, a partial country name or a row count that disagrees with the returned rows can prevent a verdict. The check skips numeric strings longer than 128 characters.
+
+A numeric claim after a recorded lookup with no rows fails because the lookup supplied no measurement. A missing result, a failed call with no usable alternative, conflicting readings or an answer outside the supported format gives **Missing evidence**. Ordinary JSONL has no recorded tool results. Review prose, calculations and ambiguous matches by hand.
 
 ### Numbers match the tool results
 

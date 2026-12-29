@@ -1507,6 +1507,14 @@ export interface components {
             id: string;
             other: components["schemas"]["ReviewRun"];
         };
+        /** Measurements */
+        Measurements: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            check: "measurement";
+        };
         /** Mode */
         Mode: {
             /** Definition */
@@ -1661,7 +1669,7 @@ export interface components {
         Payload: {
             evidence: components["schemas"]["Evidence"];
             /** Rule */
-            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["Numbers"] | components["schemas"]["Reply"] | components["schemas"]["AskModel"];
+            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["Numbers"] | components["schemas"]["Measurements"] | components["schemas"]["Reply"] | components["schemas"]["AskModel"];
         };
         /** Pick */
         Pick: {
@@ -2206,7 +2214,7 @@ export interface components {
             /** Instructions */
             instructions: string;
             /** Rule */
-            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["Numbers"] | components["schemas"]["Reply"] | components["schemas"]["AskModel"];
+            rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["Numbers"] | components["schemas"]["Measurements"] | components["schemas"]["Reply"] | components["schemas"]["AskModel"];
         };
         /** SharedReport */
         SharedReport: {
