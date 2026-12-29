@@ -229,6 +229,21 @@ def requested_calls(fields: Fields) -> list[ToolRequest] | None:
     return requested if requested or isinstance(messages, list) else None
 
 
+def complete_requests(fields: Fields) -> list[ToolRequest] | None:
+    """Only a finished response can establish an upper bound on the number of calls."""
+    messages = fields.get(OUTPUT)
+    if not isinstance(messages, list) or not messages:
+        return None
+    requests = requested_calls(fields)
+    for message in messages:
+        if not isinstance(message, dict) or not isinstance(message.get("tool_calls", []), list):
+            return None
+        stops = _stops(fields, message) - _FINISHED
+        if stops and (not requests or stops - {"tool_calls", *_TOOL_CALLS}):
+            return None
+    return requests
+
+
 def observed(fields: Fields, key: str) -> bool:
     if key not in fields:
         return False

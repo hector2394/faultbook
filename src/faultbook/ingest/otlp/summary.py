@@ -18,6 +18,7 @@ from faultbook.ingest.otlp.genai import (
     Operation,
     ToolRequest,
     complete_messages,
+    complete_requests,
     ends_silently,
     identity,
     observed,
@@ -65,6 +66,13 @@ def _is_placeholder(key: str | int, name: str) -> bool:
     return re.fullmatch(re.escape(name) + r"_\d+", str(key)) is not None
 
 
+def _tool_name(span: SpanEvidence) -> str | None:
+    name = span.fields.get("gen_ai.tool.name")
+    if isinstance(name, str):
+        return name
+    return span.name.removeprefix("execute_tool ") if span.name else None
+
+
 def _covers_requests(
     tools: list[SpanEvidence], requests: list[ToolRequest], placeholders: bool
 ) -> bool:
@@ -72,9 +80,7 @@ def _covers_requests(
     without_id: Counter[str] = Counter()
     for span in tools:
         key = identity(span.fields, "gen_ai.tool.call.id")
-        name = span.fields.get("gen_ai.tool.name")
-        if not isinstance(name, str):
-            name = span.name.removeprefix("execute_tool ") if span.name else None
+        name = _tool_name(span)
         if key is not None:
             if key in by_id:
                 return False
@@ -98,6 +104,54 @@ def _covers_requests(
         else:
             return False
     return by_name <= without_id + Counter(name for name in by_id.values() if name)
+
+
+def covers_tool_calls(spans: list[SpanEvidence], tools: list[SpanEvidence]) -> bool:
+    """A missing outcome leaves one unknown. A missing call leaves the upper bound open."""
+    ids = {span.span_id for span in spans}
+    requested: list[tuple[int, ToolRequest]] = []
+    for span in spans:
+        if span.parent_id and span.parent_id not in ids:
+            return False
+        if span.start_ns is not None and span.end_ns is None:
+            return False
+        if span.operation == "model":
+            calls = complete_requests(span.fields)
+            if calls is None or span.start_ns is None:
+                return False
+            requested.extend((span.start_ns, call) for call in calls)
+    if not _covers_requests(tools, [call for _, call in requested], placeholders=True):
+        return False
+
+    # Reserve ID matches. Only a span without an ID can fill in for an unmatched explicit ID.
+    explicit = {key for _, (key, _) in requested if key is not None}
+    starts: dict[str | int, int | None] = {}
+    with_id: dict[str, list[int]] = defaultdict(list)
+    without_id: dict[str, list[int]] = defaultdict(list)
+    for tool in tools:
+        key = identity(tool.fields, "gen_ai.tool.call.id")
+        if key is not None and key in explicit:
+            starts[key] = tool.start_ns
+        elif tool.start_ns is not None and (name := _tool_name(tool)):
+            available = without_id if key is None else with_id
+            available[name].append(tool.start_ns)
+    for start, (key, name) in reversed(requested):
+        if key is not None and key in starts:
+            when = starts[key]
+            if when is None or when <= start:
+                return False
+            starts[key] = None
+        elif not name:
+            return False
+        elif (
+            (key is None or _is_placeholder(key, name))
+            and with_id[name]
+            and with_id[name][-1] > start
+        ):
+            with_id[name].pop()
+        elif not without_id[name] or without_id[name].pop() <= start:
+            return False
+    return True
 
 
 def recorded_tools(

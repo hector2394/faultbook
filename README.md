@@ -8,7 +8,7 @@ It runs on your computer and needs no account. Use offline checks, run a judge o
 
 ![A failed run in Review. The second lookup returned no rows, yet the agent still answered 42 MWh.](assets/review.png)
 
-[Read the ADK case study](docs/case-study.md). A tool returned **112 Mt**, the agent answered **113 Mt**, and both checks passed. See which failures the checks caught in 24 scripted runs and reproduce the results locally.
+[Read the ADK case study](docs/case-study.md). A tool returned **112 Mt**, the agent answered **113 Mt**, and both original checks passed. See how the [measurement check](docs/judges.md#measurement-matches-the-tool-result) caught that mismatch and handled six empty lookups for a misspelled country in the same 24 scripted runs.
 
 ## Architecture
 
@@ -23,7 +23,7 @@ It runs on your computer and needs no account. Use offline checks, run a judge o
 - **[Images](docs/images.md)** lets you count objects against a prompt or compare a detector's saved boxes with your own decisions. Try the boat example to see why a skipped image stays out of the miss rate.
 - **Regression pairs** check a fix against a failure and a passing example. Every rule change needs a reason and fresh decisions. Reasons stay in the local project.
 - **Verdicts** compares [imported grades](docs/external-verdicts.md) with your completed reviews. It counts only grades for the input and outcome you reviewed, separates grader versions and rejects malformed Unicode in version names.
-- **Judges** check required text, answer length, tool errors, [numbers that match no tool result](docs/judges.md#numbers-match-the-tool-results) or [runs that end without a reply](docs/judges.md#run-ends-with-a-reply). You can also [ask a model](docs/paid-judge.md) or use your own scoring software. Approval waits for the current budget and any edits you need to save. See [what the live check covered](docs/paid-judge.md#limits). Results stay hidden until you have labeled every run of the same question.
+- **Judges** check required text, answer length, [tool errors](docs/judges.md#recorded-tool-errors), [measurements and units](docs/judges.md#measurement-matches-the-tool-result), [numbers that match no tool result](docs/judges.md#numbers-match-the-tool-results) or [runs that end without a reply](docs/judges.md#run-ends-with-a-reply). You can also [ask a model](docs/paid-judge.md) or use your own scoring software. Approval waits for the current budget and any edits you need to save. See [what the live check covered](docs/paid-judge.md#limits). Results stay hidden until you have labeled every run of the same question.
 - **Blind tests** compare a frozen judge with your labels on unseen inputs. Each saved label opens the next input. The last one opens the error report. If a confirmation goes missing, **Retry loading blind tests** checks what was saved and keeps your plan on the page if the test never started.
 
 While a judge runs, you can switch browser tabs. The local server keeps saving results. Progress refreshes when you return. If the connection drops, retrying a progress check never starts a second run.

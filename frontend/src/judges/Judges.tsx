@@ -227,6 +227,14 @@ function Editor({
               Stale revision. Check the rubric, evidence and destination, then save a new draft.
             </p>
           )}
+          {latest?.snapshot.settings.rule.check === 'tool_errors' &&
+            latest.snapshot.check_version < 4 &&
+            settings.rule.check === 'tool_errors' && (
+              <p className="text-warning">
+                This saved revision requires an exact count. Preview uses the current check. Save
+                and freeze a new revision to use error ranges.
+              </p>
+            )}
           <fieldset className="min-w-0 space-y-4" disabled={locked}>
             <Configuration
               value={settings}

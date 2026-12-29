@@ -972,7 +972,7 @@ export interface components {
             shortened: boolean;
         };
         Evidence: {
-            [key: string]: string | number | components["schemas"]["ToolResult"][];
+            [key: string]: string | number | components["schemas"]["ToolErrorRange"] | components["schemas"]["ToolResult"][];
         };
         /** EvidenceChoice */
         EvidenceChoice: {
@@ -1668,6 +1668,8 @@ export interface components {
         /** Payload */
         Payload: {
             evidence: components["schemas"]["Evidence"];
+            /** Retry */
+            retry?: string | null;
             /** Rule */
             rule: components["schemas"]["Contains"] | components["schemas"]["Length"] | components["schemas"]["ToolErrors"] | components["schemas"]["Numbers"] | components["schemas"]["Measurements"] | components["schemas"]["Reply"] | components["schemas"]["AskModel"];
         };
@@ -2309,6 +2311,13 @@ export interface components {
             unchanged: number;
             /** Unresolved */
             unresolved: number;
+        };
+        /** ToolErrorRange */
+        ToolErrorRange: {
+            /** Maximum */
+            maximum: number | null;
+            /** Minimum */
+            minimum: number;
         };
         /** ToolErrors */
         ToolErrors: {

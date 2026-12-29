@@ -20,7 +20,7 @@ const fixedEvidence: {
 } = {
   tool_errors: {
     fields: ['tool_errors'],
-    note: 'Tool error count only. A successful retry still counts the earlier error.',
+    note: 'Every failed attempt counts, even after a successful retry. Unknown outcomes only prevent a verdict if they could change it. Check the answer separately.',
   },
   numbers: {
     fields: ['input', 'answer', 'tool_results'],

@@ -146,5 +146,7 @@ def build_test_payload(db: sqlite3.Connection, key: int, snapshot: Snapshot) -> 
         return Result(status="Missing evidence", reason="Evidence exceeds the review limit.")
     if item is None:
         raise ReviewError("The reserved inputs changed.")
-    _, spans, _ = resolved_trace(item)
-    return build_payload(db, item, spans, snapshot)
+    summary, spans, _ = resolved_trace(item)
+    return build_payload(
+        db, item, spans, snapshot, unlinked=bool(summary and summary.unlinked_logs)
+    )

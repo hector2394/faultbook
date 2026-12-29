@@ -26,7 +26,17 @@ class ToolResult(Strict):
     failed: bool
 
 
-type Evidence = dict[EvidenceField, str | int | list[ToolResult]]
+class ToolErrorRange(Strict):
+    minimum: int
+    maximum: int | None
+
+    def __str__(self) -> str:
+        if self.maximum is None:
+            return f"at least {self.minimum}"
+        return f"{self.minimum} to {self.maximum}"
+
+
+type Evidence = dict[EvidenceField, str | int | ToolErrorRange | list[ToolResult]]
 
 
 class Contains(Strict):
@@ -132,6 +142,7 @@ class Snapshot(Strict):
 class Payload(Strict):
     rule: Rule
     evidence: Evidence
+    retry: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Result(Strict):
@@ -156,15 +167,39 @@ def _list_numbers(numbers: list[str]) -> str:
     return f"{listed} and {more} more" if more > 0 else listed
 
 
+def _tool_verdict(count: int | ToolErrorRange, allowed: int, retry: str | None) -> Result:
+    if isinstance(count, int):
+        status = "Fail" if count > allowed else "Pass"
+        # Older revisions have no retry note and retain their original wording.
+        noun = "error" if count == 1 and retry else "errors"
+        reason = f"{count} recorded tool {noun}, {allowed} allowed."
+    else:
+        noun = "error" if count.minimum == 1 else "errors"
+        reason = (
+            f"At least {count.minimum} tool {noun}" if count.minimum else "No confirmed tool errors"
+        )
+        if count.maximum is None:
+            reason += ". Calls may be missing."
+        else:
+            reason += f", at most {count.maximum}."
+        reason += f" The limit is {allowed}."
+        if count.minimum > allowed:
+            status = "Fail"
+        elif count.maximum is not None and count.maximum <= allowed:
+            status = "Pass"
+        else:
+            status = "Missing evidence"
+    return Result(status=status, reason=f"{reason} {retry}" if retry else reason)
+
+
 def evaluate(payload: Payload) -> Result:
     rule = payload.rule
     evidence = payload.evidence
     if isinstance(rule, AskModel):
         raise TypeError("A model judge needs an approved request")
     if isinstance(rule, ToolErrors):
-        count = cast(int, evidence["tool_errors"])
-        failed = count > rule.allowed
-        reason = f"{count} recorded tool errors, {rule.allowed} allowed."
+        count = cast(int | ToolErrorRange, evidence["tool_errors"])
+        return _tool_verdict(count, rule.allowed, payload.retry)
     elif isinstance(rule, Measurements):
         status, reason = check_measurement(
             str(evidence["input"]), str(evidence["answer"]), _successful_results(evidence)

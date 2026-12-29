@@ -97,7 +97,7 @@ The runner saves each session as `<id>.json`. The full filename can use up to 25
 
 The runner checks the entire file before applying `--limit`, creating a folder or calling the model. A duplicate ID error gives both line numbers without printing the ID or question text.
 
-Tools report failures with `{"error": ...}`. The model receives a short hint for argument errors and a generic message for unexpected failures. The run can continue. An empty result comes back as data with `row_count` or `count` 0.
+Tools report failures with `{"error": ...}`. The model receives a short hint for argument errors and a generic message for unexpected failures. The run can continue. An empty result comes back as data with `row_count` or `count` 0. In synthetic exports a successful tool span has status `OK`, including a lookup with no rows. Failed calls keep status `ERROR`. The tool response format stays the same.
 
 ## Tests
 

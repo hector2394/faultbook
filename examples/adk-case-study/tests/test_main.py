@@ -76,6 +76,7 @@ def _tool_spans(run_dir: Path) -> list[dict[str, Any]]:
 def test_tool_error_is_flagged_on_its_span_with_arguments_and_message(run_dir: Path) -> None:
     sql_span = _attributes(_tool_spans(run_dir)[0])
 
+    assert _tool_spans(run_dir)[0]["status"]["code"] == 2
     assert sql_span["error.type"] == "TOOL_ERROR"
     assert "SELEC co2" in sql_span["gen_ai.tool.call.arguments"]
     assert "SQL error" in sql_span["gen_ai.tool.call.result"]
@@ -93,6 +94,7 @@ def test_tool_exception_is_kept_and_the_run_continues(run_dir: Path) -> None:
 def test_empty_result_is_data_not_an_error(run_dir: Path) -> None:
     empty = _attributes(_tool_spans(run_dir)[2])
 
+    assert _tool_spans(run_dir)[2]["status"]["code"] == 1
     assert "error.type" not in empty
     assert json.loads(empty["gen_ai.tool.call.result"])["points"] == []
 
